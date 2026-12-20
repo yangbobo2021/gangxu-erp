@@ -97,6 +97,17 @@ def validate_service(q, doc):
         require(state["airport"], "请核对客户明确恢复机场到机场范围的原件。")
 
 
+def remaining(issue, fields, **updated):
+    """Narrow a pending instruction without rewriting the historic event."""
+    notes = issue.get("notes", {}) | updated
+    active = {key: notes[key] for key in fields if key in notes}
+    return issue | {
+        "fields": fields,
+        "notes": active,
+        "clarification": "".join(dict.fromkeys(active.values())),
+    }
+
+
 def continuation(a, q, doc, amendment):
     pending = [h for h in q.holds if "pricing" in h["fields"]]
     require(
@@ -116,5 +127,5 @@ def continuation(a, q, doc, amendment):
         "amendment": True,
         "amendment_version": amendment,
         "received_at": doc["received_at"],
-        "prior_holds": [h | {"fields": ["pricing"]} for h in pending],
+        "prior_holds": [remaining(h, ["pricing"]) for h in pending],
     }

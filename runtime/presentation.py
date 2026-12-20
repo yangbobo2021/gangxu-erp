@@ -275,7 +275,7 @@ def explain(task, a, facts, focus, work):
         "prefer_direct": "直达优先，允许中转",
     }.get(q["transfer_policy"], "客户中转要求待核")
     notes = dict.fromkeys(h["clarification"].rstrip("。") for h in q["holds"] if h.get("clarification"))
-    if any("preference" in h["fields"] and h.get("clarification") for h in q["holds"]):
+    if any(h.get("notes", {}).get("preference") for h in q["holds"]):
         condition = "中转限制待客户澄清"
     if notes:
         condition += "。" + "。".join(notes)

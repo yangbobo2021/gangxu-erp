@@ -325,14 +325,14 @@ def verify(a, p, doc, docs, *, amendment):
         if issue["link"] == doc["id"]:
             keys = [k for k in keys if k not in accepted]
             if clarification:
-                issue = issue | {"clarification": review.CLARIFICATION}
+                issue = instructions.remaining(issue, keys, preference=review.CLARIFICATION)
         elif issue["received_at"] == doc["received_at"]:
             # check_quantities has already ruled out contradictory peer evidence.
             keys = [k for k in keys if k not in accepted or k not in review.QUANTITIES]
         else:
             require(not set(keys).intersection(p.accept), "请先按客户新来件核实变化。")
         if keys:
-            holds.append(issue | {"fields": keys})
+            holds.append(instructions.remaining(issue, keys))
     impact = _basis(q) | {
         "filename": doc["filename"],
         "amendment_version": amendment,
@@ -421,33 +421,30 @@ def change_received(a, uid, doc):
         "source": doc["sha"],
         "filename": doc["filename"],
         "at": iso(a.at),
-        "fields": sorted(diffs),
         "observations": numbers,
         "received_at": doc["received_at"],
     }
+    notes = {}
     if "pricing" in diffs:
-        issue["clarification"] = (
+        notes["pricing"] = (
             "来件涉及多票或缺少明确归属，请核对本票原件。"
             if target == "ambiguous"
             else "客户指令待核，请取得明确恢复核价的来件。"
         )
     if "service" in diffs and policy["outside"]:
-        issue["clarification"] = (
-            issue.get("clarification", "") + "服务范围超出机场到机场，不能使用原回价。"
-        )
+        notes["service"] = "服务范围超出机场到机场，不能使用原回价。"
         if policy["delivery"]:
-            issue["clarification"] += "请向客户核实送仓地址、收货时间和交付条件，另核费用。"
-    if open_fields & diffs:
-        issue["clarification"] = (
-            issue.get("clarification", "") + "请向有权更改的客户联系人取得明确数量，再逐项核实。"
-        )
+            notes["service"] += "请向客户核实送仓地址、收货时间和交付条件，另核费用。"
+    for field in open_fields & diffs:
+        notes[field] = "请向有权更改的客户联系人取得明确数量，再逐项核实。"
     if "preference" in diffs and review.needs_clarification(doc):
-        issue["clarification"] = issue.get("clarification", "") + review.CLARIFICATION
+        notes["preference"] = review.CLARIFICATION
+    issue = instructions.remaining(issue, sorted(diffs), **notes)
     # Keep every historic hold in events. A newer source supersedes only overlapping pending fields.
     remaining = [
         h
         if h["received_at"] == doc["received_at"]
-        else h | {"fields": [key for key in h["fields"] if key not in diffs]}
+        else instructions.remaining(h, [key for key in h["fields"] if key not in diffs])
         for h in q.holds
     ]
     return _update(
