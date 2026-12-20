@@ -60,10 +60,23 @@ function costs(s,r){
     </div>
   </section>`;
 }
+function more(s,r){
+  const columns=s.catalog.topics.compare.fields;
+  function value(v,unit){
+    if(v==null||v==="")return "—";
+    if(typeof v==="boolean")return v?"是":"否";
+    if(Array.isArray(v))return v.map(x=>value(x,"")).join("、")||"无";
+    if(typeof v==="object")return "见关联原件";
+    return String(v)+(unit?" "+unit:"");
+  }
+  return h`<details class="offer-fields"><summary>查看全部回价字段</summary>
+    ${facts(Object.entries(columns).map(([key,meta])=>[meta.label,value(r[key],meta.unit)]))}
+  </details>`;
+}
 function terms(s,r){
   return h`<section data-panel="terms" data-code="${r.code}" class="panel space">
     <h2>回价依据 · ${r.code}</h2><pre class="wrap">${r.terms}</pre>
-    ${button("定位原件","source-go","text",r.link,"file")}</section>`;
+    ${button("定位原件","source-go","text",r.link,"file")}${more(s,r)}</section>`;
 }
 export function compare(s,view=standard){
   const rows=shown(s,view);
