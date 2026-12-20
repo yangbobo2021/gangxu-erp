@@ -8,6 +8,13 @@ from modules.mailroom import api as mail
 from modules.parties import api as parties
 
 
+def messages(a, pk):
+    require(pk, "请指定一笔询价。")
+    reference = inquiry.read(a, pk)["reference"]
+    docs = mail.rows(a, pk)
+    return [doc | {"thread_notice": inquiry.thread_notice(reference, doc)} for doc in docs]
+
+
 def party(a, pk):
     require(pk, "请先指定询价。")
     return [parties.state(a, inquiry.read(a, pk), mail.rows(a, pk))]

@@ -381,6 +381,13 @@ def observations(doc):
     return _sources.observed(evidence(doc))
 
 
+def thread_notice(reference, doc):
+    notice = doc["thread_notice"]
+    if doc["category"] == "client" and instructions.scope(reference, doc) != "active":
+        notice += "客户原话未明确要求变更本票，请核对本次归属。"
+    return notice
+
+
 def change_received(a, uid, doc):
     q = _one(a, uid)
     target = instructions.scope(q.reference, doc)
@@ -428,6 +435,8 @@ def change_received(a, uid, doc):
         issue["clarification"] = (
             issue.get("clarification", "") + "服务范围超出机场到机场，不能使用原回价。"
         )
+        if policy["delivery"]:
+            issue["clarification"] += "请向客户核实送仓地址、收货时间和交付条件，另核费用。"
     if open_fields & diffs:
         issue["clarification"] = (
             issue.get("clarification", "") + "请向有权更改的客户联系人取得明确数量，再逐项核实。"

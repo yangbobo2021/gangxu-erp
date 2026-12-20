@@ -25,7 +25,7 @@ from core.contracts import (
     iso,
     require,
 )
-from .message import digest, extract, headers, reply_to
+from .message import digest, extract, headers, thread
 from .models import Document, Link, Part
 
 
@@ -113,18 +113,29 @@ def rows(a, pk):
     # Each version increments once per link/unlink. Count inactive links as well
     # so removing a conflicting reply cannot resurrect an old decision.
     parents = {}
+    notices = {}
+    local = Counter(link.document.mime_id for link in links if link.document.category != "supplier")
+    for link in links:
+        d = link.document
+        if d.category != "client":
+            continue
+        parent, inconsistent = thread(bytes(d.raw))
+        parents[link.pk] = parent
+        if inconsistent or (parent and (local[parent] != 1 or d.mime_id == parent)):
+            notices[link.pk] = "无法从本票原件核实直接回复关系，请核对发件人和本次原话。"
     revisions = Counter()
     if any(link.document.category == "supplier" for link in links):
         withdrawn = _visible(a).filter(inquiry=pk, active=False, document__category="supplier")
         for relation in [*links, *withdrawn]:
             d = relation.document
-            if d.category == "supplier" and (parent := reply_to(bytes(d.raw))):
+            if d.category == "supplier" and (parent := thread(bytes(d.raw))[0]):
                 parents[relation.pk] = parent
                 revisions[d.sender, parent] += relation.version
     return [
         _record(link)
         | {
             "reply_to": parents.get(link.pk),
+            "thread_notice": notices.get(link.pk, ""),
             "reply_revision": revisions[link.document.sender, link.document.mime_id],
             "body": link.document.body,
             "parts": [
@@ -222,20 +233,21 @@ def unlink(a, p):
     return Plan("解除错配，保留原件与历史", before, apply)
 
 
-TOPIC = Topic(
-    "mail",
-    "原件",
-    "每行代表一份当前关联，转发根标识和附件字节指纹分别保存。",
-    "sources",
-    {
-        k: Column(v)
-        for k, v in zip(
-            "id inquiry version active document filename sha category root sender received_at subject message_id reply_to reply_revision body parts".split(),
-            "关联标识 询价 版本 是否有效 原件标识 文件名 指纹 分类 根消息 发件人 到件时刻 主题 消息标识 直接回复对象 补证修订 正文 附件".split(),
-            strict=True,
-        )
-    },
-    READ,
-    rows,
-    ("mail.link", "mail.unlink"),
-)
+def topic(project):
+    return Topic(
+        "mail",
+        "原件",
+        "每行代表一份当前关联，转发根标识和附件字节指纹分别保存。",
+        "sources",
+        {
+            k: Column(v)
+            for k, v in zip(
+                "id inquiry version active document filename sha category root sender received_at subject message_id reply_to thread_notice reply_revision body parts".split(),
+                "关联标识 询价 版本 是否有效 原件标识 文件名 指纹 分类 根消息 发件人 到件时刻 主题 消息标识 直接回复对象 关联核对 补证修订 正文 附件".split(),
+                strict=True,
+            )
+        },
+        READ,
+        project,
+        ("mail.link", "mail.unlink"),
+    )

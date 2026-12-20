@@ -16,7 +16,7 @@ TOPICS = {
     t.name: t
     for t in (
         inquiry.TOPIC,
-        mail.TOPIC,
+        mail.topic(readmodels.messages),
         parties.topic(readmodels.party),
         procurement.topic(readmodels.rates),
         procurement.comparison(buying.rows),
@@ -102,8 +102,6 @@ def query(a, body):
     if request.group is not None:
         keys.add(request.group)
     allowed(keys <= set(permitted))
-    if t.name == "mail" and request.object:
-        inquiry.read(a, request.object)
     rows = t.rows(a, request.object)
     result = []
     groups = {}

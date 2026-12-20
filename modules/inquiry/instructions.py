@@ -25,11 +25,14 @@ _AIRPORT = re.compile(r"机场到机场|仅到机场|只到机场|机场至机�
 # Strip only an explicitly excluded list of services. A second clause can order
 # delivery even when the same sentence excludes customs clearance. "Warehouse"
 # alone identifies a location, not a change of destination.
+_DELIVERY = (
+    r"送仓|送货|派送|配送|送至|送到|送入|到门|到仓|到库|入仓|运输到|送门|"
+    r"(?:送|运|交)(?:往|至|到)?(?:指定|客户|收货人)?(?:仓库|库房)|"
+    r"to door|delivery|deliver to|to (?:the )?warehouse"
+)
 _ITEM = (
     r"(?:(?:出口|进口|目的港|目的地|起运地|末端|上门|当地|境外|机场|海关|国内|国外)的?)*"
-    r"(?:送仓|送货|派送|配送|送至|送到|送入|到门|到仓|到库|入仓|运输到|送门|门到|"
-    r"(?:送|运|交)(?:往|至|到)?(?:指定|客户|收货人)?(?:仓库|库房)|"
-    r"清关|报关|上门取件|提货|陆运|仓储|拖车|door[- ]to|to door|delivery|deliver to|to (?:the )?warehouse)"
+    rf"(?:{_DELIVERY}|门到|清关|报关|上门取件|提货|陆运|仓储|拖车|door[- ]to)"
 )
 _EXTENDED = re.compile(_ITEM, re.I)
 _EXCLUDED = re.compile(
@@ -74,11 +77,13 @@ def scope(reference, doc):
 
 def instructions(doc):
     text = doc["body"]
-    expanded = bool(_EXTENDED.search(_EXCLUDED.sub("", text)))
+    services = _EXCLUDED.sub("", text)
+    expanded = bool(_EXTENDED.search(services))
     original = bool(_AIRPORT.search(text)) and not expanded
     stopped = bool(_STOP.search(text) and _QUOTE.search(text))
     return {
         "outside": bool(expanded or (_SERVICE.search(text) and not original)),
+        "delivery": bool(re.search(_DELIVERY, services, re.I)),
         "airport": original,
         "pause": stopped,
         "continue": bool(_CONTINUE.search(text) and not stopped),
