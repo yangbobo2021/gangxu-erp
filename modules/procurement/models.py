@@ -15,3 +15,27 @@ class Supplier(models.Model):
             models.UniqueConstraint(fields=["team", "code"], name="unique_supplier_in_office"),
             models.UniqueConstraint(fields=["team", "address"], name="unique_rate_source"),
         ]
+
+
+class Record(models.Model):
+    team = models.ForeignKey("core.Team", on_delete=models.PROTECT)
+    inquiry = models.UUIDField()
+    link = models.UUIDField()
+    version = models.PositiveIntegerField(default=1)
+    binding = models.CharField(max_length=64)
+    facts = models.JSONField()
+
+    class Meta:
+        abstract = True
+
+
+class RateCheck(Record):
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["team", "link"], name="one_rate_check")]
+
+
+class Selection(Record):
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["team", "inquiry"], name="one_internal_selection")
+        ]

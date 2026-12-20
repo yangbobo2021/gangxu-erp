@@ -9,7 +9,7 @@ from uuid import UUID
 from pydantic import Field
 
 from core import access
-from . import assistance, changes, discovery, readmodels, verification
+from . import buying, assistance, changes, discovery, readmodels, verification
 from modules.parties import api as parties
 from core.access import principal as principal
 from core.contracts import Action, Input, LEAD, Plan, READ, Text, Version, allowed, found, iso
@@ -66,7 +66,10 @@ PARTY = Action(
     readmodels.verify_identity,
     "主责或主管按当前客户原件与有效约定确认，不代表授信。",
 )
-ACTIONS = {act.name: act for act in (*inquiry.ACTIONS, *MAIL, *verification.ACTIONS, SUSPEND, PARTY)}
+ACTIONS = {
+    act.name: act
+    for act in (*inquiry.ACTIONS, *MAIL, *buying.ACTIONS, *verification.ACTIONS, SUSPEND, PARTY)
+}
 
 
 class Request(Input):
@@ -111,6 +114,13 @@ class Trail(Input):
 
 def events(a, body):
     req = Trail.model_validate(body)
+    if req.kind in {"selection", "rate_check"}:
+        allowed(a.role in PROCURE or a.role == "sales")
+        if req.kind == "selection":
+            inquiry.read(a, req.object)
+        else:
+            mail.read(a, req.object, active=False)
+        return access.history(a, req.kind, str(req.object))
     if req.kind == "party":
         allowed(a.role in FOLLOW)
         inquiry.read(a, req.object)

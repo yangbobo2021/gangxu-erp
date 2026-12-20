@@ -1,6 +1,11 @@
 # SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 from core.contracts import COST, Column, Topic, allowed
-from .domain import assess
+from .domain import assess, calculate
+from .models import RateCheck, Selection
+from core.contracts import Change, Edit, Plan, require
+from uuid import UUID
+import json
+import hashlib
 from .models import Supplier
 
 
@@ -39,4 +44,130 @@ def topic(rows):
         rate_fields(),
         COST,
         rows,
+    )
+
+
+class Decision(Edit):
+    link: UUID
+
+
+def binding(q, party, rate):
+    facts = [
+        q["id"],
+        q["basis"],
+        q["gross_kg"],
+        q["volume_cbm"],
+        q["ready_at"],
+        q["service"],
+        q["customer_code"],
+        party["version"],
+        party["payer"],
+        rate["link"],
+        rate["link_version"],
+        rate["sha"],
+    ]
+    return hashlib.sha256(
+        json.dumps(facts, ensure_ascii=False, separators=(",", ":")).encode()
+    ).hexdigest()
+
+
+def compare(a, q, party, docs):
+    offers = available(a, q, docs)
+    existing = {str(c.link): c for c in RateCheck.objects.filter(team_id=a.team, inquiry=q["id"])}
+    selection = Selection.objects.filter(team_id=a.team, inquiry=q["id"]).first()
+    rows = []
+    for offer in offers:
+        r = calculate(q, party, offer)
+        sig = binding(q, party, r)
+        prior = existing.get(r["link"])
+        valid = r["eligible"] and bool(prior and prior.binding == sig)
+        selected = valid and bool(selection and selection.binding == sig)
+        rows.append(
+            r
+            | {
+                "binding": sig,
+                "checked": valid,
+                "selected": selected,
+                "check_version": prior.version if prior else 0,
+                "choice_version": selection.version if selection else 0,
+            }
+        )
+    return rows
+
+
+def _plan(a, p, q, offer, model, identifier, kind, title):
+    require(offer["eligible"], "缺少可用的完整回价。")
+    old = model.objects.filter(team_id=a.team, **identifier).first()
+    require(not old or old.binding != offer["binding"], "这份依据已处理。")
+    before = old.facts if old else {}
+    version = old.version if old else 0
+    data = {
+        "id": q["id"],
+        "reference": q["reference"],
+        "version": q["version"],
+        "basis": q["basis"],
+        **{
+            k: offer[k]
+            for k in (
+                "code",
+                "supplier",
+                "link",
+                "link_version",
+                "sha",
+                "chargeable",
+                "cost",
+                "freight",
+                "security",
+                "valid_before",
+                "binding",
+                "check_version",
+            )
+        },
+    }
+
+    def apply():
+        record = old or model(team_id=a.team, inquiry=q["id"])
+        record.link = p.link
+        record.version = version + 1
+        record.binding = offer["binding"]
+        record.facts = data
+        record.save()
+        return [
+            Change(
+                kind,
+                str(next(iter(identifier.values()))),
+                record.version,
+                before,
+                data,
+                offer["link"],
+                p.reason,
+            )
+        ]
+
+    return Plan(title, data | {"prior_version": version}, apply)
+
+
+def check(a, p, q, offer):
+    return _plan(a, p, q, offer, RateCheck, {"link": p.link}, "rate_check", "核实当前回价")
+
+
+def select(a, p, q, offer):
+    require(offer["checked"], "请先按当前要求核价。")
+    return _plan(a, p, q, offer, Selection, {"inquiry": q["id"]}, "selection", "内部选用方案")
+
+
+def comparison(rows):
+    keys = "eligible chargeable freight cost binding checked selected check_version choice_version"
+    labels = "可供核价 计费重 空运费 总成本 核价依据 已核价 当前选用 核价版本 决定版本"
+    units = {"chargeable": "kg", "freight": "USD", "cost": "USD"}
+    extra = {k: Column(v, units.get(k, "")) for k, v in zip(keys.split(), labels.split(), strict=True)}
+    return Topic(
+        "compare",
+        "采购比选",
+        "本票全量回价，按同范围可比总成本、时效和核价状态核实。",
+        "compare",
+        rate_fields() | extra,
+        COST,
+        rows,
+        ("buy.check", "buy.select"),
     )

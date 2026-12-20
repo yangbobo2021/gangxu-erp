@@ -155,3 +155,13 @@ mark{background:#ffe789;border-radius:3px;padding:2px}
 dialog .error{scroll-margin-block:24px}
 .hold{display:flex;justify-content:space-between;align-items:center;padding:15px 20px;margin-bottom:12px;background:#fff4df;color:#84480d;border:1px solid #ecd2a4;border-radius:12px;gap:9px;flex-wrap:wrap}
 .hold p{font-size:13px;margin-bottom:0;color:inherit}
+.compare{padding:20px 0 13px}.compare>.between,.compare>p,.compare>.filters{padding-inline:20px}
+.compare>.filters{margin:16px 0}.compare>p{font-size:13px}
+.offer{display:grid;grid-template-columns:repeat(var(--count),minmax(0,1fr));gap:8px;padding:18px 20px;align-items:center;text-align:left;width:100%;border:0;border-radius:0;border-bottom:1px solid var(--line);font-size:14px;font-weight:480;overflow-wrap:anywhere}
+.offer.head{font-size:12px;background:var(--soft);color:var(--muted);padding-block:10px}
+.offer:last-child{margin-bottom:16px}.offer[aria-pressed=true]{background:#edf8f2;box-shadow:inset 3px 0 var(--sea);color:var(--sea)}.offer>span>small:first-child{display:none}
+.offer .flag{white-space:nowrap}.price{padding:14px;background:var(--deep);color:#fff;border-radius:10px;margin-bottom:10px}.price strong{font-size:27px;font-weight:540}.price small{color:#d4eadc}
+.hint.caution{background:#fff3e1;color:var(--warn)}
+.procurement pre{font-size:12px;line-height:1.6}.procurement .actions{margin-top:16px}
+@container (max-width:500px){.offer{grid-template-columns:1fr 1fr}.offer>span>small:first-child{display:block}.offer.head{display:none}}
+.offer-grid{container-type:inline-size}

@@ -1,0 +1,79 @@
+// SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
+// Registered read-only components share the same selected evidence ID.
+import {h,button,facts,icon,stamp,field} from "./ui.js";
+const groups={"cost":"总成本","days":"时效"};
+const amount=v=>v==null?"—":"$"+v;
+export const standard={title:"供应商比选",columns:["code","cost","days","status"],scope:"all",sort:"cost",
+    panels:["offers","costs","terms"]};
+export const focused=s=>s.rates.find(r=>r.link===s.rate)||s.rates[0];
+
+export function shown(s,view=standard){
+  const selected=s.rates.filter(r=>view.scope==="all"||(view.scope==="eligible"?r.eligible:!r.eligible));
+  return selected.sort((a,b)=>Number(b.eligible)-Number(a.eligible)||
+      (a.eligible&&b.eligible?Number(a[view.sort])-Number(b[view.sort]):a.code.localeCompare(b.code)));
+}
+function status(r){
+  if(r.selected)return "已选用";
+  if(r.checked)return "已核价";
+  if(r.eligible)return "可核价";
+  return r.applicable?"待核实":"不适用";
+}
+function cell(key,r){
+  switch(key){
+    case "code":return h`<span><b>${r.supplier}</b><small>${r.code}</small></span>`;
+    case "cost":return h`<strong>${amount(r.cost)}</strong>`;
+    case "days":return r.days==null?"—":r.days+" 天";
+    case "status":return h`<span class="flag ${r.eligible?"":"amber"}">${status(r)}</span>`;
+    case "issues":return r.issues.join("、")||"—";
+    default:return r[key]??"—";
+  }
+}
+function offers(s,view,rows,r){
+  const meta=s.catalog.topics.compare.fields;
+  const label=k=>({code:"供应商",days:"时效",status:"进度"})[k]||meta[k].label;
+  const count=rows.filter(x=>x.eligible).length;
+  return h`<section class="panel compare" data-panel="offers">
+    <div class="between"><h2>${view.title}</h2><span class="rev">USD</span></div>
+    <p>${count} 份可核价 · 当前显示 ${rows.length} / ${s.rates.length} 份回价</p>
+    <div class="filters">${Object.entries(groups).map(([key,name])=>button("按"+name,"sort",view.sort===key?"active":"",key))}</div>
+    <div class="offer-grid" style="--count:${view.columns.length}">
+    <div class="offer head">${view.columns.map(k=>h`<span>${label(k)}</span>`)}</div>
+    ${rows.map(rate=>h`<button type="button" class="offer" aria-pressed="${String(r?.link===rate.link)}"
+      data-act="rate" data-id="${rate.link}" data-code="${rate.code}">
+      ${view.columns.map(k=>h`<span data-field="${k}"><small>${label(k)}</small>${cell(k,rate)}</span>`)}
+    </button>`)}
+    </div>
+    <p>非同一范围、过期或缺少依据的回价不参加排名。</p>
+  </section>`;
+}
+function costs(s,r){
+  return h`<section data-panel="costs" data-code="${r.code}" class="panel space">
+    <div class="between"><h2>${r.supplier} · ${r.code}</h2>${icon("stack")}</div>
+    ${r.eligible?h`<div class="price"><small>采购总成本 · USD</small><strong>${r.cost}</strong></div>`:h`<p class="hint caution">${r.issues.join("、")}</p>`}
+    ${facts([["服务",r.scope],["计费重",r.chargeable?r.chargeable+" kg":null],
+     ["空运费",r.freight?amount(r.per_kg)+" × "+r.chargeable+" = "+amount(r.freight):null],["安检费",amount(r.security)],
+     ["有效至",stamp(r.valid_before,true)+" 前"],["进度",status(r)]])}
+    <div class="actions">
+    ${r.eligible&&s.me.actions.includes("buy.check")&&!r.checked?button("确认核价","buy","primary","buy.check","check"):null}
+    ${r.checked&&s.me.actions.includes("buy.select")&&!r.selected?button("选用方案","buy","primary","buy.select","check"):null}
+    </div>
+  </section>`;
+}
+function terms(s,r){
+  return h`<section data-panel="terms" data-code="${r.code}" class="panel space">
+    <h2>回价依据 · ${r.code}</h2><pre class="wrap">${r.terms}</pre>
+    ${button("定位原件","source-go","text",r.link,"file")}</section>`;
+}
+export function compare(s,view=standard){
+  const rows=shown(s,view);
+  const selected=rows.find(r=>r.link===s.rate)||rows[0];
+  if(!s.rates.length)return h`<section class="panel empty"><h2>尚未关联回价</h2><p>由采购核对已有的供应商资料并关联原件。</p>${button("查看原件","tab","","sources")}</section>`;
+  const panels={offers:()=>offers(s,view,rows,selected),costs:()=>selected?costs(s,selected):null,
+     terms:()=>selected?terms(s,selected):null};
+  return h`<div class="split procurement">${panels.offers()}<aside>${view.panels.filter(k=>k!=="offers").map(k=>panels[k]())}</aside></div>`;
+}
+export function buyForm(s,name){
+  const r=focused(s);
+  return h`<form data-buy="${name}" data-link="${r.link}"><p class="hint">${s.q.reference} · ${r.code} · USD ${r.cost}</p>
+    ${field("办理原因","reason")}<footer><button class="primary">预览变化</button></footer></form>`;
+}

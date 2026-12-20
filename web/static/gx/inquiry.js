@@ -4,6 +4,7 @@ import {h,icon,avatar,button,stamp,field,pick,facts,titleOf,roles} from "./ui.js
 export const columns = {
   customer:"客户",link:"依据关联",link_version:"原件版本",agreement:"约定版本",party_version:"核实版",payer:"付款人",scope:"适用范围",until:"有效截止",roles:"授权范围",issues:"待核项",
   checks:"核实记录",missing:"未核要求",accept:"采信",reject:"拒绝",before:"原值",patch:"更正",resolution:"核实依据",response_minutes:"耗时（分钟）",replied_at:"实质回复",promise_due:"下次反馈",reply_link:"回复原件",
+  chargeable:"计费重（kg）",code:"方案",supplier:"供应商",cost:"采购总成本（USD）",freight:"空运费",security:"安检费",valid_before:"接受截止前",binding:"依据指纹",check_version:"核价版本",prior_version:"原版本",
   effect:"本次影响",inquiry_version:"询价版本",holds:"待核变更",filename:"文件名",inquiry:"询价",sha:"SHA-256",category:"来件类型",link_version:"关联版本",
   document:"原件编号",message_id:"消息标识",subject:"主题",active:"当前有效",sender:"发件人",root:"原始消息",
   id:"询价标识",reference:"客户参考",customer_code:"客户编号",contact:"联系人",

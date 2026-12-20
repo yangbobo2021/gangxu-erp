@@ -2,6 +2,7 @@
 """Supported archived USD rate format only. Missing evidence is not a zero price."""
 
 from datetime import datetime
+from decimal import Decimal, ROUND_CEILING, ROUND_HALF_UP
 import re
 
 from core.contracts import SHANGHAI, iso
@@ -84,3 +85,40 @@ def assess(q, d, vendor, at):
         applicable=not issues,
         terms=body,
     )
+
+
+def cost(gross, volume, factor, price, security):
+    volume_kg = Decimal(volume) * 1_000_000 / Decimal(factor)
+    weight = int(max(Decimal(gross), volume_kg).to_integral_value(rounding=ROUND_CEILING))
+    freight = (Decimal(price) * weight).quantize(Decimal("0.01"), ROUND_HALF_UP)
+    return weight, freight, freight + Decimal(security)
+
+
+def calculate(q, party, rate):
+    reasons = rate["issues"].copy()
+    kg = freight = total = None
+    if rate["applicable"]:
+        kg, net, gross = cost(
+            q["gross_kg"], q["volume_cbm"], rate["factor"], rate["per_kg"], rate["security"]
+        )
+        if kg < rate["lower"] or kg > rate["upper"]:
+            reasons.append("计费重超出适用区间")
+        elif Decimal(rate["per_kg"]) <= 0:
+            reasons.append("空运单价待核")
+        else:
+            freight, total = f"{net:.2f}", f"{gross:.2f}"
+    if q["holds"] or q["missing"]:
+        kg = freight = total = None
+    if q["holds"]:
+        reasons.append("客户补件待核")
+    if q["missing"]:
+        reasons.append("货物或服务要求待核")
+    if not party["confirmed"]:
+        reasons.append("客户或付款方待核")
+    return rate | {
+        "issues": reasons,
+        "eligible": not reasons,
+        "chargeable": kg,
+        "freight": freight,
+        "cost": total,
+    }
