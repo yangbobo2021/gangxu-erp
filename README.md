@@ -12,8 +12,9 @@ git clone https://github.com/yangbobo2021/gangxu-erp.git
 cd gangxu-erp
 npx --yes @sublang/spex@6.0.0 lint
 uv sync --locked
-uv run --no-sync -m dev.isolated check
-uv run --no-sync -m dev.isolated serve 8136
+# 若没有 macOS 版 Google Chrome，先运行 uv run --no-sync playwright install chromium --only-shell
+./gx check
+./gx serve 8136
 ```
 
 打开 [本机入口](http://127.0.0.1:8136/)。每次命令都用独立的临时数据库，不读工作站数据库设置。按 Ctrl+C 退出会丢弃这次演练数据，重新启动即可还原。若进程被强杀，仅按启动记录核实本次临时目录和进程后用 `pg_ctl -D <本次目录>/data -m fast -w stop` 停下该实例再清理。本项目没有生产部署配置。
@@ -40,6 +41,11 @@ uv run --no-sync -m dev.isolated serve 8136
 | `drafts`（默认） | 11:20，比较两版内部方案，采购可只选乙 |
 | `changed` | 11:30，客户更正已到，林悦核对 10 号来件，原方案暂停 |
 | `revised` | 11:40，打开内部草稿并核对新毛利和前版差异 |
+| `restricted` | 12:00，甲含中转，乙缺证。两家都不能直接选用 |
+| `proven` | 12:09，采购查乙的补证，仍然需要核价和确认 |
+| `selected` | 12:09，已选乙。回看五份内部草稿、历史及未完成的承诺 |
+
+[三个参考入口与复验步骤](reference/README.md) · [J01 适用边界](changes/J01.md)
 
 这些是同一业务不同时间点的离线副本，实际渠道没有启用。采购与销售分开登录，可用两个不同的浏览器配置文件。生产账号、模型凭据与外部联系人均不需要。
 
