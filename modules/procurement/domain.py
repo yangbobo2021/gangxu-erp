@@ -113,6 +113,8 @@ def calculate(q, party, rate):
         reasons.append("客户补件待核")
     if q["missing"]:
         reasons.append("货物或服务要求待核")
+    if q["checks"].get("preference", {}).get("amendment") and "amend" not in party["roles"]:
+        reasons.append("客户更改授权待复核")
     if not party["confirmed"]:
         reasons.append("客户或付款方待核")
     return rate | {

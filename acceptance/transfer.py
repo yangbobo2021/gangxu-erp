@@ -75,3 +75,44 @@ def policy(member, uid, link, quote, mode="no_transfer"):
 
 def detach(member, link, version=1):
     return act(member, "mail.unlink", {"id": link, "version": version, "reason": "归属有误，撤回核对"})
+
+
+def hard_limit(people, uid):
+    owner = people["lin"]
+    clock("12:10", advance=True)
+    phrase = "本批全程不得转机"
+    source = incoming(owner, uid, f"LC-184 客户通知。{phrase}。")
+    policy(owner, uid, source, phrase)
+    return source
+
+
+def proof(buyer, uid, **changed):
+    offers = read(buyer, uid, "mail")
+    parent = next(d for d in offers if d["subject"].startswith("B-"))
+    data = dict(
+        body="For LC-184, 15 cartons, 245.0 kg and 1.300 m³, B-29 includes nonstop service "
+        "from PVG to FRA without transfers or stops. Rates, service window and validity are unchanged.",
+        at="12:10",
+        sender=parent["sender"],
+        subject="Re: B-29 / new info",
+        parent=parent["message_id"],
+        supplier=True,
+    )
+    return incoming(buyer, uid, **(data | changed))
+
+
+def alternative(buyer, uid, reference="LC-184", addendum=""):
+    parent = next(d for d in read(buyer, uid, "mail") if d["subject"].startswith("A-"))
+    rate = parent["body"].replace(
+        "This service requires an intermediate transfer.",
+        f"Nonstop flight with no transfers or stops applies for {reference}, all weights in the quoted range."
+        + addendum,
+    )
+    return incoming(
+        buyer,
+        uid,
+        rate,
+        sender=parent["sender"],
+        subject="A-911 / test",
+        supplier=True,
+    )

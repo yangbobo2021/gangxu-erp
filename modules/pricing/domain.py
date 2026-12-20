@@ -9,13 +9,18 @@ from core.contracts import iso
 def customer_text(q, r, sale, until):
     ready = q["ready_at"][:16].replace("T", " ")
     cutoff = iso(until)[:16].replace("T", " ")
+    routing = (
+        "本报价以全程禁止中转为条件，舱位与订舱均未确认。"
+        if q["transfer_policy"] == "no_transfer"
+        else "直达优先，允许中转。" + ("本方案需要中转。" if r["transfer"] == "需要中转" else "")
+    )
     return (
         f"空运出口报价草稿 · 仅供内部校对\n"
         f"致{q['customer']}{q['contact']}　客户参考 {q['reference']}\n"
         f"上海浦东 PVG → 法兰克福 FRA，机场到机场。{q['cargo']} {q['boxes']} 箱，"
         f"毛重 {q['gross_kg']} kg，体积 {q['volume_cbm']} m³，计费重 {r['chargeable']} kg。\n"
         f"本次报价总额 USD {sale}，含空运及约定安检。未含提货、进出口手续、税费、目的地杂费、派送、保险及仓储。\n"
-        f"预计运输 {r['days']} 天，具体航班、路径、舱位及实际时效另以有效确认记录为准。"
+        f"{routing}预计运输 {r['days']} 天，具体航班、路径、舱位及实际时效另以有效确认记录为准。"
         f"货好时间 {ready}，上海时间。\n"
         f"本稿拟在 {cutoff} 前有效，上海时间。付款条件待核。重量、尺寸、时间或服务变更需重新核价。"
         f"联系人{q['owner']}。"
@@ -41,6 +46,10 @@ def snapshot(a, q, party, offer, p, previous):
         code=offer["code"],
         days=offer["days"],
         binding=offer["binding"],
+        transfer_policy=q["transfer_policy"],
+        requirement=q["checks"]["preference"]["link"],
+        transfer=offer["transfer"],
+        transfer_sources=offer["transfer_sources"],
         source_sha=offer["sha"],
         link_version=offer["link_version"],
         check_version=offer["check_version"],

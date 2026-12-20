@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 """Evidence lookup is scoped both by the owning office and by source classification."""
 
+from collections import Counter
 from functools import lru_cache
 from uuid import UUID
 
@@ -24,7 +25,7 @@ from core.contracts import (
     iso,
     require,
 )
-from .message import digest, extract, headers
+from .message import digest, extract, headers, reply_to
 from .models import Document, Link, Part
 
 
@@ -108,16 +109,30 @@ def rows(a, pk):
             Prefetch("document__parts", queryset=Part.objects.defer("raw").order_by("position"))
         )
     )
+    links = list(links.order_by("document__received_at", "id"))
+    # Each version increments once per link/unlink. Count inactive links as well
+    # so removing a conflicting reply cannot resurrect an old decision.
+    parents = {}
+    revisions = Counter()
+    if any(link.document.category == "supplier" for link in links):
+        withdrawn = _visible(a).filter(inquiry=pk, active=False, document__category="supplier")
+        for relation in [*links, *withdrawn]:
+            d = relation.document
+            if d.category == "supplier" and (parent := reply_to(bytes(d.raw))):
+                parents[relation.pk] = parent
+                revisions[d.sender, parent] += relation.version
     return [
         _record(link)
         | {
+            "reply_to": parents.get(link.pk),
+            "reply_revision": revisions[link.document.sender, link.document.mime_id],
             "body": link.document.body,
             "parts": [
                 {"number": p.position, "name": p.filename, "type": p.mime, "sha": p.sha, "text": p.text}
                 for p in link.document.parts.all()
             ],
         }
-        for link in links.order_by("document__received_at", "id")
+        for link in links
     ]
 
 
@@ -215,8 +230,8 @@ TOPIC = Topic(
     {
         k: Column(v)
         for k, v in zip(
-            "id inquiry version active document filename sha category root sender received_at subject message_id body parts".split(),
-            "关联标识 询价 版本 是否有效 原件标识 文件名 指纹 分类 根消息 发件人 到件时刻 主题 消息标识 正文 附件".split(),
+            "id inquiry version active document filename sha category root sender received_at subject message_id reply_to reply_revision body parts".split(),
+            "关联标识 询价 版本 是否有效 原件标识 文件名 指纹 分类 根消息 发件人 到件时刻 主题 消息标识 直接回复对象 补证修订 正文 附件".split(),
             strict=True,
         )
     },

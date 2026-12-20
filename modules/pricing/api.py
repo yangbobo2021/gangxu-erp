@@ -43,6 +43,10 @@ def _value(d):
         "version": d.version,
         "picked_at": iso(d.picked_at),
         "picked_by": d.picked_by_id,
+        "transfer_policy": None,
+        "transfer": None,
+        "requirement": None,
+        "transfer_sources": [],
         **d.snapshot,
     }
 
@@ -102,6 +106,9 @@ def save(a, p, q, party, offer):
             "code": offer["code"],
             "sequence": version,
             "binding": offer["binding"],
+            "transfer_policy": data["transfer_policy"],
+            "transfer": data["transfer"],
+            "transfer_sources": data["transfer_sources"],
             "sale": data["sale"],
             "cost": data["cost"],
             "profit": data["profit"],
@@ -151,12 +158,12 @@ def topic(provider):
         "id inquiry link sequence version picked_at picked_by reference client owner prepared_by payer "
         "agreement version_basis created gross_kg volume_cbm currency code days binding source_sha link_version "
         "check_version rate_until valid_before chargeable per_kg freight security cost sale profit margin_pct "
-        "pending customer_text delta current selected"
+        "pending customer_text delta current selected transfer_policy requirement transfer transfer_sources"
     )
     labels = (
         "草稿标识 询价 原件 草稿版 变更版 选用时间 选用人 客户参考 客户 主责 制作人 付款方 约定版 要求版 制作时刻 "
         "毛重 体积 币种 方案 时效 依据 指纹 原件版 核价版 采购有效期 草稿有效期 计费重 单价 运费 安检费 成本 售价 预计毛利 预计毛利率 "
-        "待核 客户版 差异 当前有效 当前选用"
+        "待核 客户版 差异 当前有效 当前选用 中转条件 要求依据 中转核对 补证依据"
     )
     units = {
         "gross_kg": "kg",
