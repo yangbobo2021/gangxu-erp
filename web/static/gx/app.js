@@ -80,12 +80,23 @@ function fail(e) {
   const out=$("#sheet[open] .error")||$("#login .error");
   if(out) {out.textContent=e.message;out.scrollIntoView({block:"nearest"});} else notify(e.message);
 }
+function readable(value){
+  if(value==null||value==="")return "—";
+  if(typeof value==="boolean")return value?"是":"否";
+  if(Array.isArray(value))return value.map(readable).join("、")||"无";
+  if(typeof value==="object")return Object.entries(value).map(([k,v])=>(columns[k]||k)+" "+readable(v)).join(" · ")||"无";
+  if(typeof value==="string"&&/^\d{4}-\d\d-\d\dT/.test(value))return value.slice(0,16).replace("T"," ");
+  const names={inquire:"询价",amend:"补正",client:"客户来件",supplier:"供应商资料",reply:"历史回复",auto:"自动回执",forward:"转发"};
+  if(Object.hasOwn(columns,value))return columns[value];
+  if(Object.hasOwn(names,value))return names[value];
+  return String(value);
+}
 async function preview(name,data,back=null){
   const p=await api("actions/"+name+"/preview",{data});
   staged={name,body:{key:crypto.randomUUID(),data,ticket:p.ticket},back};
   modal("核对 · "+p.title,h`<p class="hint">${p.rule}</p>
     ${facts(Object.entries(p.impact).filter(([k])=>!k.endsWith("_id")).map(([k,v])=>[columns[k]||k,
-        typeof v==="object"&&v?JSON.stringify(v):v]))}
+        readable(v)]))}
     ${data.reason?h`<p>办理原因 · ${data.reason}</p>`:null}
     <footer>${button("返回修改","amend")}${button("确认办理","commit","primary","","check")}</footer>`);
 }
@@ -107,6 +118,7 @@ const onClick={
   "verify-form":id=>reviewForm(s,id),"accept-all":markAll,
   "party-confirm":()=>preview("party.confirm",{inquiry:s.q.id,link:s.party.link,reason:"核对客户来件、联系人权限与本次付款依据"}),
   "evidence-form":op=>modal(titleOf[op],evidenceForm(s,op)),
+  "source-go":id=>{s.selectedDoc=id;return go(s.q.id,"sources");},
   "select-doc":id=>{s.selectedDoc=id;render();},
   op:key=>modal(titleOf[key],form(s,key)),commit,
   amend:()=>{const {name,back}=staged;staged=null;if(back){modal(titleOf[name],h`<div id="restore"></div>`);$("#restore").replaceWith(back);}else $("#sheet").close();}

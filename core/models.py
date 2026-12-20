@@ -91,3 +91,22 @@ class Run(models.Model):
 class Invocation(models.Model):
     run = models.OneToOneField(Run, on_delete=models.PROTECT)
     usage = models.JSONField()
+
+
+class Dispatch(models.Model):
+    event = models.OneToOneField(Event, on_delete=models.PROTECT)
+    delivered_at = models.DateTimeField(null=True, db_index=True)
+
+
+class Followup(models.Model):
+    """A rebuildable projection for reminders, never the authority for permissions or ownership."""
+
+    team = models.ForeignKey(Team, on_delete=models.PROTECT)
+    inquiry = models.UUIDField()
+    reference = models.CharField(max_length=48)
+    version = models.PositiveIntegerField()
+    owner = models.ForeignKey(Member, on_delete=models.PROTECT)
+    due_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["team", "inquiry"], name="one_due_item")]

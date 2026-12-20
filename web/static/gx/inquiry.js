@@ -4,7 +4,7 @@ import {h,icon,avatar,button,stamp,field,pick,facts,titleOf,roles} from "./ui.js
 export const columns = {
   customer:"客户",link:"依据关联",link_version:"原件版本",agreement:"约定版本",party_version:"核实版",payer:"付款人",scope:"适用范围",until:"有效截止",roles:"授权范围",issues:"待核项",
   checks:"核实记录",missing:"未核要求",accept:"采信",reject:"拒绝",before:"原值",patch:"更正",resolution:"核实依据",response_minutes:"耗时（分钟）",replied_at:"实质回复",promise_due:"下次反馈",reply_link:"回复原件",
-  filename:"文件名",inquiry:"询价",sha:"SHA-256",category:"来件类型",link_version:"关联版本",
+  effect:"本次影响",inquiry_version:"询价版本",holds:"待核变更",filename:"文件名",inquiry:"询价",sha:"SHA-256",category:"来件类型",link_version:"关联版本",
   document:"原件编号",message_id:"消息标识",subject:"主题",active:"当前有效",sender:"发件人",root:"原始消息",
   id:"询价标识",reference:"客户参考",customer_code:"客户编号",contact:"联系人",
   route:"航线",service:"服务范围",cargo:"品名",boxes:"件数（箱）",gross_kg:"毛重（kg）",
@@ -49,6 +49,7 @@ export function header(s,tabs) {
     <p>${q.customer} <span class="dot">/</span> ${q.contact} <span class="dot">·</span> ${route(q)}</p></div>
     <div class="actions">${q.pending_id===me.id?[button("退回","op","","inquiry.decline"),button("确认接手","op","primary","inquiry.accept","check")]:null}
     ${active?[button("更正毛重","op","","inquiry.correct"),button("派发","op","primary","inquiry.assign","people")]:null}</div></div>
+    ${q.holds.map(issue=>h`<div class="hold"><div><b>客户补件 · 旧依据已暂停</b><p>${issue.filename}　待核实 ${issue.fields.map(k=>columns[k]||k).join("、")} · ${q.owner} 跟进</p></div>${button("核对来件","source-go","",issue.link,"file")}</div>`)}
     <nav class="tabs">${tabs.map(([k,t])=>button(t,"tab",s.tab===k?"active":"",k))}</nav>`;
 }
 export function overview(s){

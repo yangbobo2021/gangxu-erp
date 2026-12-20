@@ -153,3 +153,5 @@ mark{background:#ffe789;border-radius:3px;padding:2px}
 .verify-row small{grid-column:1/-1}.verify-row input:read-only{background:var(--soft)}
 .verify-all{margin:10px 0}
 dialog .error{scroll-margin-block:24px}
+.hold{display:flex;justify-content:space-between;align-items:center;padding:15px 20px;margin-bottom:12px;background:#fff4df;color:#84480d;border:1px solid #ecd2a4;border-radius:12px;gap:9px;flex-wrap:wrap}
+.hold p{font-size:13px;margin-bottom:0;color:inherit}

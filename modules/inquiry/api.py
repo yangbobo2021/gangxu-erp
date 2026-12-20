@@ -95,6 +95,7 @@ def snapshot(q):
         "source": q.source,
         "owner_id": q.owner_id,
         "owner": q.owner.name,
+        "holds": q.holds,
         "checks": q.checks,
         "missing": review.missing(q.checks),
         "replied_at": iso(q.replied_at),
@@ -262,6 +263,7 @@ def published():
     labels = {
         "id": "询价标识",
         "basis": "要求版本",
+        "holds": "待确认变更",
         "checks": "人工核实",
         "missing": "尚未核实",
         "replied_at": "首次实质回复",
@@ -309,6 +311,15 @@ def verify(a, p, doc):
     projected = Register.model_validate(data | p.patch).model_dump()
     patch = {k: projected[k] for k in p.patch}
     checked = review.decisions(a, q, p, doc, patch)
+    holds = []
+    for issue in q.holds:
+        keys = issue["fields"]
+        if issue["link"] == doc["id"]:
+            keys = [k for k in keys if k not in p.accept]
+        else:
+            require(not set(keys).intersection(p.accept), "请先按客户新来件核实变化。")
+        if keys:
+            holds.append(issue | {"fields": keys})
     impact = _basis(q) | {
         "filename": doc["filename"],
         "sha": doc["sha"],
@@ -321,7 +332,9 @@ def verify(a, p, doc):
         "link_version": doc["version"],
     }
     return Plan(
-        "逐项核实", impact, _update(q, p.reason, doc["id"], checks=checked, basis=q.basis + 1, **patch)
+        "逐项核实",
+        impact,
+        _update(q, p.reason, doc["id"], checks=checked, holds=holds, basis=q.basis + 1, **patch),
     )
 
 
@@ -347,3 +360,40 @@ def reply(a, p, doc):
 
 def observations(doc):
     return _sources.observed(evidence(doc))
+
+
+def change_received(a, uid, doc):
+    q = _one(a, uid)
+    diffs = {h["field"] for h in observations(doc) if Decimal(h["value"]) != getattr(q, h["field"])}
+    if not diffs:
+        diffs = {"preference"}
+    issue = {
+        "link": doc["id"],
+        "source": doc["sha"],
+        "filename": doc["filename"],
+        "at": iso(a.at),
+        "fields": sorted(diffs),
+        "observations": observations(doc),
+    }
+    # Keep every historic hold in events. A newer source supersedes only overlapping pending fields.
+    remaining = [h | {"fields": [key for key in h["fields"] if key not in diffs]} for h in q.holds]
+    return _update(
+        q,
+        "客户补件，旧依据暂停",
+        doc["id"],
+        holds=[h for h in remaining if h["fields"]] + [issue],
+        basis=q.basis + 1,
+        checks={k: v for k, v in q.checks.items() if k not in diffs},
+    )()
+
+
+def remove_basis(a, uid, link, reason):
+    q = _one(a, uid)
+    checks = {k: v for k, v in q.checks.items() if v["link"] != link}
+    holds = [h for h in q.holds if h["link"] != link]
+    fields = {}
+    if str(q.reply_link) == link:
+        fields.update(reply_link=None, replied_at=None)
+    if checks != q.checks or holds != q.holds:
+        fields.update(checks=checks, holds=holds, basis=q.basis + 1)
+    return _update(q, reason, link, **fields)() if fields else []

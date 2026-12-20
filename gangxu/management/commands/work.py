@@ -7,6 +7,7 @@ from django.core.management.base import BaseCommand
 from django.db import close_old_connections
 
 from core.agent import Offline
+from core import delivery
 from runtime.assistance import work_once
 
 
@@ -20,6 +21,7 @@ class Command(BaseCommand):
         while True:
             close_old_connections()
             processed = work_once(Offline())
+            processed = delivery.one() or processed
             if once:
                 return
             if not processed:

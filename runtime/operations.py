@@ -9,7 +9,7 @@ from uuid import UUID
 from pydantic import Field
 
 from core import access
-from . import assistance, discovery, readmodels, verification
+from . import assistance, changes, discovery, readmodels, verification
 from modules.parties import api as parties
 from core.access import principal as principal
 from core.contracts import Action, Input, LEAD, Plan, READ, Text, Version, allowed, found, iso
@@ -40,24 +40,21 @@ SUSPEND = Action(
 )
 
 
-def link(a, p):
-    q = inquiry.read(a, p.inquiry)
-    plan = mail.link(a, p)
-    return Plan(
-        plan.title, plan.impact | {"reference": q["reference"], "version": q["version"]}, plan.apply
-    )
-
-
 MAIL = (
     Action(
-        "mail.link", "关联原件", FOLLOW | PROCURE, mail.Attach, link, "只关联本机构当前有权核实的原件。"
+        "mail.link",
+        "关联原件",
+        FOLLOW | PROCURE,
+        mail.Attach,
+        changes.link,
+        "只关联本机构当前有权核实的原件。",
     ),
     Action(
         "mail.unlink",
         "纠正关联",
         FOLLOW | PROCURE,
         mail.Unlink,
-        mail.unlink,
+        changes.unlink,
         "撤销一份归属，原件不删除。",
     ),
 )
