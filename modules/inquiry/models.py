@@ -29,6 +29,12 @@ class Inquiry(models.Model):
     preference = models.CharField("客户要求原话", max_length=240)
     source = models.CharField("原件引用", max_length=240)
 
+    holds = models.JSONField(default=list)
+    checks = models.JSONField(default=dict)
+    replied_at = models.DateTimeField(null=True)
+    reply_link = models.UUIDField(null=True)
+    promise_due = models.DateTimeField(null=True)
+
     class Meta:
         constraints = [
             models.UniqueConstraint(

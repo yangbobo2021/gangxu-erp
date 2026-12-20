@@ -1,0 +1,150 @@
+# SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
+"""Explicitly opt-in standard API transport for the authorized synthetic acceptance batch."""
+
+import fcntl
+import hashlib
+import json
+import os
+import time
+from contextlib import contextmanager
+from pathlib import Path
+from uuid import uuid4
+
+from core.agent import Unavailable
+
+MODEL = "glm-5.3-flash"
+BASE = "https://open.bigmodel.cn/api/paas/v4/"
+LIMIT = 3000
+
+
+def fingerprint(value):
+    if isinstance(value, bytes):
+        raw = value
+    else:
+        raw = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(raw).hexdigest()
+
+
+def ensure(value):
+    if not value:
+        raise Unavailable("外部调用被范围或预算检查阻止。")
+
+
+class Ledger:
+    """Append and fsync a reservation before every network attempt, including failures."""
+
+    def __init__(self, path):
+        self.path = Path(path).resolve()
+        ensure(self.path.is_file() and self.path.stat().st_mode & 0o077 == 0)
+        ensure(Path.cwd().resolve() not in self.path.parents)
+
+    def append(self, data):
+        with self.path.open("r+", encoding="utf8") as output:
+            fcntl.flock(output, fcntl.LOCK_EX)
+            entries = [json.loads(line) for line in output]
+            ensure(
+                entries
+                and entries[0] == {"authorized": "synthetic-only", "max_calls": 10, "max_fen": 1000}
+            )
+            if data["type"] == "reserve":
+                prior = [entry for entry in entries[1:] if entry["type"] == "reserve"]
+                ensure(len(prior) < 10 and sum(e["hold_fen"] for e in prior) + data["hold_fen"] <= 1000)
+            output.seek(0, 2)
+            output.write(json.dumps(data, sort_keys=True) + "\n")
+            output.flush()
+            os.fsync(output.fileno())
+
+    def reserve(self, request_hash, size, tool, batch):
+        # 90 fen covers 30k billed tokens at the conservative test allowance of 30 yuan per million.
+        ensure(0 < size <= 21000)
+        entry = {
+            "type": "reserve",
+            "request": uuid4().hex,
+            "tool": tool,
+            "bytes": size,
+            "hold_fen": 90,
+            "body_sha256": request_hash,
+            "created": time.time(),
+            "batch": batch,
+        }
+        self.append(entry)
+        return entry["request"]
+
+
+class Standard:
+    def __init__(self, key_file, ledger, permit, batch):
+        self.key_file = Path(key_file).resolve()
+        self.ledger = ledger
+        self.permit = permit
+        self.batch = batch
+
+    @contextmanager
+    def open(self, skill, context):
+        import httpx
+        from langchain_openai import ChatOpenAI
+
+        ensure(self.permit(skill.tool, context))
+        ensure(self.key_file.is_file() and self.key_file.stat().st_mode & 0o077 == 0)
+        ensure(Path.cwd().resolve() not in self.key_file.parents)
+        api_key = self.key_file.read_text().strip()
+        ensure(api_key and "\n" not in api_key)
+        stats = {}
+        reservation = None
+
+        def before(request):
+            nonlocal reservation
+            body = json.loads(request.content)
+            ensure(reservation is None and str(request.url) == BASE + "chat/completions")
+            ensure(request.method == "POST" and body.get("model") == MODEL and not body.get("stream"))
+            ensure(0 < body.get("max_completion_tokens", body.get("max_tokens", 100000)) <= LIMIT)
+            ensure([t["function"]["name"] for t in body.get("tools", [])] == [skill.tool])
+            messages = body["messages"]
+            ensure(
+                len(messages) == 2 and messages[0]["role"] == "system" and messages[1]["role"] == "user"
+            )
+            ensure(
+                messages[0]["content"] == skill.instructions
+                and json.loads(messages[1]["content"]) == context
+            )
+            reservation = self.ledger.reserve(
+                fingerprint(request.content), len(request.content), skill.tool, self.batch
+            )
+
+        def after(response):
+            response.read()
+            stats.update(request=reservation, http=response.status_code, model=MODEL)
+            if response.status_code == 200:
+                data = response.json()
+                usage = data.get("usage", {})
+                stats.update(
+                    response_sha256=fingerprint(response.content),
+                    receipt_sha256=fingerprint(data.get("id")),
+                    model=data.get("model"),
+                    input=usage.get("prompt_tokens"),
+                    output=usage.get("completion_tokens"),
+                    tokens=usage.get("total_tokens"),
+                    finish=data["choices"][0].get("finish_reason"),
+                )
+            self.ledger.append({"type": "response", **stats})
+            ensure(stats["http"] == 200 and stats["model"] == MODEL and stats["finish"] != "length")
+            ensure(0 < stats["tokens"] <= 30000)
+
+        with httpx.Client(
+            timeout=65,
+            follow_redirects=False,
+            trust_env=False,
+            event_hooks={"request": [before], "response": [after]},
+        ) as client:
+            model = ChatOpenAI(
+                model=MODEL,
+                base_url=BASE,
+                api_key=api_key,
+                temperature=0.1,
+                max_tokens=LIMIT,
+                http_client=client,
+                http_socket_options=(),
+                max_retries=0,
+                timeout=65,
+                use_responses_api=False,
+            )
+            yield model, stats

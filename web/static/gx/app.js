@@ -4,6 +4,8 @@ import {columns,listing,header,overview,historyItems,form,decoded} from "./inqui
 
 import {evidence,evidenceForm} from "./evidence.js";
 
+import {locate,requestExtraction} from "./extract.js";
+import {reviewForm,reviewData,markAll} from "./verify.js";
 const initial=()=>({me:null,q:null,rows:[],docs:[],events:[],term:"",scope:"all",tab:"summary"});
 const s=initial();
 let staged,epoch=0;
@@ -61,9 +63,10 @@ async function refresh(){
   const events=q?(await api("events",{kind:"inquiry",object:id})).events:[];
   const docs=q?(await api("query",{topic:"mail",object:id})).rows:[];
   const party=q&&me.actions.includes("party.confirm")?(await api("query",{topic:"party",object:id})).rows[0]:null;
+  const extractions=q&&me.skills.includes("extract")?(await api("extractions",{inquiry:id})).records:{};
   if(mine!==epoch) return;
   if(id&&!q) { history.replaceState({},"","/inquiries/"); notify("没有可访问的记录。"); }
-  Object.assign(s,{q,rows:result.rows,me,events,docs,party});
+  Object.assign(s,{q,rows:result.rows,me,events,docs,party,extractions});
   s.tab=tabs.find(([k])=>k===location.hash.slice(1))?.[0]||"summary";
   render();
 }
@@ -75,14 +78,25 @@ async function go(id="",tab="summary",replace=false){
 function fail(e) {
   if(e.status===401||(e.status===403&&s.me)) { signIn(); notify(e.message); return; }
   const out=$("#sheet[open] .error")||$("#login .error");
-  if(out) out.textContent=e.message; else notify(e.message);
+  if(out) {out.textContent=e.message;out.scrollIntoView({block:"nearest"});} else notify(e.message);
+}
+function readable(value){
+  if(value==null||value==="")return "—";
+  if(typeof value==="boolean")return value?"是":"否";
+  if(Array.isArray(value))return value.map(readable).join("、")||"无";
+  if(typeof value==="object")return Object.entries(value).map(([k,v])=>(columns[k]||k)+" "+readable(v)).join(" · ")||"无";
+  if(typeof value==="string"&&/^\d{4}-\d\d-\d\dT/.test(value))return value.slice(0,16).replace("T"," ");
+  const names={inquire:"询价",amend:"补正",client:"客户来件",supplier:"供应商资料",reply:"历史回复",auto:"自动回执",forward:"转发"};
+  if(Object.hasOwn(columns,value))return columns[value];
+  if(Object.hasOwn(names,value))return names[value];
+  return String(value);
 }
 async function preview(name,data,back=null){
   const p=await api("actions/"+name+"/preview",{data});
   staged={name,body:{key:crypto.randomUUID(),data,ticket:p.ticket},back};
   modal("核对 · "+p.title,h`<p class="hint">${p.rule}</p>
     ${facts(Object.entries(p.impact).filter(([k])=>!k.endsWith("_id")).map(([k,v])=>[columns[k]||k,
-        typeof v==="object"&&v?JSON.stringify(v):v]))}
+        readable(v)]))}
     ${data.reason?h`<p>办理原因 · ${data.reason}</p>`:null}
     <footer>${button("返回修改","amend")}${button("确认办理","commit","primary","","check")}</footer>`);
 }
@@ -100,8 +114,11 @@ const onClick={
   logout:async()=>{await api("logout");history.replaceState({},"","/");signIn();},
   list:()=>go(),open:id=>go(id),tab:t=>go(s.q.id,t),refresh,close:()=>$("#sheet").close(),
   filter:scope=>{s.scope=scope;render();},
+  locate:i=>locate(s,i),extract:link=>requestExtraction(s,link,render),
+  "verify-form":id=>reviewForm(s,id),"accept-all":markAll,
   "party-confirm":()=>preview("party.confirm",{inquiry:s.q.id,link:s.party.link,reason:"核对客户来件、联系人权限与本次付款依据"}),
   "evidence-form":op=>modal(titleOf[op],evidenceForm(s,op)),
+  "source-go":id=>{s.selectedDoc=id;return go(s.q.id,"sources");},
   "select-doc":id=>{s.selectedDoc=id;render();},
   op:key=>modal(titleOf[key],form(s,key)),commit,
   amend:()=>{const {name,back}=staged;staged=null;if(back){modal(titleOf[name],h`<div id="restore"></div>`);$("#restore").replaceWith(back);}else $("#sheet").close();}
@@ -122,6 +139,7 @@ document.addEventListener("submit",async e=>{
   if(submit)submit.disabled=true;
   try{
     if(f.id==="login"){await api("login",Object.fromEntries(new FormData(f)));await refresh();}
+    else if(f.dataset.review)await preview(f.dataset.review,reviewData(s,f),f);
     else if(f.dataset.evidence) {
       const data=Object.fromEntries(new FormData(f));
       if(data.version) data.version=Number(data.version); else data.inquiry=s.q.id;

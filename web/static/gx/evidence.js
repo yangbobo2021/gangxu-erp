@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 import {h,button,icon,field,pick,stamp} from "./ui.js";
 
+import {tools} from "./verify.js";
+import {extraction} from "./extract.js";
 const categories={client:"客户来件",auto:"自动回执",forward:"内部转发",reply:"历史回复",supplier:"供应商资料"};
 export const freeSlots=s=>s.me.sources.filter(item=>!s.docs.some(m=>m.filename===item.name));
 const link=(id,no,label)=>h`<a href="/api/original/${id}/${no}" download>${icon("file",16)} ${label}</a>`;
@@ -16,12 +18,14 @@ export function evidence(s) {
         <span>${categories[m.category]} · ${stamp(m.received_at,true)}</span><b>${m.filename}</b></button>`)}
       </nav><article class="original" data-origin="${current.id}">
         <h3>${current.subject}</h3><p>${current.sender} · ${stamp(current.received_at,true)} 上海</p>
+        ${tools(s,current)}
         <pre data-section="body">${current.body}</pre>
         ${link(current.id,0,"下载原始邮件")}
         ${current.parts.map(part=>h`<details class="part" data-part="${part.number}">
           <summary>${part.name} · 核对内容</summary><pre>${part.text}</pre>
           ${link(current.id,part.number,"下载附件")}<p>SHA-256　${part.sha}</p>
         </details>`)}
+        ${extraction(s,current)}
         <details><summary>核对消息与指纹</summary><p>消息标识　${current.message_id}</p>
           <p>根消息　${current.root}</p><p>SHA-256　${current.sha}</p></details>
         ${canEdit?button("纠正关联","evidence-form","text","mail.unlink"):null}

@@ -3,7 +3,8 @@ import {h,icon,avatar,button,stamp,field,pick,facts,titleOf,roles} from "./ui.js
 
 export const columns = {
   customer:"客户",link:"依据关联",link_version:"原件版本",agreement:"约定版本",party_version:"核实版",payer:"付款人",scope:"适用范围",until:"有效截止",roles:"授权范围",issues:"待核项",
-  filename:"文件名",inquiry:"询价",sha:"SHA-256",category:"来件类型",link_version:"关联版本",
+  checks:"核实记录",missing:"未核要求",accept:"采信",reject:"拒绝",before:"原值",patch:"更正",resolution:"核实依据",response_minutes:"耗时（分钟）",replied_at:"实质回复",promise_due:"下次反馈",reply_link:"回复原件",
+  effect:"本次影响",inquiry_version:"询价版本",holds:"待核变更",filename:"文件名",inquiry:"询价",sha:"SHA-256",category:"来件类型",link_version:"关联版本",
   document:"原件编号",message_id:"消息标识",subject:"主题",active:"当前有效",sender:"发件人",root:"原始消息",
   id:"询价标识",reference:"客户参考",customer_code:"客户编号",contact:"联系人",
   route:"航线",service:"服务范围",cargo:"品名",boxes:"件数（箱）",gross_kg:"毛重（kg）",
@@ -48,12 +49,13 @@ export function header(s,tabs) {
     <p>${q.customer} <span class="dot">/</span> ${q.contact} <span class="dot">·</span> ${route(q)}</p></div>
     <div class="actions">${q.pending_id===me.id?[button("退回","op","","inquiry.decline"),button("确认接手","op","primary","inquiry.accept","check")]:null}
     ${active?[button("更正毛重","op","","inquiry.correct"),button("派发","op","primary","inquiry.assign","people")]:null}</div></div>
+    ${q.holds.map(issue=>h`<div class="hold"><div><b>客户补件 · 旧依据已暂停</b><p>${issue.filename}　待核实 ${issue.fields.map(k=>columns[k]||k).join("、")} · ${q.owner} 跟进</p></div>${button("核对来件","source-go","",issue.link,"file")}</div>`)}
     <nav class="tabs">${tabs.map(([k,t])=>button(t,"tab",s.tab===k?"active":"",k))}</nav>`;
 }
 export function overview(s){
   const {q,me}=s;
   return h`<div class="split">
-  <div><section class="panel space"><h2>运输要求</h2><div class="route-card">
+  <div><section class="panel space"><div class="between"><h2>运输要求</h2><span class="flag ${q.missing.length?"amber":""}">${q.missing.length?"待核 "+q.missing.length+" 项":"要求已核实"}</span></div><div class="route-card">
     <b>PVG<small>上海浦东</small></b><span>${icon("plane",22)}<small>空运出口</small></span><b>FRA<small>法兰克福</small></b>
   </div>${facts([["品名",q.cargo],["装载",physical(q)],["货好时间",stamp(q.ready_at,true)],["服务范围",q.service],
    ["客户要求",q.preference],["原始来件",q.source]])}</section>
@@ -65,7 +67,8 @@ export function overview(s){
   </section>`:null}</div>
   <aside><section class="panel space"><h2>责任与时限</h2>
     ${facts([["当前主责",q.owner],["派发待接",q.pending||"无"],["原始收件",stamp(q.received_at,true)],["实际登记",stamp(q.registered_at,true)],
-        ["首响期限",deadline({...q,promise_due:null},me)],["客户编号",q.customer_code]])}
+        ["首响期限",q.replied_at?stamp(q.due_at,true):deadline(q,me)],["客户编号",q.customer_code]])}
+    ${q.response_minutes?h`<p>首次回复 ${stamp(q.replied_at)} · ${q.response_minutes.total} 分钟<br>登记前 ${q.response_minutes.before} 分钟 / 登记后 ${q.response_minutes.after} 分钟</p><b>承诺反馈　${deadline(q,me)}</b>`:null}
     ${q.pending?h`<p class="hint">${q.pending} 明确接手前，仍由 ${q.owner} 负责。</p>`:null}</section>
     <section class="panel space"><h2>最近动态</h2>${historyItems(s.events.slice(-3),false)}</section></aside>
   </div>`;

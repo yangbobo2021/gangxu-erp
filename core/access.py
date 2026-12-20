@@ -6,6 +6,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from .contracts import Actor, Change, LEAD, FOLLOW, Plan, allowed, found, iso, require
+from . import delivery
 from .models import Event, Member, Receipt, Team
 
 
@@ -123,7 +124,7 @@ def record(a, name, key, digest, ticket, plan):
     }
     receipt.save()
     for c in changes:
-        Event.objects.create(
+        event = Event.objects.create(
             team_id=a.team,
             actor_id=a.id,
             actor_label=a.name,
@@ -138,6 +139,7 @@ def record(a, name, key, digest, ticket, plan):
             occurred_at=c.occurred or a.at,
             effective_at=a.at,
         )
+        delivery.publish(event)
     return receipt.result
 
 

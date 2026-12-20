@@ -28,6 +28,9 @@ from core.contracts import (
 )
 from core.contracts import Column, Topic, READ
 from .models import Inquiry
+from . import review, sources as _sources
+from .review import Verify as Verify, Reply as Reply
+from datetime import datetime
 
 Weight = Annotated[Decimal, Field(gt=0, max_digits=12, decimal_places=3)]
 Volume = Annotated[Decimal, Field(gt=0, max_digits=12, decimal_places=4)]
@@ -92,6 +95,13 @@ def snapshot(q):
         "source": q.source,
         "owner_id": q.owner_id,
         "owner": q.owner.name,
+        "holds": q.holds,
+        "checks": q.checks,
+        "missing": review.missing(q.checks),
+        "replied_at": iso(q.replied_at),
+        "reply_link": str(q.reply_link) if q.reply_link else None,
+        "response_minutes": review.elapsed(q),
+        "promise_due": iso(q.promise_due),
         "pending_id": q.pending_id,
         "pending": q.pending.name if q.pending_id else None,
     }
@@ -127,7 +137,23 @@ def register(a: Actor, p: Register):
 
     # New identifiers are allocated on commit and carry no authority in a preview.
     return Plan(
-        "登记询价", {k: v for k, v in snapshot(q).items() if k not in ("id", "registered_at")}, apply
+        "登记询价",
+        {
+            k: v
+            for k, v in snapshot(q).items()
+            if k
+            not in (
+                "id",
+                "registered_at",
+                "checks",
+                "missing",
+                "replied_at",
+                "reply_link",
+                "response_minutes",
+                "promise_due",
+            )
+        },
+        apply,
     )
 
 
@@ -188,7 +214,14 @@ def correct(a, p):
     return Plan(
         "更正毛重",
         _basis(q) | {"from_kg": str(q.gross_kg), "to_kg": str(p.gross_kg), "source": p.source},
-        _update(q, p.reason, p.source, gross_kg=p.gross_kg, basis=q.basis + 1),
+        _update(
+            q,
+            p.reason,
+            p.source,
+            gross_kg=p.gross_kg,
+            basis=q.basis + 1,
+            checks={k: v for k, v in q.checks.items() if k != "gross_kg"},
+        ),
     )
 
 
@@ -230,6 +263,13 @@ def published():
     labels = {
         "id": "询价标识",
         "basis": "要求版本",
+        "holds": "待确认变更",
+        "checks": "人工核实",
+        "missing": "尚未核实",
+        "replied_at": "首次实质回复",
+        "reply_link": "回复依据",
+        "response_minutes": "回复耗时",
+        "promise_due": "反馈承诺",
         "version": "业务版本",
         "owner": "主责",
         "owner_id": "主责标识",
@@ -248,5 +288,112 @@ TOPIC = Topic(
     published(),
     READ,
     lambda a, pk: [read(a, pk)] if pk else all_rows(a),
-    tuple(op.name for op in ACTIONS),
+    tuple(op.name for op in ACTIONS) + ("inquiry.verify", "inquiry.reply"),
 )
+
+
+def extraction():
+    return _sources.extract_skill()
+
+
+def evidence(doc):
+    return _sources.sources(doc)
+
+
+def anchor(proposals, texts):
+    return _sources.verify(proposals, texts)
+
+
+def verify(a, p, doc):
+    q = _edited(a, p)
+    allowed(q.owner_id == a.id or a.role == LEAD)
+    data = {k: getattr(q, k) for k in Register.model_fields if k != "to"}
+    projected = Register.model_validate(data | p.patch).model_dump()
+    patch = {k: projected[k] for k in p.patch}
+    checked = review.decisions(a, q, p, doc, patch)
+    holds = []
+    for issue in q.holds:
+        keys = issue["fields"]
+        if issue["link"] == doc["id"]:
+            keys = [k for k in keys if k not in p.accept]
+        else:
+            require(not set(keys).intersection(p.accept), "请先按客户新来件核实变化。")
+        if keys:
+            holds.append(issue | {"fields": keys})
+    impact = _basis(q) | {
+        "filename": doc["filename"],
+        "sha": doc["sha"],
+        "accept": p.accept,
+        "reject": p.reject,
+        "before": {k: snapshot(q)[k] for k in patch},
+        "patch": p.patch,
+        "missing": review.missing(checked),
+        "resolution": p.resolution,
+        "link_version": doc["version"],
+    }
+    return Plan(
+        "逐项核实",
+        impact,
+        _update(q, p.reason, doc["id"], checks=checked, holds=holds, basis=q.basis + 1, **patch),
+    )
+
+
+def reply(a, p, doc):
+    q = _edited(a, p)
+    allowed(q.owner_id == a.id or a.role == LEAD)
+    require(not q.replied_at, "此前已有实质回复记录。")
+    require(doc["category"] == "reply" and review.same_reference(q, doc), "请关联本票历史实质回复。")
+    when = datetime.fromisoformat(doc["received_at"])
+    require(q.received_at <= when <= a.at and p.promise_due > when, "请核对回复及后续反馈时间。")
+    return Plan(
+        "登记历史回复",
+        _basis(q)
+        | {
+            "replied_at": iso(when),
+            "filename": doc["filename"],
+            "promise_due": iso(p.promise_due),
+            "link_version": doc["version"],
+        },
+        _update(q, p.reason, doc["id"], replied_at=when, reply_link=p.link, promise_due=p.promise_due),
+    )
+
+
+def observations(doc):
+    return _sources.observed(evidence(doc))
+
+
+def change_received(a, uid, doc):
+    q = _one(a, uid)
+    diffs = {h["field"] for h in observations(doc) if Decimal(h["value"]) != getattr(q, h["field"])}
+    if not diffs:
+        diffs = {"preference"}
+    issue = {
+        "link": doc["id"],
+        "source": doc["sha"],
+        "filename": doc["filename"],
+        "at": iso(a.at),
+        "fields": sorted(diffs),
+        "observations": observations(doc),
+    }
+    # Keep every historic hold in events. A newer source supersedes only overlapping pending fields.
+    remaining = [h | {"fields": [key for key in h["fields"] if key not in diffs]} for h in q.holds]
+    return _update(
+        q,
+        "客户补件，旧依据暂停",
+        doc["id"],
+        holds=[h for h in remaining if h["fields"]] + [issue],
+        basis=q.basis + 1,
+        checks={k: v for k, v in q.checks.items() if k not in diffs},
+    )()
+
+
+def remove_basis(a, uid, link, reason):
+    q = _one(a, uid)
+    checks = {k: v for k, v in q.checks.items() if v["link"] != link}
+    holds = [h for h in q.holds if h["link"] != link]
+    fields = {}
+    if str(q.reply_link) == link:
+        fields.update(reply_link=None, replied_at=None)
+    if checks != q.checks or holds != q.holds:
+        fields.update(checks=checks, holds=holds, basis=q.basis + 1)
+    return _update(q, reason, link, **fields)() if fields else []

@@ -9,7 +9,7 @@ from uuid import UUID
 from pydantic import Field
 
 from core import access
-from . import discovery, readmodels
+from . import assistance, changes, discovery, readmodels, verification
 from modules.parties import api as parties
 from core.access import principal as principal
 from core.contracts import Action, Input, LEAD, Plan, READ, Text, Version, allowed, found, iso
@@ -40,24 +40,21 @@ SUSPEND = Action(
 )
 
 
-def link(a, p):
-    q = inquiry.read(a, p.inquiry)
-    plan = mail.link(a, p)
-    return Plan(
-        plan.title, plan.impact | {"reference": q["reference"], "version": q["version"]}, plan.apply
-    )
-
-
 MAIL = (
     Action(
-        "mail.link", "关联原件", FOLLOW | PROCURE, mail.Attach, link, "只关联本机构当前有权核实的原件。"
+        "mail.link",
+        "关联原件",
+        FOLLOW | PROCURE,
+        mail.Attach,
+        changes.link,
+        "只关联本机构当前有权核实的原件。",
     ),
     Action(
         "mail.unlink",
         "纠正关联",
         FOLLOW | PROCURE,
         mail.Unlink,
-        mail.unlink,
+        changes.unlink,
         "撤销一份归属，原件不删除。",
     ),
 )
@@ -69,7 +66,7 @@ PARTY = Action(
     readmodels.verify_identity,
     "主责或主管按当前客户原件与有效约定确认，不代表授信。",
 )
-ACTIONS = {act.name: act for act in (*inquiry.ACTIONS, *MAIL, SUSPEND, PARTY)}
+ACTIONS = {act.name: act for act in (*inquiry.ACTIONS, *MAIL, *verification.ACTIONS, SUSPEND, PARTY)}
 
 
 class Request(Input):
@@ -104,7 +101,7 @@ query = discovery.query
 
 def catalog(a, body):
     Input.model_validate(body)
-    return discovery.catalog(a, ACTIONS)
+    return discovery.catalog(a, ACTIONS) | {"skills": assistance.discover(a)}
 
 
 class Trail(Input):
@@ -135,6 +132,7 @@ def identity(a):
         "at": iso(a.at),
         "members": access.colleagues(a),
         "sources": mail.available(a),
+        "skills": list(assistance.discover(a)),
         "actions": [op.name for op in ACTIONS.values() if a.role in op.roles],
     }
 
@@ -143,3 +141,16 @@ def original(a, pk, position):
     link = mail.read(a, pk, active=False)
     inquiry.read(a, link["inquiry"])
     return mail.original(a, pk, position)
+
+
+class Source(Input):
+    inquiry: UUID
+    link: UUID
+
+
+def observations(a, body):
+    allowed(a.role in FOLLOW)
+    p = Source.model_validate(body)
+    inquiry.read(a, p.inquiry)
+    doc = found(next((d for d in mail.rows(a, p.inquiry) if d["id"] == str(p.link)), None))
+    return {"observed": inquiry.observations(doc)}
