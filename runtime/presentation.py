@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field, StringConstraints
+from pydantic import Field, StringConstraints, model_validator
 
 from core.agent import Skill
 from core.contracts import SELL, LEAD, Input, Text, allowed, found, require
@@ -43,17 +43,42 @@ class Layout(Input):
     scope: Literal["all", "eligible", "blocked"] = "all"
 
 
-class Proposal(Layout):
+class InquiryReview(Layout):
     goals: list[Goal] = Field(min_length=1, max_length=12)
     tab: Tab = "summary"
     codes: list[str] = Field(default=[], max_length=10, description="比选中要标出的方案，可多选")
+
+    @model_validator(mode="before")
+    @classmethod
+    def isolate_edits(cls, data):
+        """Editing inputs are never read from a read-only proposal or an unrelated goal."""
+        if not isinstance(data, dict):
+            return data
+        if "sale" in cls.model_fields and isinstance(data.get("goals"), list):
+            for goal in data["goals"]:
+                tasks = goal.get("tasks") if isinstance(goal, dict) else getattr(goal, "tasks", None)
+                if isinstance(tasks, list) and "prefill" in tasks:
+                    return data
+        # Some providers send optional parameters even when unused. All other keys remain strict.
+        return {k: v for k, v in data.items() if k not in {"sale", "prefill_code"}}
+
+
+class Proposal(InquiryReview):
     prefill_code: str | None = Field(default=None, description="仅预填时，给出唯一目标方案编号")
     sale: Sale | None = None
 
 
-def skill():
+def skill(*, editable=False):
     md = Path(__file__).parent / "skills/desk/SKILL.md"
-    return Skill.from_markdown("organize_inquiry", "逐问查询并安排工作区", md.read_text(), Proposal)
+    public, boundary, editing = md.read_text().partition("\n## 草稿参数\n")
+    if not boundary:
+        raise ValueError("缺少草稿参数边界。")
+    text = public + (
+        "\n" + editing if editable else "\n当前只可查询。需要预填时只标明该诉求，不提供编辑参数。"
+    )
+    return Skill.from_markdown(
+        "organize_inquiry", "逐问查询并安排工作区", text, Proposal if editable else InquiryReview
+    )
 
 
 class Working(Input):
@@ -154,8 +179,8 @@ def decide(a, facts, request, plan, prior):
         require(len(matches) == 1, "回价编号不存在或有歧义。")
         focus.extend(matches)
     wants_draft = "prefill" in tasks
-    require(wants_draft or not plan.prefill_code, "当前未提出预填。")
-    target = draft_target(plan, request["question"], rows, focus) if wants_draft else None
+    draft = plan if wants_draft and isinstance(plan, Proposal) else None
+    target = draft_target(draft, request["question"], rows, focus) if draft else None
     tab = "compare" if wants_draft and "compare" in facts["tabs"] else plan.tab
     if tasks & {"compare", "prefill"} and tab == "summary" and "compare" in facts["tabs"]:
         tab = "compare"
@@ -188,21 +213,21 @@ def decide(a, facts, request, plan, prior):
             layout["panels"] = ["offers"]
         else:
             layout = None
-    if plan.sale is not None:
+    if draft and draft.sale is not None:
         text = request["question"]
         for r in rows:
             text = code_token(r["code"]).sub(" ", text)
         text = re.sub(r"(?<![a-z0-9_-])usd(?=\d)", " ", text, flags=re.I)
         numbers = re.findall(r"(?<![a-zA-Z0-9_.-])\d{1,10}(?:\.\d+)?(?![\d.])", text)
         require(
-            "prefill" in tasks and any(Decimal(x) == Decimal(plan.sale) > 0 for x in numbers),
+            any(Decimal(x) == Decimal(draft.sale) > 0 for x in numbers),
             "不能代填用户未明确给出的金额。",
         )
     work = held
     if wants_draft:
         if held:
             gaps.append("保留手中编辑内容。如需换方案，请先清空预填。")
-        elif not can_edit(a, q):
+        elif draft is None or not can_edit(a, q):
             gaps.append("请由当前主责销售或主管核对草稿。")
         elif target is None:
             gaps.append("尚未预填，请明确要预填的唯一方案编号。")
@@ -214,7 +239,7 @@ def decide(a, facts, request, plan, prior):
                 focus.append(target)
             work = {
                 "link": target["link"],
-                "sale": f"{Decimal(plan.sale):.2f}" if plan.sale else "",
+                "sale": f"{Decimal(draft.sale):.2f}" if draft.sale else "",
                 "valid_before": "",
                 "reason": "",
             }

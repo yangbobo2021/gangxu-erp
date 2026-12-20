@@ -43,9 +43,9 @@ git rev-parse HEAD
 ./gx check --base e44f0fb20e1bb96581e75d885f0ecef9e1a07ecb
 ./gx report --base e44f0fb20e1bb96581e75d885f0ecef9e1a07ecb
 uv sync --locked --extra agent
-./gx test acceptance.adapter_probe
+./gx test acceptance.adapter_probe acceptance.adapter_rejection acceptance.adapter_access
 GX_MEASURE="$GX_SHOTS/measurement.json" uv run --no-sync -m acceptance.measure
 printf '本机复核目录 %s\n' "$GX_SHOTS"
 ```
 
-普通检查无须模型密钥。`acceptance.adapter_probe` 使用本机隔离响应核对适配，不能用来证明第三方模型应答质量。真实模型验收、独立判定和故障实验结果由复核人另存。
+普通检查无须模型密钥。三个 `adapter_` 验收使用本机隔离响应核对适配、错误回执和实际发给模型的工具参数，不能用来证明第三方模型应答质量。真实模型验收、独立判定和故障实验结果由复核人另存。
