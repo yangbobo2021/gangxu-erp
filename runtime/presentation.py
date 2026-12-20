@@ -274,9 +274,11 @@ def explain(task, a, facts, focus, work):
         "no_transfer": "全程禁止中转",
         "prefer_direct": "直达优先，允许中转",
     }.get(q["transfer_policy"], "客户中转要求待核")
-    clarification = next((h["clarification"] for h in q["holds"] if h.get("clarification")), None)
-    if clarification:
-        condition = "中转限制待客户澄清。" + clarification.rstrip("。")
+    notes = dict.fromkeys(h["clarification"].rstrip("。") for h in q["holds"] if h.get("clarification"))
+    if any("preference" in h["fields"] and h.get("clarification") for h in q["holds"]):
+        condition = "中转限制待客户澄清"
+    if notes:
+        condition += "。" + "。".join(notes)
     if task == "compare":
         rows = facts["rates"]
         lines = [f"{condition}。共 {len(rows)} 份，{sum(r['eligible'] for r in rows)} 份可核价。"]

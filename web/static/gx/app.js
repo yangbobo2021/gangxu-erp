@@ -16,6 +16,8 @@ const idFromPath=()=>location.pathname.split("/")[2]||"";
 const sections=()=>[["summary","询价概览"],["sources","客户原件"],...(s.catalog.topics.compare?[["compare","采购比选"],["drafts","内部草稿"]]:[]),["history","责任履历"]];
 
 function loading(active){
+  const question=$("#ask textarea");
+  if(question)question.readOnly=active;
   for(const el of [$("#app"),$("#copilot")]){
     el.inert=active;el.setAttribute("aria-busy",String(active));
   }
@@ -65,21 +67,27 @@ function render(){
     <main id="work" data-inquiry="${q?.id}" data-version="${q?.version}">${page()}</main></div></div>`;
   desk.tray(s);
 }
-async function refresh(){
+// Reloading a ticket and resuming a desk replace the same state. Only the newest read may win.
+async function snapshot(request,onFailure){
   const mine=++epoch;
-  const id=idFromPath();
   loading(true);
-  let data;
   try{
-    data=await api("page",id?{inquiry:id}:{});
+    const data=await request();
+    if(mine===epoch)return data;
   }catch(e){
     if(mine!==epoch)return;
-    if(s.me)history.replaceState({},"","/inquiries/"+(s.q?.id||"")+(s.q?"#"+s.tab:""));
+    onFailure?.();
     throw e;
   }finally{
     if(mine===epoch)loading(false);
   }
-  if(mine!==epoch)return;
+}
+async function refresh(){
+  const id=idFromPath();
+  const data=await snapshot(()=>api("page",id?{inquiry:id}:{}),()=>{
+    if(s.me)history.replaceState({},"","/inquiries/"+(s.q?.id||"")+(s.q?"#"+s.tab:""));
+  });
+  if(!data)return;
   const {q}=data;
   const fresh=s.q?.id!==q?.id||s.me?.id!==data.me.id||s.me?.role!==data.me.role||s.desk?.revision!==data.desk?.revision;
   const basisChanged=s.desk?.basis!==data.desk?.basis;
@@ -138,7 +146,7 @@ async function commit(){
   notify(outcome+" · 回执 "+result.receipt.slice(0,8));
 }
 const onClick={
-  ...desk.handlers(s,render,go,fail),
+  ...desk.handlers(s,render,go,fail,snapshot),
   logout:async()=>{await api("logout");history.replaceState({},"","/");signIn();},
   list:()=>go(),open:id=>go(id),tab:t=>go(s.q.id,t),refresh,close:()=>$("#sheet").close(),
   filter:scope=>{s.scope=scope;render();},
