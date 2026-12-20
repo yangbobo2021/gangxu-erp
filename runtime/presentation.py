@@ -52,9 +52,7 @@ class Proposal(Layout):
 
 def skill():
     md = Path(__file__).parent / "skills/desk/SKILL.md"
-    return Skill(
-        "organize_inquiry", "逐问查询并安排工作区", md.read_text().split("---", 2)[2].strip(), Proposal
-    )
+    return Skill.from_markdown("organize_inquiry", "逐问查询并安排工作区", md.read_text(), Proposal)
 
 
 class Working(Input):

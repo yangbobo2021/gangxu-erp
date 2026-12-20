@@ -163,6 +163,10 @@ def context(a, req, *, validate=True):
         "revision": req["revision"],
     }
     view = desk["view"] or {}
+    working = None
+    if edit := view.get("working"):
+        option = found(next((r for r in facts["rates"] if r["link"] == edit["link"]), None))
+        working = {"code": option["code"], "sale": edit["sale"], "valid_before": edit["valid_before"]}
     previous = [r["question"] for r in history(a, uid, basis) if r["landing"]][-3:]
     data = {
         "operator": a.name,
@@ -188,7 +192,7 @@ def context(a, req, *, validate=True):
         "fields": facts["fields"],
         "offers": [{k: r[k] for k in facts["fields"]} for r in facts["rates"]],
         "previous": previous,
-        "working": view.get("working"),
+        "working": working,
         "question": req["question"],
         "focus": [r["code"] for r in facts["rates"] if r["link"] == view.get("link")],
         "can_prefill": screen.can_edit(a, q),

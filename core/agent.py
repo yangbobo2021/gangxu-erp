@@ -2,6 +2,7 @@
 """Replaceable proposal port. The caller verifies all business effects."""
 
 from dataclasses import dataclass
+import re
 from typing import Protocol
 
 from .contracts import Input
@@ -13,6 +14,17 @@ class Skill:
     label: str
     instructions: str
     schema: type[Input]
+
+    @classmethod
+    def from_markdown(cls, tool, label, document, schema):
+        """Read only the instruction body of the bundled, named skill."""
+        opening, header, body = document.partition("\n---\n")
+        if not header or not opening.startswith("---\n") or f"name: {tool}" not in opening.splitlines():
+            raise ValueError("Skill 名称或文档头不匹配。")
+        instructions = re.sub(r"<!--.*?-->", "", body, flags=re.S).strip()
+        if not instructions or "<!--" in instructions or "SPDX-" in instructions:
+            raise ValueError("Skill 指令正文不可用。")
+        return cls(tool, label, instructions, schema)
 
 
 @dataclass(frozen=True)
