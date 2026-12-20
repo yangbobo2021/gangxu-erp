@@ -31,3 +31,7 @@ jobs:
           uv run --no-sync playwright install --with-deps chromium --only-shell
       - name: Verify the merged tree in an empty database
         run: ./gx check
+      - name: Exercise Deep Agents against isolated HTTP
+        run: |
+          uv sync --locked --extra agent
+          ./gx test acceptance.adapter_probe

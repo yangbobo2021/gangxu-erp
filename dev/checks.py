@@ -67,7 +67,7 @@ def violations(path, source, owners):
             }
             if root == "core":
                 bad |= target == "modules"
-            if path.stem in ("domain", "rules", "math"):
+            if path.stem in ("domain", "rules", "math", "contracts", "agent"):
                 bad |= (
                     target == "django"
                     or (target == "core" and other != "contracts")
@@ -84,7 +84,10 @@ def violations(path, source, owners):
             if target == "modules":
                 bad |= other not in owners or not rest or rest[0] != "api"
         if root in ("web", "assistant"):
-            bad = target in ("modules", "dev", "@dynamic") or (target == "core" and other != "contracts")
+            bad = target in ("modules", "dev", "@dynamic") or (
+                target == "core"
+                and other not in ({"contracts", "agent"} if root == "assistant" else {"contracts"})
+            )
             if root == "assistant":
                 bad |= target in ("web", "django", "subprocess", "os", "infrastructure")
         if bad:

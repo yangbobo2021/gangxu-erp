@@ -63,3 +63,31 @@ class Event(models.Model):
                 fields=["team", "kind", "object", "version"], name="one_object_version"
             ),
         ]
+
+
+class Run(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4)
+    team = models.ForeignKey(Team, on_delete=models.PROTECT)
+    actor = models.ForeignKey(Member, on_delete=models.PROTECT)
+    role = models.CharField(max_length=24)
+    intent = models.CharField(max_length=32)
+    inquiry = models.UUIDField()
+    key = models.CharField(max_length=100)
+    request_hash = models.CharField(max_length=64)
+    request = models.JSONField()
+    scope = models.JSONField()
+    state = models.CharField(max_length=24, default="queued")
+    detail = models.CharField(max_length=300, default="已收到任务，等待处理。")
+    result = models.JSONField(default=dict)
+    created = models.DateTimeField(auto_now_add=True)
+    started = models.DateTimeField(null=True)
+    finished = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["team", "actor", "key"], name="one_task_request")]
+        indexes = [models.Index(fields=["state", "created"])]
+
+
+class Invocation(models.Model):
+    run = models.OneToOneField(Run, on_delete=models.PROTECT)
+    usage = models.JSONField()

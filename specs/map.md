@@ -41,3 +41,4 @@ meta.md       规约的规约
 | [contracts.md](packages/contracts.md) | 目录、授权字段、操作、模块依赖 |
 | [evidence.md](packages/evidence.md) | 原件、指纹和关联历史 |
 | [parties.md](packages/parties.md) | 客户、联系人和付款依据 |
+| [assistance.md](packages/assistance.md) | 助手提议、进度和降级 |

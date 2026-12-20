@@ -250,3 +250,18 @@ TOPIC = Topic(
     lambda a, pk: [read(a, pk)] if pk else all_rows(a),
     tuple(op.name for op in ACTIONS),
 )
+
+
+from . import sources as _sources  # noqa: E402
+
+
+def extraction():
+    return _sources.extract_skill()
+
+
+def evidence(doc):
+    return _sources.sources(doc)
+
+
+def anchor(proposals, texts):
+    return _sources.verify(proposals, texts)

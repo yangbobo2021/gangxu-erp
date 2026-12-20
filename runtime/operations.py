@@ -9,7 +9,7 @@ from uuid import UUID
 from pydantic import Field
 
 from core import access
-from . import discovery, readmodels
+from . import assistance, discovery, readmodels
 from modules.parties import api as parties
 from core.access import principal as principal
 from core.contracts import Action, Input, LEAD, Plan, READ, Text, Version, allowed, found, iso
@@ -104,7 +104,7 @@ query = discovery.query
 
 def catalog(a, body):
     Input.model_validate(body)
-    return discovery.catalog(a, ACTIONS)
+    return discovery.catalog(a, ACTIONS) | {"skills": assistance.discover(a)}
 
 
 class Trail(Input):
@@ -135,6 +135,7 @@ def identity(a):
         "at": iso(a.at),
         "members": access.colleagues(a),
         "sources": mail.available(a),
+        "skills": list(assistance.discover(a)),
         "actions": [op.name for op in ACTIONS.values() if a.role in op.roles],
     }
 

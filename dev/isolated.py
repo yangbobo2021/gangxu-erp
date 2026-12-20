@@ -62,6 +62,9 @@ def cluster():
 def run(*commands):
     with cluster() as env:
         for command in commands:
+            worker = None
+            if command[:2] == ["manage.py", "runserver"]:
+                worker = subprocess.Popen([sys.executable, "manage.py", "work"], env=env)
             process = subprocess.Popen([sys.executable, *command], env=env)
             try:
                 status = process.wait()
@@ -71,6 +74,9 @@ def run(*commands):
                 if process.poll() is None:
                     process.terminate()
                     process.wait(timeout=10)
+                if worker and worker.poll() is None:
+                    worker.terminate()
+                    worker.wait(timeout=10)
 
 
 def shutdown(signum, frame):
