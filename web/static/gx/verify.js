@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
-import {h,$,button,field,api,modal} from "./ui.js";
+import {h,$,button,field,api,modal,pick} from "./ui.js";
 import {columns} from "./inquiry.js";
 
 const attributes=["route","service","cargo","boxes","gross_kg","volume_cbm","ready_at","preference"];
@@ -32,6 +32,8 @@ export async function reviewForm(s,id){
         ${seen.length?h`<small class="${seen.length>1?"late":""}">原文数值　${seen.join(" / ")} ${seen.length>1?"· 有差异":""}</small>`:null}
         ${suggested.length?h`<small>模型候选　${suggested.join(" / ")}</small>`:null}</div>`;
     })}
+    ${pick("中转条件","transfer_policy",[["","暂不核实"],["clarify","仅记录原话，待客户澄清"],["prefer_direct","直达优先，允许中转"],["no_transfer","全程禁止中转"]],"")}
+    <small>请在「客户原话」填入本次来件原文并采信。仅限制换机、经停或部分区段时，选择待客户澄清，原方案继续暂停。</small>
     <label>冲突核实依据（有差异时填写）<input name="resolution" placeholder="核对了哪份更正或哪项凭据"></label>
    `}
    ${field("办理原因","reason")}
@@ -54,5 +56,6 @@ export function reviewData(s,f){
       patch[key]=key==="ready_at"?raw+":00+08:00":key==="boxes"?Number(raw):raw;
     }
   }
+  if(data.transfer_policy)common.transfer_policy=data.transfer_policy;
   return {...common,accept,reject,patch,resolution:data.resolution||null,suggestion:f.dataset.suggestion||null};
 }

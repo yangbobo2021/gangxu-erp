@@ -119,11 +119,11 @@ function setView(s,v){
   s.selectedDoc=v?.origin;
   s.working=v?.working;
 }
-export function openDesk(s,newObject){
+export function openDesk(s,newObject,basisChanged){
   if(newObject){
     setView(s,s.desk?.view);
     s.viewChanged=false;s.dirty=false;s.unsent="";s.syncNote="";
-  }else if(s.desk?.stale){
+  }else if(s.desk?.stale&&basisChanged){
     setView(s,null);s.dirty=false;s.syncNote="依据已变化";
   }
 }

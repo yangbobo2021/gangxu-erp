@@ -1,29 +1,39 @@
 # SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
-from core.contracts import COST, Column, Topic, allowed
-from .domain import assess, calculate
-from .models import RateCheck, Selection
-from core.contracts import Change, Edit, Plan, Version, require
-from uuid import UUID
-import json
+from collections import Counter
 import hashlib
-from .models import Supplier
+import json
+from uuid import UUID
+
+from core.contracts import COST, Change, Column, Edit, Plan, Topic, Version, allowed, require
+from .domain import assess, calculate
+from .transfer import assess_transfer, group
+from .models import RateCheck, Selection, Supplier
 
 
 def available(a, q, docs):
     allowed(a.role in COST)
     vendors = {v["address"]: v for v in Supplier.objects.filter(team_id=a.team).values()}
-    rates = [assess(q, d, vendors.get(d["sender"]), a.at) for d in docs if d["category"] == "supplier"]
-    totals = [r["code"] for r in rates]
+    originals, replies = group(docs)
+    messages = Counter(d["message_id"] for d in originals)
+    rates = []
+    for doc in originals:
+        rate = assess(q, doc, vendors.get(doc["sender"]), a.at)
+        supplements = replies.get((doc["sender"], doc["message_id"]), [])
+        if doc["inquiry"] != q["id"] or messages[doc["message_id"]] > 1:
+            rate["issues"].append("回价原件归属或消息标识待核")
+        assess_transfer(q, doc, rate, supplements)
+        rates.append(rate)
+    totals = Counter(r["code"] for r in rates)
     for rate in rates:
-        if totals.count(rate["code"]) != 1:
+        if totals[rate["code"]] != 1:
             rate["issues"].append("同一报价号有多个版本，需核对当前依据")
             rate["applicable"] = False
     return rates
 
 
 def rate_fields():
-    names = "code supplier link link_version sha received_at subject scope currency per_kg security days lower upper factor valid_before issues applicable terms"
-    labels = "方案 供应商 依据 依据版本 指纹 回价时间 主题 服务范围 币种 空运单价 安检费 预计天数 最低计费重 最高计费重 体积系数 截止前有效 待核项 条件匹配 原始条款"
+    names = "code supplier link link_version sha received_at subject scope currency per_kg security days lower upper factor valid_before issues applicable terms transfer transfer_sources reply_revision transfer_pending"
+    labels = "方案 供应商 依据 依据版本 指纹 回价时间 主题 服务范围 币种 空运单价 安检费 预计天数 最低计费重 最高计费重 体积系数 截止前有效 待核项 条件匹配 原始条款 中转核对 补证依据 补证修订 中转待核原因"
     units = {
         "per_kg": "USD/kg",
         "security": "USD",
@@ -65,6 +75,12 @@ def binding(q, party, rate):
     facts = [
         q["id"],
         q["basis"],
+        q["boxes"],
+        q["transfer_policy"],
+        q["checks"].get("preference"),
+        rate["transfer"],
+        rate["transfer_sources"],
+        rate["reply_revision"],
         q["gross_kg"],
         q["volume_cbm"],
         q["ready_at"],
@@ -77,7 +93,7 @@ def binding(q, party, rate):
         rate["sha"],
     ]
     return hashlib.sha256(
-        json.dumps(facts, ensure_ascii=False, separators=(",", ":")).encode()
+        json.dumps(facts, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
 
 
@@ -117,11 +133,16 @@ def _plan(a, p, q, offer, model, identifier, kind, title):
         "reference": q["reference"],
         "version": q["version"],
         "basis": q["basis"],
+        "transfer_policy": q["transfer_policy"],
+        "requirement": q["checks"]["preference"]["link"],
         **{
             k: offer[k]
             for k in (
                 "code",
                 "supplier",
+                "transfer",
+                "transfer_sources",
+                "reply_revision",
                 "link",
                 "link_version",
                 "sha",

@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 import {h,icon,avatar,button,stamp,field,pick,facts,titleOf,roles} from "./ui.js";
 
+export const transferLabel=policy=>({clarify:"中转限制待客户澄清",prefer_direct:"直达优先，允许中转",no_transfer:"全程禁止中转"})[policy]||"中转条件待核";
 export const columns = {
+  clarification:"待客户澄清",excerpt:"本次原话",transfer:"中转核对",transfer_sources:"补证依据",verdict:"判断",reply_revision:"补证修订",requirement:"客户要求依据",
   customer:"客户",link:"依据关联",link_version:"原件版本",agreement:"约定版本",party_version:"核实版",payer:"付款人",scope:"适用范围",until:"有效截止",roles:"授权范围",issues:"待核项",
   checks:"核实记录",missing:"未核要求",accept:"采信",reject:"拒绝",before:"原值",patch:"更正",resolution:"核实依据",response_minutes:"耗时（分钟）",replied_at:"实质回复",promise_due:"下次反馈",reply_link:"回复原件",
   sale:"售价（USD）",profit:"预计毛利（USD）",sequence:"草稿版",customer_text:"客户版校对",delta:"较上版",draft:"选择的草稿",draft_version:"草稿变更版",
@@ -10,7 +12,7 @@ export const columns = {
   document:"原件编号",message_id:"消息标识",subject:"主题",active:"当前有效",sender:"发件人",root:"原始消息",
   id:"询价标识",reference:"客户参考",customer_code:"客户编号",contact:"联系人",
   route:"航线",service:"服务范围",cargo:"品名",boxes:"件数（箱）",gross_kg:"毛重（kg）",
-  volume_cbm:"体积（m³）",ready_at:"货好",received_at:"收件",due_at:"首响期限",preference:"客户原话",
+  volume_cbm:"体积（m³）",ready_at:"货好",received_at:"收件",due_at:"首响期限",preference:"客户原话",transfer_policy:"中转条件",
   source:"依据",owner:"当前主责",pending:"待接手",next_owner:"变更后主责",from_kg:"原毛重",to_kg:"更正毛重",
   from:"停用",to:"替补",version:"当前版本",basis:"要求版",inquiries:"受影响的询价",reason:"原因"
 };
@@ -51,7 +53,7 @@ export function header(s,tabs) {
     <p>${q.customer} <span class="dot">/</span> ${q.contact} <span class="dot">·</span> ${route(q)}</p></div>
     <div class="actions">${q.pending_id===me.id?[button("退回","op","","inquiry.decline"),button("确认接手","op","primary","inquiry.accept","check")]:null}
     ${active?[button("更正毛重","op","","inquiry.correct"),button("派发","op","primary","inquiry.assign","people")]:null}</div></div>
-    ${q.holds.map(issue=>h`<div class="hold"><div><b>客户补件 · 旧依据已暂停</b><p>${issue.filename}　待核实 ${issue.fields.map(k=>columns[k]||k).join("、")} · ${q.owner} 跟进</p></div>${button("核对来件","source-go","",issue.link,"file")}</div>`)}
+    ${q.holds.map(issue=>h`<div class="hold"><div><b>客户补件 · 旧依据已暂停</b><p>${issue.filename}　待核实 ${issue.fields.map(k=>columns[k]||k).join("、")} · ${q.owner} 跟进</p>${issue.clarification?h`<p>${issue.clarification}</p>`:null}</div>${button("核对来件","source-go","",issue.link,"file")}</div>`)}
     <nav class="tabs">${tabs.map(([k,t])=>button(t,"tab",s.tab===k?"active":"",k))}</nav>`;
 }
 export function overview(s){
@@ -60,7 +62,11 @@ export function overview(s){
   <div><section class="panel space"><div class="between"><h2>运输要求</h2><span class="flag ${q.missing.length?"amber":""}">${q.missing.length?"待核 "+q.missing.length+" 项":"要求已核实"}</span></div><div class="route-card">
     <b>PVG<small>上海浦东</small></b><span>${icon("plane",22)}<small>空运出口</small></span><b>FRA<small>法兰克福</small></b>
   </div>${facts([["品名",q.cargo],["装载",physical(q)],["货好时间",stamp(q.ready_at,true)],["服务范围",q.service],
-   ["客户要求",q.preference],["原始来件",q.source]])}</section>
+   [q.missing.includes("preference")?"原登记要求":"客户要求",q.preference],
+   ...(q.transfer_policy==="clarify"?[["待澄清原话",q.checks.preference.excerpt]]:[]),
+   ["中转条件",transferLabel(q.transfer_policy)],
+   ["原始来件",q.source]])}
+   ${q.transfer_policy?button("核对客户要求","source-go","text",q.checks.preference.link,"file"):null}</section>
   ${s.party?h`<section class="panel space">
     <div class="between"><h2>客户与付款方</h2><span id="identity-status" class="flag ${s.party.confirmed?"":"amber"}">${s.party.confirmed?"已核实":"待核实"}</span></div>
     ${facts([["联系人",s.party.sender||q.contact],["付款人",s.party.payer],["适用范围",s.party.scope],["约定",s.party.basis]])}
@@ -75,12 +81,23 @@ export function overview(s){
     <section class="panel space"><h2>最近动态</h2>${historyItems(s.events.slice(-3),false)}</section></aside>
   </div>`;
 }
+function historyValue(key,value){
+  if(value==null)return "—";
+  if(key==="transfer_policy")return transferLabel(value);
+  if(key==="holds")return value.map(r=>r.filename+" · "+r.fields.map(k=>columns[k]).join("、")).join("，")||"无";
+  if(key==="missing")return value.map(k=>columns[k]).join("、")||"无";
+  if(key==="checks")return Object.entries(value).map(([k,v])=>
+    (columns[k]||k)+" "+(v.decision==="rejected"?"拒绝":v.excerpt||v.value)+" · 原件 v"+v.link_version
+  ).join("，")||"无";
+  if(typeof value==="object")return JSON.stringify(value);
+  return value;
+}
 export function historyItems(events,full=true) {
   return h`<ol class="timeline">${[...events].reverse().map(e=>h`<li>
     <div class="between"><strong>${titleOf[e.action]||e.action}</strong><small>${stamp(e.at,true)}</small></div>
     <p>${e.actor} · ${e.reason} · v${e.version}</p>
     ${full?h`<details><summary>核对变化和回执</summary><p>依据 ${e.source}</p>
-      ${facts(Object.entries(e.after).filter(([k,v])=>columns[k]&&k!=="id"&&v!==e.before[k]).map(([k,v])=>[columns[k],(e.before[k]??"—")+" → "+(v??"—")]))}
+      ${facts(Object.entries(e.after).filter(([k,v])=>columns[k]&&k!=="id"&&JSON.stringify(v)!==JSON.stringify(e.before[k])).map(([k,v])=>[columns[k],historyValue(k,e.before[k])+" → "+historyValue(k,v)]))}
       <p>回执 ${e.receipt}</p><small>实际记录 ${e.recorded}</small></details>`:null}
   </li>`)}</ol>`;
 }

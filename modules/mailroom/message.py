@@ -1,8 +1,9 @@
 # SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 """Decode the offline batch. Never render HTML, follow a link or run an attachment."""
 
+import re
 from email import policy
-from email.parser import BytesParser
+from email.parser import BytesHeaderParser, BytesParser
 from hashlib import sha256
 from io import BytesIO
 
@@ -39,6 +40,21 @@ def headers(raw, internal_domain, rate_mailbox):
         subject=str(msg["Subject"]),
         sender=sender.addr_spec,
     )
+
+
+def reply_to(raw):
+    """Use the MIME parent only, never a subject match or a forwarded message."""
+    msg = BytesHeaderParser(policy=policy.default).parsebytes(raw)
+    parent = msg.get_all("In-Reply-To", [])
+    chain = msg.get_all("References", [])
+    if len(parent) != 1 or len(chain) > 1:
+        return None
+    value = str(parent[0]).strip()
+    if not re.fullmatch(r"<[^<>\s]+@[^<>\s]+>", value):
+        return None
+    if chain and str(chain[0]).split()[-1:] != [value]:
+        return None
+    return value
 
 
 def extract(msg):

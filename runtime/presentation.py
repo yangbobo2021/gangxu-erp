@@ -259,20 +259,34 @@ def explain(task, a, facts, focus, work):
         return ["此项尚未核实，请交由 " + q["owner"] + " 处理。"], None
     if not can_compare:
         return ["当前岗位没有查看本票采购及草稿的权限。"], None
+    condition = {
+        "clarify": "中转限制待客户澄清",
+        "no_transfer": "全程禁止中转",
+        "prefer_direct": "直达优先，允许中转",
+    }.get(q["transfer_policy"], "客户中转要求待核")
+    clarification = next((h["clarification"] for h in q["holds"] if h.get("clarification")), None)
+    if clarification:
+        condition = "中转限制待客户澄清。" + clarification.rstrip("。")
     if task == "compare":
         rows = facts["rates"]
-        lines = [f"共 {len(rows)} 份，{sum(r['eligible'] for r in rows)} 份可核价。"]
+        lines = [f"{condition}。共 {len(rows)} 份，{sum(r['eligible'] for r in rows)} 份可核价。"]
         for r in focus or rows:
             verdict = (
                 ("已选用" if r["selected"] else "已核价" if r["checked"] else "可核价")
                 if r["eligible"]
-                else "暂不可用"
+                else r["transfer_pending"] or "暂不可用"
             )
-            detail = f"USD {r['cost']} · {r['days']} 天" if r["eligible"] else "、".join(r["issues"])
+            detail = (
+                f"USD {r['cost']} · {r['days']} 天 · {r['transfer']}"
+                if r["eligible"]
+                else "、".join(r["issues"])
+            )
             lines.append(f"{r['supplier']} {r['code']} · {verdict} · {detail}")
         return lines, "compare"
     if task == "changes":
-        current = [f"毛重 {q['gross_kg']} kg，要求版本 {q['basis']}，待核变动 {len(q['holds'])} 项。"]
+        current = [
+            f"{condition}。毛重 {q['gross_kg']} kg，要求版本 {q['basis']}，待核变动 {len(q['holds'])} 项。"
+        ]
         for d in facts["drafts"]:
             state = "当前有效" if d["current"] else "历史不可沿用"
             current.append(

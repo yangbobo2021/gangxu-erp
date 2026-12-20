@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 // Registered read-only components share the same selected evidence ID.
 import {h,button,facts,icon,stamp,field} from "./ui.js";
+import {transferLabel} from "./inquiry.js";
 const groups={"cost":"总成本","days":"时效"};
 const amount=v=>v==null?"—":"$"+v;
-export const standard={title:"供应商比选",columns:["code","cost","days","status"],scope:"all",sort:"cost",
+export const standard={title:"供应商比选",columns:["code","cost","days","transfer","status"],scope:"all",sort:"cost",
     panels:["offers","costs","terms"]};
 export const focused=s=>s.rates.find(r=>r.link===s.rate)||s.rates[0];
 
@@ -16,6 +17,7 @@ function status(r){
   if(r.selected)return "已选用";
   if(r.checked)return "已核价";
   if(r.eligible)return "可核价";
+  if(r.transfer_pending)return r.transfer_pending;
   return r.applicable?"待核实":"不适用";
 }
 function cell(key,r){
@@ -34,6 +36,8 @@ function offers(s,view,rows,r){
   const count=rows.filter(x=>x.eligible).length;
   return h`<section class="panel compare" data-panel="offers" data-scope="${view.scope}">
     <div class="between"><h2>${view.title}</h2>${view.temporary?button("还原标准比选","standard","text"):h`<span class="rev">USD</span>`}</div>
+    <div class="condition between"><strong>${transferLabel(s.q.transfer_policy)}</strong>
+      ${s.q.transfer_policy?button("核对客户要求","source-go","text",s.q.checks.preference.link,"file"):null}</div>
     <p>${count} 份可核价 · 当前显示 ${rows.length} / ${s.rates.length} 份回价</p>
     <div class="filters">${Object.entries(groups).map(([key,name])=>button("按"+name,"sort",view.sort===key?"active":"",key))}</div>
     <div class="offer-grid" style="--count:${view.columns.length}">
@@ -50,7 +54,7 @@ function costs(s,r){
   return h`<section data-panel="costs" data-code="${r.code}" class="panel space">
     <div class="between"><h2>${r.supplier} · ${r.code}</h2>${icon("stack")}</div>
     ${r.eligible?h`<div class="price"><small>采购总成本 · USD</small><strong>${r.cost}</strong></div>`:h`<p class="hint caution">${r.issues.join("、")}</p>`}
-    ${facts([["服务",r.scope],["计费重",r.chargeable?r.chargeable+" kg":null],
+    ${facts([["服务",r.scope],["中转核对",r.transfer],["计费重",r.chargeable?r.chargeable+" kg":null],
      ["空运费",r.freight?amount(r.per_kg)+" × "+r.chargeable+" = "+amount(r.freight):null],["安检费",amount(r.security)],
      ["有效至",stamp(r.valid_before,true)+" 前"],["进度",status(r)]])}
     <div class="actions">
@@ -76,7 +80,14 @@ function more(s,r){
 function terms(s,r){
   return h`<section data-panel="terms" data-code="${r.code}" class="panel space">
     <h2>回价依据 · ${r.code}</h2><pre class="wrap">${r.terms}</pre>
-    ${button("定位原件","source-go","text",r.link,"file")}${more(s,r)}</section>`;
+    ${button("定位原件","source-go","text",r.link,"file")}
+    ${r.transfer_sources.map(ref=>{
+      const source=s.docs.find(d=>d.id===ref.link&&d.version===ref.link_version);
+      return h`<div class="proof"><h3>${ref.verdict}</h3>
+        <small>补证 v${ref.link_version} · ${ref.sha.slice(0,12)}</small>
+        ${source?h`<pre class="wrap">${source.body}</pre>
+          ${button("定位补证","source-go","text",source.id,"file")}`:h`<p>补证版本已变化，请刷新。</p>`}</div>`;
+    })}${more(s,r)}</section>`;
 }
 export function compare(s,view=standard){
   const rows=shown(s,view);
