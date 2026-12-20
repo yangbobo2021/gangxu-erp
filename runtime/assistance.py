@@ -9,6 +9,8 @@ from uuid import UUID
 from django.utils import timezone
 
 from core import access, queue
+from core.contracts import READ
+from . import cowork, presentation
 from core.agent import AgentCore, Unavailable
 from core.contracts import FOLLOW, Input, Text, Problem, allowed, found, require, iso
 from modules.inquiry import api as inquiry
@@ -35,11 +37,20 @@ def discover(a):
             "label": skill.label,
             "input": Extract.model_json_schema(),
         }
+    if a.role in READ:
+        plan = presentation.skill()
+        available["plan"] = {
+            "label": plan.label,
+            "tool": plan.tool,
+            "input": cowork.Ask.model_json_schema(),
+        }
     return available
 
 
-def context(a, request):
+def context(a, request, *, validate=True):
     allowed(request["intent"] in discover(a))
+    if request["intent"] == "plan":
+        return cowork.context(a, request, validate=validate)
     q = inquiry.read(a, request["inquiry"])
     doc = found(next((m for m in mail.rows(a, q["id"]) if m["id"] == request["link"]), None))
     require(doc["category"] == "client", "请指定当前客户来件。")
@@ -66,7 +77,8 @@ def context(a, request):
 
 
 def start(a, body):
-    request = Extract.model_validate(body).model_dump(mode="json")
+    schema = cowork.Ask if body.get("intent") == "plan" else Extract
+    request = schema.model_validate(body).model_dump(mode="json")
     require(len(request["key"]) <= 100, "请求标识过长。")
     digest = hashlib.sha256(json.dumps(request, sort_keys=True).encode()).hexdigest()
     basis, _, _ = context(a, request)
@@ -76,7 +88,7 @@ def start(a, body):
 
 def check(a, job):
     allowed((a.team, a.id, a.role) == (job.team_id, job.actor_id, job.role))
-    basis, skill, data = context(a, job.request)
+    basis, skill, data = context(a, job.request, validate=job.state in {"queued", "running"})
     require(job.scope == basis)
     return skill, data
 
@@ -97,7 +109,7 @@ def describe(a, job):
     except Problem:
         return info | {"state": "stale", "detail": "原件、权限或业务版本已变化，请重新核对。"}
     if job.state == "ready":
-        info.update(result=job.result, scope=job.scope)
+        info.update(result=job.result, scope=job.scope, landing=job.landing)
     return info
 
 
@@ -125,14 +137,21 @@ def work_once(core: AgentCore):
         proposals = skill.schema.model_validate(answer.data)
         with access.principal(user) as a:
             check(a, job)
-            result = inquiry.anchor(proposals, data["sources"])
-            queue.finish(job, "ready", "已定位候选，仍需逐项核实。", result)
+            result = (
+                cowork.formulate(a, job, proposals)
+                if job.intent == "plan"
+                else inquiry.anchor(proposals, data["sources"])
+            )
+            message = "已按当前权限核对本票。" if job.intent == "plan" else "已定位候选，仍需逐项核实。"
+            queue.finish(job, "ready", message, result)
     except Problem:
         queue.finish(job, "stale", "执行条件已经变化，请重新核对。")
     except Unavailable as exc:
         queue.finish(job, "failed", str(exc))
-    except Exception:
-        queue.finish(job, "failed", "助手未返回可用结果，没有自动重试。可手工核实。")
+    except Exception as exc:
+        queue.finish(
+            job, "failed", f"助手未返回可用结果（{type(exc).__name__}），没有自动重试。可手工核实。"
+        )
     return True
 
 

@@ -9,10 +9,12 @@
   <title>港序 · 客户询价</title>
   <link rel="icon" href="{% static 'gx/mark.svg' %}" type="image/svg+xml">
   <link rel="stylesheet" href="{% static 'gx/base.css' %}">
+  <link rel="stylesheet" href="{% static 'gx/desk.css' %}">
   <script type="module" src="{% static 'gx/app.js' %}"></script>
 </head>
 <body>
   <div id="app"><main aria-busy="true">正在打开港序…</main></div>
+  <aside aria-label="询价协作" id="copilot" hidden></aside>
   <dialog id="sheet" aria-labelledby="title"></dialog>
   <div id="notice" role="status" aria-live="polite"></div>
 </body></html>

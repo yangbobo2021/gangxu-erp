@@ -1,0 +1,224 @@
+# SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
+"""Use authorized projections only. No UI report is a command or an approval."""
+
+import hashlib
+import json
+from typing import Literal
+from uuid import UUID
+
+from pydantic import Field
+
+from core import queue
+from core.contracts import Input, Text, SHANGHAI, allowed, found, iso, require
+from . import discovery, presentation as screen
+
+
+class Desk(Input):
+    inquiry: UUID
+
+
+class Request(Desk):
+    revision: int = Field(ge=0, strict=True)
+    basis: str = Field(min_length=64, max_length=64)
+
+
+class Ask(Request):
+    intent: Literal["plan"]
+    question: Text
+    key: Text
+    tab: screen.Tab
+
+
+class Update(Request):
+    view: screen.View
+
+
+class Landing(Input):
+    id: UUID
+    observed: screen.View
+
+
+def snapshot(a, uid):
+    def read(topic, obj=uid):
+        return discovery.query(a, {"topic": topic, "object": obj})["rows"]
+
+    q = found(next(iter(read("inquiry")), None))
+    docs = read("mail")
+    fields = {}
+    tabs = ["summary", "history", "sources"]
+    rates, drafts = [], []
+    if a.role in discovery.TOPICS["compare"].roles:
+        tabs += ["compare", "drafts"]
+        rates = read("compare")
+        drafts = read("drafts")
+        fields = {
+            k: f.label
+            for k, f in discovery.fields(a, discovery.visible(a, "compare")).items()
+            if k
+            not in {
+                "binding",
+                "sha",
+                "link",
+                "link_version",
+                "choice_version",
+                "check_version",
+                "terms",
+                "subject",
+            }
+        }
+    today = a.at.astimezone(SHANGHAI).date().isoformat()
+    due = sorted(
+        [
+            {"reference": r["reference"], "owner": r["owner"], "time": r["promise_due"] or r["due_at"]}
+            for r in read("inquiry", None)
+            if a.id in (r["owner_id"], r["pending_id"])
+            and (r["promise_due"] or r["due_at"])[:10] <= today
+        ],
+        key=lambda v: v["time"],
+    )
+    # Do not hash wall-clock seconds. Timed eligibility and pending items are factual results.
+    facts = {
+        "q": q,
+        "docs": docs,
+        "rates": rates,
+        "drafts": drafts,
+        "fields": fields,
+        "due": due,
+        "tabs": tabs,
+        "day": today,
+    }
+    fingerprint = hashlib.sha256(
+        json.dumps(facts, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    return facts, fingerprint
+
+
+def state(a, uid, basis):
+    desk = queue.desk(a, uid)
+    stale = bool(desk and desk.basis != basis)
+    return {
+        "basis": basis,
+        "revision": desk.revision if desk else 0,
+        "stale": stale,
+        "view": desk.view if desk and not stale else None,
+    }
+
+
+def history(a, uid, basis):
+    jobs = queue.mine(a).filter(inquiry=uid, intent="plan").order_by("-created")[:12]
+    records = []
+    for job in jobs:
+        current = job.scope["basis"] == basis
+        result = {
+            "id": str(job.id),
+            "question": job.request["question"],
+            "created": iso(job.created),
+            "state": job.state if current else "stale",
+            "detail": job.detail if current else "依据已变化，请重新核对。",
+            "landing": job.landing if current else None,
+            "invocation": queue.stats(job),
+        }
+        if current and job.state == "ready":
+            result["result"] = job.result
+        records.append(result)
+    return records[::-1]
+
+
+def resume(a, body):
+    uid = Desk.model_validate(body).inquiry
+    _, basis = snapshot(a, uid)
+    return state(a, uid, basis) | {"records": history(a, uid, basis)}
+
+
+def sync(a, body):
+    p = Update.model_validate(body)
+    facts, basis = snapshot(a, p.inquiry)
+    require(p.basis == basis)
+    view = screen.validate(a, facts, p.view.model_dump(mode="json"))
+    revision = queue.save_desk(a, p.inquiry, p.revision, basis, view)
+    return {"basis": basis, "revision": revision, "view": view}
+
+
+def context(a, req, *, validate=True):
+    uid = req["inquiry"]
+    facts, basis = snapshot(a, uid)
+    q = facts["q"]
+    desk = state(a, uid, basis)
+    if validate:
+        require(
+            req["revision"] == desk["revision"] and req["basis"] == basis,
+            "业务或手工编辑已变化，请刷新后继续。",
+        )
+    allowed(req["tab"] in facts["tabs"])
+    scope = {
+        "actor": a.id,
+        "team": a.team,
+        "role": a.role,
+        "owner": q["owner_id"],
+        "version": q["version"],
+        "inquiry": q["id"],
+        "basis": basis,
+        "revision": req["revision"],
+    }
+    view = desk["view"] or {}
+    previous = [r["question"] for r in history(a, uid, basis) if r["landing"]][-3:]
+    data = {
+        "operator": a.name,
+        "role": a.role,
+        "time": iso(a.at),
+        "timezone": "Asia/Shanghai",
+        "inquiry": {
+            k: q[k]
+            for k in (
+                "reference",
+                "route",
+                "service",
+                "gross_kg",
+                "owner",
+                "promise_due",
+                "due_at",
+                "version",
+            )
+        },
+        "tabs": facts["tabs"],
+        "tab": req["tab"],
+        "fields": facts["fields"],
+        "offers": [{k: r[k] for k in facts["fields"]} for r in facts["rates"]],
+        "previous": previous,
+        "working": view.get("working"),
+        "question": req["question"],
+        "focus": [r["code"] for r in facts["rates"] if r["link"] == view.get("link")],
+        "can_prefill": screen.can_edit(a, q),
+    }
+    return scope, screen.skill(), data
+
+
+def formulate(a, job, plan):
+    facts, basis = snapshot(a, job.inquiry)
+    current = state(a, job.inquiry, basis)
+    require(basis == job.scope["basis"] and current["revision"] == job.scope["revision"])
+    return screen.decide(a, facts, job.request, plan, current["view"])
+
+
+def land(a, body):
+    p = Landing.model_validate(body)
+    job = queue.get(a, p.id)
+    require(job.state == "ready" and job.intent == "plan")
+    facts, basis = snapshot(a, job.inquiry)
+    require(job.scope["basis"] == basis)
+    view = screen.validate(a, facts, p.observed.model_dump(mode="json"))
+    require(view == job.result["view"], "实际页面与提议不一致，请手工核对。")
+    if job.landing:
+        return job.landing
+    revision = queue.save_desk(a, job.inquiry, job.scope["revision"], basis, view)
+    return queue.mark(
+        job,
+        {
+            "revision": revision,
+            "basis": basis,
+            "at": iso(a.at),
+            "tab": view["tab"],
+            "inquiry": str(job.inquiry),
+            "effect": "view_only",
+        },
+    )

@@ -1,0 +1,64 @@
+/* SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com> */
+body{--desk-size:clamp(340px,27vw,440px)}
+#copilot[hidden]{display:none}
+#copilot{position:fixed;right:0;top:0;bottom:0;width:var(--desk-size);background:white;border-left:1px solid var(--line);display:flex;flex-direction:column;z-index:8;box-shadow:-4px 0 20px #103e3c06}
+#copilot header{padding:13px 20px;height:62px;border-bottom:1px solid var(--line);flex:none}
+#copilot h2>svg{color:var(--sea);margin-right:5px}
+.launch{background:#e5f4ec;color:var(--deep);border-color:#cde4dd;min-height:33px;padding-block:6px}
+.context-line{padding:6px 20px;background:var(--soft);font-size:13px;min-height:44px}
+.conversation{padding:16px 19px;flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+.context-line .text,.turn .text{font-size:12px;min-height:24px;padding:5px 0;flex:none}
+.welcome{padding:42px 8px 0}.welcome>div{color:var(--sea);margin-bottom:20px}
+.welcome p{font-size:14px;line-height:1.8}
+.turn{font-size:14px;overflow-wrap:anywhere;margin-bottom:12px}
+.turn+.turn{border-top:1px solid var(--line);padding-top:19px}
+.question{border-radius:14px 14px 4px 14px;background:#e6f3ee;padding:12px 16px;margin:0 0 18px auto;width:fit-content;max-width:92%;line-height:1.7}
+.stage{font-size:13px;margin:8px 0 10px;color:var(--sea)}
+.cards section{padding:9px 0;border-top:1px solid var(--line)}
+.cards section p{color:var(--ink);margin-top:4px}
+#ask{padding:14px 18px calc(14px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+#ask textarea{margin:0 0 9px;resize:vertical;max-height:120px;min-height:54px;line-height:1.6}
+#ask .primary{font-size:13px;min-height:32px;padding:7px 13px}
+.view-result{color:var(--sea)}
+.grip{position:absolute;top:0;bottom:0;left:-5px;width:9px;cursor:col-resize;touch-action:none}
+.grip:after{content:"";position:absolute;top:50%;left:3px;background:#acbfba;height:42px;border-radius:6px;width:3px}
+.grip:hover:after,.grip:focus-visible:after{background:var(--sea)}
+.writing{margin-bottom:16px}
+.writing summary{font-weight:600;list-style-position:inside}
+.writing form{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.writing form>.hint,.writing form label:last-of-type,.writing form footer,.writing form>p{grid-column:1/-1;margin:0}
+.writing form footer{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.writing .sync-state{font-size:12px;font-weight:400;color:var(--muted)}
+.offer[data-marked=yes]:not([aria-pressed=true]){box-shadow:inset 3px 0 #9abba6;background:#f9fcf3}
+@media(min-width:981px){
+  .assisting #app{margin-right:var(--desk-size)}
+  .assisting .surface{container-name:surface;container-type:inline-size}
+  .assisting .rail{width:164px;padding-inline:10px}
+  .assisting .brand span{display:none}
+  .assisting main{padding-inline:23px}
+  @container surface (max-width:790px){
+    .split,.doc-grid{grid-template-columns:minmax(0,1fr)}
+    .detail-title{display:block}.detail-title .actions{margin-top:8px}
+    .top-clock,.top .flag{display:none}
+    .tabs{overflow-x:auto}
+    .tabs button{flex-shrink:0}
+    .doc-nav{max-height:174px;overflow:auto}
+  }
+}
+@media(max-width:980px){
+  #copilot{width:100%;border-radius:18px 18px 0 0;top:auto;height:55dvh;max-height:calc(100dvh - 80px);box-shadow:0 -10px 36px #133c3821;border-top:1px solid var(--line)}
+  #copilot header{height:48px;padding-block:5px}
+  .assisting #app{padding-bottom:57dvh}.assisting{scroll-padding-bottom:56dvh}
+  .grip{display:none}
+  .conversation{padding-block:11px}
+  #ask{padding:8px 16px max(9px,env(safe-area-inset-bottom))}
+  #ask textarea{height:52px;min-height:44px;margin-bottom:5px}
+}
+@media(max-width:740px){
+  .top:has(.launch) .flag,.top:has(.launch) .top-clock{display:none}
+  .top:has(.launch){justify-content:space-between}
+  .top:has(.launch)>div:first-child{display:flex;gap:6px}
+  .top:has(.launch)>div:first-child>span:first-child,.top:has(.launch) .dot{display:none}
+  .writing form{display:block}.writing form footer{margin-top:12px}.writing form p{margin:10px auto}
+  .writing label{display:block;margin-block:10px}
+}

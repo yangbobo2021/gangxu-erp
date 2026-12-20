@@ -11,7 +11,7 @@ from pydantic import ValidationError
 
 from runtime.operations import principal
 from core.contracts import Problem, found
-from runtime import operations, assistance
+from runtime import operations, assistance, cowork, workspace
 
 
 def error(problem):
@@ -58,6 +58,10 @@ def call(request, endpoint=None, name=None, mode=None):
                 return JsonResponse(operations.execute(actor, name, mode, body))
             handlers = {
                 "assist": assistance.start,
+                "workspace": cowork.resume,
+                "page": workspace.page,
+                "sync": cowork.sync,
+                "land": cowork.land,
                 "extractions": assistance.extractions,
                 "progress": assistance.progress,
                 "catalog": operations.catalog,

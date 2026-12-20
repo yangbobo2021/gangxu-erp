@@ -44,3 +44,4 @@ meta.md       规约的规约
 | [assistance.md](packages/assistance.md) | 助手提议、进度和降级 |
 | [procurement.md](packages/procurement.md) | 回价证据与适用性 |
 | [pricing.md](packages/pricing.md) | 草稿、差异与单份选用 |
+| [cowork.md](packages/cowork.md) | 协作任务、临时比选与接续 |

@@ -25,21 +25,21 @@ function cell(key,r){
     case "days":return r.days==null?"—":r.days+" 天";
     case "status":return h`<span class="flag ${r.eligible?"":"amber"}">${status(r)}</span>`;
     case "issues":return r.issues.join("、")||"—";
-    default:return r[key]??"—";
+    default:return typeof r[key]==="boolean"?(r[key]?"是":"否"):r[key]??"—";
   }
 }
 function offers(s,view,rows,r){
   const meta=s.catalog.topics.compare.fields;
   const label=k=>({code:"供应商",days:"时效",status:"进度"})[k]||meta[k].label;
   const count=rows.filter(x=>x.eligible).length;
-  return h`<section class="panel compare" data-panel="offers">
-    <div class="between"><h2>${view.title}</h2><span class="rev">USD</span></div>
+  return h`<section class="panel compare" data-panel="offers" data-scope="${view.scope}">
+    <div class="between"><h2>${view.title}</h2>${view.temporary?button("还原标准比选","standard","text"):h`<span class="rev">USD</span>`}</div>
     <p>${count} 份可核价 · 当前显示 ${rows.length} / ${s.rates.length} 份回价</p>
     <div class="filters">${Object.entries(groups).map(([key,name])=>button("按"+name,"sort",view.sort===key?"active":"",key))}</div>
     <div class="offer-grid" style="--count:${view.columns.length}">
-    <div class="offer head">${view.columns.map(k=>h`<span>${label(k)}</span>`)}</div>
+    <div class="offer head">${view.columns.map(k=>h`<span data-key="${k}">${label(k)}</span>`)}</div>
     ${rows.map(rate=>h`<button type="button" class="offer" aria-pressed="${String(r?.link===rate.link)}"
-      data-act="rate" data-id="${rate.link}" data-code="${rate.code}">
+      data-marked="${s.marked?.includes(rate.link)?"yes":"no"}" data-act="rate" data-id="${rate.link}" data-code="${rate.code}">
       ${view.columns.map(k=>h`<span data-field="${k}"><small>${label(k)}</small>${cell(k,rate)}</span>`)}
     </button>`)}
     </div>
@@ -68,7 +68,7 @@ function terms(s,r){
 export function compare(s,view=standard){
   const rows=shown(s,view);
   const selected=rows.find(r=>r.link===s.rate)||rows[0];
-  if(!s.rates.length)return h`<section class="panel empty"><h2>尚未关联回价</h2><p>由采购核对已有的供应商资料并关联原件。</p>${button("查看原件","tab","","sources")}</section>`;
+  if(!s.rates.length)return h`<section class="panel empty procurement-empty"><h2>尚未关联回价</h2><p>由采购核对已有的供应商资料并关联原件。</p>${button("查看原件","tab","","sources")}</section>`;
   const panels={offers:()=>offers(s,view,rows,selected),costs:()=>selected?costs(s,selected):null,
      terms:()=>selected?terms(s,selected):null};
   return h`<div class="split procurement">${panels.offers()}<aside>${view.panels.filter(k=>k!=="offers").map(k=>panels[k]())}</aside></div>`;

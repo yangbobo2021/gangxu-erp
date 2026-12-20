@@ -79,6 +79,7 @@ class Run(models.Model):
     state = models.CharField(max_length=24, default="queued")
     detail = models.CharField(max_length=300, default="已收到任务，等待处理。")
     result = models.JSONField(default=dict)
+    landing = models.JSONField(null=True)
     created = models.DateTimeField(auto_now_add=True)
     started = models.DateTimeField(null=True)
     finished = models.DateTimeField(null=True)
@@ -110,3 +111,21 @@ class Followup(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["team", "inquiry"], name="one_due_item")]
+
+
+class Workspace(models.Model):
+    """Private UI continuation, never an authorization to change business state."""
+
+    team = models.ForeignKey(Team, on_delete=models.PROTECT)
+    actor = models.ForeignKey(Member, on_delete=models.PROTECT)
+    role = models.CharField(max_length=24)
+    inquiry = models.UUIDField()
+    revision = models.PositiveIntegerField(default=0)
+    basis = models.CharField(max_length=64)
+    view = models.JSONField()
+    touched = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["actor", "role", "team", "inquiry"], name="private_desk")
+        ]
