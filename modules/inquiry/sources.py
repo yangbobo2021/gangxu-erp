@@ -37,7 +37,7 @@ class Proposals(Input):
 
 def extract_skill():
     raw = Path(__file__).with_name("skills").joinpath("extract", "SKILL.md").read_text()
-    return Skill("extract_source", "核对正文与装箱单", raw.split("-->")[-1].strip(), Proposals)
+    return Skill.from_markdown("extract_source", "核对正文与装箱单", raw, Proposals)
 
 
 def sources(doc):

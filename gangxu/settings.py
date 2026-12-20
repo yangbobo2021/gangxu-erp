@@ -54,7 +54,7 @@ GX_SOURCE_DIR = ROOT / "acceptance" / "fixtures"
 GX_BATCH_TEAM = "SHA-A"
 GX_DOMAIN = "cypress-forwarding.example"
 GX_BUY_MAILBOX = "rates@cypress-forwarding.example"
-GX_HIDDEN = {"13-alternative-input.eml"}
+GX_HIDDEN = {"13-alternative-input.eml", "14-alternative-A.eml", "15-preference.eml", "16-wording.eml"}
 GX_MAIL_BATCH = {
     Path(name).name: sha
     for line in (ROOT / "acceptance" / "fixtures.sha256").read_text().splitlines()

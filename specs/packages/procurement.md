@@ -43,6 +43,10 @@
 
 当本票客户限制尚待澄清 [[inquiry-17](inquiry.md#inquiry-17)] 时，采购模块应暂停全部方案，供应商补证不能替代客户的新决定。
 
+### procurement-14
+
+当核价依据仍然有效时，比选结果应展示实际作出该次核价的人，依据过期后禁止把历史核价当作本次已办 [[procurement-5](#procurement-5)]。
+
 ## 验证
 
 ### procurement-3
@@ -64,3 +68,7 @@
 ### procurement-13
 
 当客户未澄清且供应商已有适用证明时，集成验收应断言仍无可用回价 [[procurement-12](#procurement-12)]。
+
+### procurement-15
+
+当两份回价由不同人员确认后客户改重时，集成验收应核对比选目录、当前核价人和旧凭据留存 [[procurement-14](#procurement-14)]。

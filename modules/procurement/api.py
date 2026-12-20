@@ -113,6 +113,7 @@ def compare(a, q, party, docs):
             | {
                 "binding": sig,
                 "checked": valid,
+                "checked_by": prior.facts.get("checked_by") if valid else None,
                 "selected": selected,
                 "check_version": prior.version if prior else 0,
                 "choice_version": selection.version if selection else 0,
@@ -157,6 +158,8 @@ def _plan(a, p, q, offer, model, identifier, kind, title):
         },
     }
 
+    if kind == "rate_check":
+        data["checked_by"] = a.name
     if kind == "selection" and p.draft:
         data["draft"] = str(p.draft)
 
@@ -192,8 +195,8 @@ def select(a, p, q, offer):
 
 
 def comparison(rows):
-    keys = "eligible chargeable freight cost binding checked selected check_version choice_version"
-    labels = "可供核价 计费重 空运费 总成本 核价依据 已核价 当前选用 核价版本 决定版本"
+    keys = "eligible chargeable freight cost binding checked selected check_version choice_version checked_by"
+    labels = "可供核价 计费重 空运费 总成本 核价依据 已核价 当前选用 核价版本 决定版本 核价经办人"
     units = {"chargeable": "kg", "freight": "USD", "cost": "USD"}
     extra = {k: Column(v, units.get(k, "")) for k, v in zip(keys.split(), labels.split(), strict=True)}
     return Topic(

@@ -14,6 +14,12 @@ def evaluate(a, pk):
     q = inquiry.read(a, pk)
     docs = mail.rows(a, pk)
     party = parties.state(a, q, docs)
+    sources = {d["id"]: d for d in docs}
+    party["amendments_valid"] = all(
+        sources.get(v["link"], {}).get("sender") == party["sender"]
+        for v in q["checks"].values()
+        if v.get("amendment")
+    )
     rates = procurement.compare(a, q, party, docs)
     return q, party, rates
 

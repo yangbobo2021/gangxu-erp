@@ -15,9 +15,10 @@ export function evidence(s) {
     ${freeSlots(s).length?button("关联来件","evidence-form","","mail.link","plus"):null}</div>
     ${current?h`<div class="doc-grid"><nav class="doc-nav">
       ${s.docs.map(m=>h`<button class="${current.id===m.id?"chosen":""}" data-act="select-doc" data-id="${m.id}">
-        <span>${categories[m.category]} · ${stamp(m.received_at,true)}</span><b>${m.filename}</b></button>`)}
+        <span>${categories[m.category]} · ${stamp(m.received_at,true)}</span><b>${m.filename}</b>${m.thread_notice?h`<small class="late">关联待核</small>`:null}</button>`)}
       </nav><article class="original" data-origin="${current.id}">
         <h3>${current.subject}</h3><p>${current.sender} · ${stamp(current.received_at,true)} 上海</p>
+        ${current.thread_notice?h`<p class="hint caution">关联待核 · ${current.thread_notice}</p>`:null}
         ${tools(s,current)}
         ${current.reply_to?h`<p>直接回复　${current.reply_to}</p>`:null}
         <pre data-section="body">${current.body}</pre>

@@ -23,13 +23,23 @@ def verify(a, p):
         )
     docs = mail.rows(a, p.id)
     doc = found(next((d for d in docs if d["id"] == str(p.link)), None))
-    if p.transfer_policy:
-        party = parties.state(a, inquiry.read(a, p.id), docs)
+    current = inquiry.read(a, p.id)
+    amendment = None
+    if p.resume_pricing or (
+        p.accept
+        and (
+            p.transfer_policy
+            or doc["received_at"] != current["received_at"]
+            or any(h["link"] == doc["id"] for h in current["holds"])
+        )
+    ):
+        party = parties.state(a, current, docs)
         require(
             party["confirmed"] and "amend" in party["roles"] and doc["sender"] == party["sender"],
             "请核对本票客户联系人与更改授权。",
         )
-    return inquiry.verify(a, p, doc, docs)
+        amendment = party["version"]
+    return inquiry.verify(a, p, doc, docs, amendment=amendment)
 
 
 ACTIONS = (

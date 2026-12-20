@@ -120,7 +120,7 @@ def assess_transfer(q, doc, rate, replies):
     if q["transfer_policy"] == "no_transfer" and reason:
         issues.append(reason)
     elif q["transfer_policy"] == "clarify" or any(
-        h.get("clarification") and "preference" in h["fields"] for h in q["holds"]
+        h.get("notes", {}).get("preference") for h in q["holds"]
     ):
         if not issues:
             wait = "待澄清"

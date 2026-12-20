@@ -42,19 +42,19 @@ def headers(raw, internal_domain, rate_mailbox):
     )
 
 
-def reply_to(raw):
+def thread(raw):
     """Use the MIME parent only, never a subject match or a forwarded message."""
     msg = BytesHeaderParser(policy=policy.default).parsebytes(raw)
     parent = msg.get_all("In-Reply-To", [])
     chain = msg.get_all("References", [])
     if len(parent) != 1 or len(chain) > 1:
-        return None
+        return None, bool(parent or chain)
     value = str(parent[0]).strip()
     if not re.fullmatch(r"<[^<>\s]+@[^<>\s]+>", value):
-        return None
+        return None, True
     if chain and str(chain[0]).split()[-1:] != [value]:
-        return None
-    return value
+        return None, True
+    return value, False
 
 
 def extract(msg):

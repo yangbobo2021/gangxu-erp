@@ -127,7 +127,7 @@ export function openDesk(s,newObject,basisChanged){
     setView(s,null);s.dirty=false;s.syncNote="依据已变化";
   }
 }
-export function handlers(s,render,go,fail){
+export function handlers(s,render,go,fail,snapshot){
   let runNumber=0;
   function applied(v){
     setView(s,v);
@@ -193,22 +193,24 @@ export function handlers(s,render,go,fail){
       if(!text||busy(s.desk.records.at(-1)))return;
       if(s.dirty||s.viewChanged)await save();
       const desk=s.desk;
-      const job=await api("assist",{intent:"plan",inquiry:s.q.id,question:text,key:crypto.randomUUID(),
-                                    revision:desk.revision,basis:desk.basis,tab:s.tab});
-      if(desk!==s.desk)return;
+      const job=await snapshot(()=>api("assist",{intent:"plan",inquiry:s.q.id,question:text,
+        key:crypto.randomUUID(),revision:desk.revision,basis:desk.basis,tab:s.tab}));
+      if(!job||desk!==s.desk)return;
       s.unsent="";
       desk.records.push({...job,question:text});
       await wait(job);
     },
     resume:async()=>{
       if(s.dirty)throw Error("请先同步手改。");
-      const uid=s.q.id, desk=await api("workspace",{inquiry:uid});
-      if(uid!==s.q?.id)return;
+      const uid=s.q.id;
+      const desk=await snapshot(()=>api("workspace",{inquiry:uid}));
+      if(!desk||uid!==s.q?.id)return;
       if(s.desk.basis!==desk.basis){await go(uid);notify("业务数据变化，请重新核对。");return;}
       s.desk=desk;
       const last=desk.records.at(-1);
       if(busy(last)||last?.state==="ready"&&!last.landing){
-        await wait(await api("progress",{id:last.id}));
+        const first=await snapshot(()=>api("progress",{id:last.id}));
+        if(first&&s.desk===desk)await wait(first);
       }else if(desk.view){s.syncNote="已同步 · 第 "+desk.revision+" 次";applied(desk.view);}
       else tray(s);
     },
