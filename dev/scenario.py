@@ -91,3 +91,15 @@ def seed(passwords=None):
         },
     )
     return people
+
+
+def attach(member, uid, number):
+    return act(
+        member,
+        "mail.link",
+        {
+            "inquiry": str(uid),
+            "filename": next(FIXTURES.glob(f"{number:02d}-*.eml")).name,
+            "reason": "核对来源并归入这份询价",
+        },
+    )

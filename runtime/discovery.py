@@ -6,8 +6,9 @@ from uuid import UUID
 
 from core.contracts import Input, allowed, iso, require
 from modules.inquiry import api as inquiry
+from modules.mailroom import api as mail
 
-TOPICS = {t.name: t for t in (inquiry.TOPIC,)}
+TOPICS = {t.name: t for t in (inquiry.TOPIC, mail.TOPIC)}
 
 
 def validate(topics, actions):
@@ -87,6 +88,8 @@ def query(a, body):
     if request.group is not None:
         keys.add(request.group)
     allowed(keys <= set(permitted))
+    if t.name == "mail" and request.object:
+        inquiry.read(a, request.object)
     rows = t.rows(a, request.object)
     result = []
     groups = {}

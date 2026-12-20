@@ -2,6 +2,8 @@
 import {h,icon,avatar,button,stamp,field,pick,facts,titleOf,roles} from "./ui.js";
 
 export const columns = {
+  filename:"文件名",inquiry:"询价",sha:"SHA-256",category:"来件类型",link_version:"关联版本",
+  document:"原件编号",message_id:"消息标识",subject:"主题",active:"当前有效",sender:"发件人",root:"原始消息",
   id:"询价标识",reference:"客户参考",customer:"客户",customer_code:"客户编号",contact:"联系人",
   route:"航线",service:"服务范围",cargo:"品名",boxes:"件数（箱）",gross_kg:"毛重（kg）",
   volume_cbm:"体积（m³）",ready_at:"货好",received_at:"收件",due_at:"首响期限",preference:"客户原话",

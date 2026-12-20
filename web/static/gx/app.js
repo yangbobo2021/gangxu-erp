@@ -2,11 +2,13 @@
 import {h,$,api,avatar,brand,button,facts,field,icon,modal,notify,roles,stamp,titleOf} from "./ui.js";
 import {columns,listing,header,overview,historyItems,form,decoded} from "./inquiry.js";
 
-const initial=()=>({me:null,q:null,rows:[],events:[],term:"",scope:"all",tab:"summary"});
+import {evidence,evidenceForm} from "./evidence.js";
+
+const initial=()=>({me:null,q:null,rows:[],docs:[],events:[],term:"",scope:"all",tab:"summary"});
 const s=initial();
 let staged,epoch=0;
 const idFromPath=()=>location.pathname.split("/")[2]||"";
-const tabs=[["summary","询价概览"],["history","责任履历"]];
+const tabs=[["summary","询价概览"],["sources","客户原件"],["history","责任履历"]];
 
 function signIn() {
   epoch++;
@@ -33,7 +35,7 @@ function page(){
   const {q,me}=s;
   if(me.role==="finance") return h`<section class="panel empty">该账号没有本次询价的查看权限。</section>`;
   if(!q) return listing(s);
-  const content=s.tab==="history"?h`<section class="panel space"><h2>变更记录</h2>${historyItems(s.events)}</section>`:overview(s);
+  const content=s.tab==="sources"?evidence(s):s.tab==="history"?h`<section class="panel space"><h2>变更记录</h2>${historyItems(s.events)}</section>`:overview(s);
   return h`${header(s,tabs)}${content}`;
 }
 function render(){
@@ -57,9 +59,10 @@ async function refresh(){
   const result=me.role==="finance"?{rows:[]}:await api("query",{topic:"inquiry"});
   const q=result.rows.find(x=>x.id===id);
   const events=q?(await api("events",{kind:"inquiry",object:id})).events:[];
+  const docs=q?(await api("query",{topic:"mail",object:id})).rows:[];
   if(mine!==epoch) return;
   if(id&&!q) { history.replaceState({},"","/inquiries/"); notify("没有可访问的记录。"); }
-  Object.assign(s,{q,rows:result.rows,me,events});
+  Object.assign(s,{q,rows:result.rows,me,events,docs});
   s.tab=tabs.find(([k])=>k===location.hash.slice(1))?.[0]||"summary";
   render();
 }
@@ -85,6 +88,7 @@ async function preview(name,data,back=null){
 async function commit(){
   const {name,body}=staged;
   const result=await api("actions/"+name+"/commit",body);
+  if(result.kind==="link") s.selectedDoc=result.object;
   staged=null;
   $("#sheet").close();
   const uid=result.kind==="inquiry"&&name!=="team.suspend"?result.object:idFromPath();
@@ -95,6 +99,8 @@ const onClick={
   logout:async()=>{await api("logout");history.replaceState({},"","/");signIn();},
   list:()=>go(),open:id=>go(id),tab:t=>go(s.q.id,t),refresh,close:()=>$("#sheet").close(),
   filter:scope=>{s.scope=scope;render();},
+  "evidence-form":op=>modal(titleOf[op],evidenceForm(s,op)),
+  "select-doc":id=>{s.selectedDoc=id;render();},
   op:key=>modal(titleOf[key],form(s,key)),commit,
   amend:()=>{const {name,back}=staged;staged=null;if(back){modal(titleOf[name],h`<div id="restore"></div>`);$("#restore").replaceWith(back);}else $("#sheet").close();}
 };
@@ -114,6 +120,11 @@ document.addEventListener("submit",async e=>{
   if(submit)submit.disabled=true;
   try{
     if(f.id==="login"){await api("login",Object.fromEntries(new FormData(f)));await refresh();}
+    else if(f.dataset.evidence) {
+      const data=Object.fromEntries(new FormData(f));
+      if(data.version) data.version=Number(data.version); else data.inquiry=s.q.id;
+      await preview(f.dataset.evidence,data,f);
+    }
     else if(f.dataset.op) await preview(f.dataset.op,decoded(f,s.q),f);
   }catch(error){fail(error);}
   finally{if(submit)submit.disabled=false;}

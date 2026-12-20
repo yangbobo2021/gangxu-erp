@@ -1,0 +1,226 @@
+# SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
+"""Evidence lookup is scoped both by the owning office and by source classification."""
+
+from functools import lru_cache
+from uuid import UUID
+
+from django.conf import settings
+from django.db.models import Prefetch
+
+from core.contracts import (
+    Change,
+    Column,
+    COST,
+    Edit,
+    FOLLOW,
+    Input,
+    Plan,
+    PROCURE,
+    READ,
+    Text,
+    Topic,
+    allowed,
+    found,
+    iso,
+    require,
+)
+from .message import digest, extract, headers
+from .models import Document, Link, Part
+
+
+class Attach(Input):
+    inquiry: UUID
+    filename: Text
+    reason: Text
+
+
+class Unlink(Edit):
+    pass
+
+
+@lru_cache(maxsize=50)
+def _parse(raw, internal, rate_mailbox):
+    return headers(raw, internal, rate_mailbox)
+
+
+def _permitted_slots(a):
+    # Files in the training inbox are individually authorized by checksum, team and clock.
+    if a.team != settings.GX_BATCH_TEAM:
+        return
+    for name, sha in settings.GX_MAIL_BATCH.items():
+        if name in settings.GX_HIDDEN:
+            continue
+        raw = (settings.GX_SOURCE_DIR / name).read_bytes()
+        require(digest(raw) == sha, "演练原件指纹不符。")
+        msg, info = _parse(raw, settings.GX_DOMAIN, settings.GX_BUY_MAILBOX)
+        if info["received_at"] > a.at:
+            continue
+        if a.role not in (PROCURE if info["category"] == "supplier" else FOLLOW):
+            continue
+        yield name, raw, msg, info
+
+
+def available(a):
+    return [
+        {
+            "name": name,
+            "at": iso(info["received_at"]),
+            "title": info["subject"],
+            "category": info["category"],
+        }
+        for name, _, _, info in _permitted_slots(a)
+    ]
+
+
+def _visible(a):
+    allowed(a.role in READ)
+    links = Link.objects.filter(document__team_id=a.team).select_related("document")
+    if a.role not in COST:
+        links = links.exclude(document__category="supplier")
+    return links
+
+
+def _record(link):
+    d = link.document
+    return dict(
+        id=str(link.id),
+        inquiry=str(link.inquiry),
+        version=link.version,
+        active=link.active,
+        document=str(d.id),
+        filename=d.filename,
+        sha=d.sha,
+        category=d.category,
+        root=d.root,
+        sender=d.sender,
+        received_at=iso(d.received_at),
+        subject=d.subject,
+        message_id=d.mime_id,
+    )
+
+
+def rows(a, pk):
+    require(pk is not None, "请指定一笔询价。")
+    links = (
+        _visible(a)
+        .filter(inquiry=pk, active=True)
+        .prefetch_related(
+            Prefetch("document__parts", queryset=Part.objects.defer("raw").order_by("position"))
+        )
+    )
+    return [
+        _record(link)
+        | {
+            "body": link.document.body,
+            "parts": [
+                {"number": p.position, "name": p.filename, "type": p.mime, "sha": p.sha, "text": p.text}
+                for p in link.document.parts.all()
+            ],
+        }
+        for link in links.order_by("document__received_at", "id")
+    ]
+
+
+def read(a, pk, *, active=True):
+    link = found(_visible(a).filter(pk=pk).first())
+    if active:
+        found(link if link.active else None)
+    return _record(link)
+
+
+def original(a, pk, position):
+    link = found(_visible(a).filter(pk=pk).first())
+    d = link.document if not position else found(link.document.parts.filter(position=position).first())
+    raw = bytes(d.raw)
+    require(digest(raw) == d.sha, "原件校验失败。")
+    return raw, d.filename, d.sha
+
+
+def link(a, p):
+    item = found(next((i for i in _permitted_slots(a) if i[0] == p.filename), None))
+    name, raw, msg, info = item
+    sha = digest(raw)
+    doc = Document.objects.filter(team_id=a.team, sha=sha).first()
+    previous = Link.objects.filter(document=doc, inquiry=p.inquiry).first() if doc else None
+    require(not previous or not previous.active, "此原件已关联，无需重复办理。")
+    impact = {
+        "inquiry": str(p.inquiry),
+        "filename": name,
+        "sha": sha,
+        "category": info["category"],
+        "received_at": iso(info["received_at"]),
+        "link_version": previous.version if previous else 0,
+    }
+
+    def apply():
+        d = doc
+        if d is None:
+            body, parts = extract(msg)
+            d = Document.objects.create(
+                team_id=a.team, sha=sha, filename=name, raw=raw, body=body, **info
+            )
+            Part.objects.bulk_create([Part(document=d, **part) for part in parts])
+        relation = previous or Link(document=d, inquiry=p.inquiry)
+        before = _record(relation) if previous else {}
+        if previous:
+            relation.version += 1
+        relation.active = True
+        relation.save()
+        return [
+            Change(
+                "link",
+                str(relation.id),
+                relation.version,
+                before,
+                _record(relation),
+                sha,
+                p.reason,
+                d.received_at,
+            )
+        ]
+
+    return Plan("关联离线原件", impact, apply)
+
+
+def unlink(a, p):
+    relation = found(_visible(a).filter(pk=p.id, active=True).first())
+    allowed(a.role in (PROCURE if relation.document.category == "supplier" else FOLLOW))
+    require(relation.version == p.version)
+    before = _record(relation)
+
+    def apply():
+        relation.active = False
+        relation.version += 1
+        relation.save(update_fields=["active", "version"])
+        return [
+            Change(
+                "link",
+                str(relation.id),
+                relation.version,
+                before,
+                _record(relation),
+                relation.document.sha,
+                p.reason,
+            )
+        ]
+
+    return Plan("解除错配，保留原件与历史", before, apply)
+
+
+TOPIC = Topic(
+    "mail",
+    "原件",
+    "每行代表一份当前关联，转发根标识和附件字节指纹分别保存。",
+    "sources",
+    {
+        k: Column(v)
+        for k, v in zip(
+            "id inquiry version active document filename sha category root sender received_at subject message_id body parts".split(),
+            "关联标识 询价 版本 是否有效 原件标识 文件名 指纹 分类 根消息 发件人 到件时刻 主题 消息标识 正文 附件".split(),
+            strict=True,
+        )
+    },
+    READ,
+    rows,
+    ("mail.link", "mail.unlink"),
+)
