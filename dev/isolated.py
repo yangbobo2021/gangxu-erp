@@ -1,5 +1,6 @@
 # SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 """One invocation, one temporary PostgreSQL cluster with private Unix sockets only."""
+
 import os
 import secrets
 import shutil
@@ -25,10 +26,29 @@ def cluster():
         subprocess.run([bindir / name, *args], check=True, env=env, stdout=subprocess.DEVNULL)
 
     try:
-        pg("initdb", "-D", data, "-U", "gx_runner", "--auth-local=trust", "--auth-host=reject",
-           "--locale=C", "--encoding=UTF8", "--no-sync")
-        pg("pg_ctl", "-D", data, "-l", root / "db.log", "-o",
-           f"-c listen_addresses='' -k {root} -c unix_socket_permissions=0700", "-w", "start")
+        pg(
+            "initdb",
+            "-D",
+            data,
+            "-U",
+            "gx_runner",
+            "--auth-local=trust",
+            "--auth-host=reject",
+            "--locale=C",
+            "--encoding=UTF8",
+            "--no-sync",
+        )
+        pg(
+            "pg_ctl",
+            "-D",
+            data,
+            "-l",
+            root / "db.log",
+            "-o",
+            f"-c listen_addresses='' -k {root} -c unix_socket_permissions=0700",
+            "-w",
+            "start",
+        )
         pg("createdb", "-h", root, "-U", "gx_runner", "gangxu")
         print("PostgreSQL · isolated", root, flush=True)
         yield env
@@ -62,12 +82,20 @@ if __name__ == "__main__":
     migrate = ["manage.py", "migrate", "--noinput", "--verbosity", "0"]
     mode, *extra = sys.argv[1:] or ["check"]
     if mode == "check":
-        run(migrate, ["manage.py", "check"], ["manage.py", "migrate", "--check"],
+        run(
+            migrate,
+            ["manage.py", "check"],
+            ["manage.py", "migrate", "--check"],
             ["manage.py", "makemigrations", "--check", "--dry-run"],
-            ["manage.py", "test", "--noinput", *(extra or ["acceptance"])])
+            ["manage.py", "test", "--noinput", *(extra or ["acceptance"])],
+        )
     elif mode == "serve":
         port = int(extra[0]) if extra else 8136
-        run(migrate, ["manage.py", "runserver", f"127.0.0.1:{port}", "--noreload", "--insecure"])
+        run(
+            migrate,
+            ["manage.py", "practice"],
+            ["manage.py", "runserver", f"127.0.0.1:{port}", "--noreload", "--insecure"],
+        )
     elif mode == "manage":
         run(migrate, ["manage.py", *extra])
     else:

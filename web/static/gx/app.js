@@ -1,0 +1,135 @@
+// SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
+import {h,$,api,avatar,brand,button,facts,field,icon,modal,notify,roles,stamp,titleOf} from "./ui.js";
+import {columns,listing,header,overview,historyItems,form,decoded} from "./inquiry.js";
+
+const initial=()=>({me:null,q:null,rows:[],events:[],term:"",scope:"all",tab:"summary"});
+const s=initial();
+let staged,epoch=0;
+const idFromPath=()=>location.pathname.split("/")[2]||"";
+const tabs=[["summary","询价概览"],["history","责任履历"]];
+
+function signIn() {
+  epoch++;
+  Object.assign(s,initial());
+  staged=null;
+  $("#sheet").close();
+  $("#app").innerHTML=h`<div class="login"><section class="intro">${brand()}
+    <div><div class="tag">R0 · 空运出口</div><h1>从客户的第一封询价，<br>到有据可查的报价草稿。</h1>
+      <svg aria-hidden="true" viewBox="0 0 460 118" fill="none">
+        <path d="M16 94Q205 -48 438 84" stroke="#9cd5bd" stroke-dasharray="6 6" stroke-width="1.4"/>
+        <path d="M201 20l31 6-23 14 1-11z" fill="#c9ef8c" transform="rotate(-9 212 25)"/>
+        <g fill="#c9ef8c"><circle cx="16" cy="94" r="5"/><circle cx="438" cy="84" r="5"/></g>
+        <g fill="#e1f1ed" font-size="15" font-weight="600"><text y="115" x="4">PVG</text><text x="420" y="106">FRA</text></g>
+      </svg>
+    </div><p>上海浦东　→　法兰克福　 /　机场到机场</p></section>
+    <section class="signin"><form id="login"><h1>登录工作区</h1><p>使用本次演练生成的账号和口令。</p>
+      ${field("账号","username","","text",h`autocapitalize="off" autocomplete="username"`)}
+      ${field("口令","password","","password",h`autocomplete="current-password"`)}
+      <button class="primary">进入港序 ${icon("chevron")}</button><div class="error" role="alert"></div>
+      <small>仅限本机虚构材料 · 无真实外发</small></form></section>
+  </div>`;
+}
+function page(){
+  const {q,me}=s;
+  if(me.role==="finance") return h`<section class="panel empty">该账号没有本次询价的查看权限。</section>`;
+  if(!q) return listing(s);
+  const content=s.tab==="history"?h`<section class="panel space"><h2>变更记录</h2>${historyItems(s.events)}</section>`:overview(s);
+  return h`${header(s,tabs)}${content}`;
+}
+function render(){
+  const {me,q}=s;
+  document.title=(q?q.reference:"客户询价")+" · 港序";
+  $("#app").innerHTML=h`<div class="workspace"><aside class="rail">${brand()}
+     <div class="rail-menu"><small>业务协同</small>${button("客户询价","list","selected","","mail")}
+     ${me.actions.includes("team.suspend")?button("离岗与替补","op","","team.suspend","people"):null}</div>
+     <div class="profile">${avatar(me.name)}<div><b>${me.name}</b><small>${roles[me.role]} · ${me.team}</small></div>
+     <button type="button" class="icon-button" data-act="logout" title="退出登录" aria-label="退出登录">${icon("exit")}</button></div>
+    </aside>
+    <div class="surface"><div class="top"><div><span>${me.team==="SHA-A"?"澄原货运":"旁观组"}</span><span class="dot">/</span>${q?q.reference:"客户询价"}</div>
+    <div><span class="flag ghost">隔离演练</span><span class="top-clock">${stamp(me.at,true)} 上海</span>
+    <button class="icon-button" type="button" data-act="refresh" aria-label="刷新">${icon("sync")}</button></div></div>
+    <main id="work">${page()}</main></div></div>`;
+}
+async function refresh(){
+  const mine=++epoch;
+  const me=await api("me");
+  const id=idFromPath();
+  const result=me.role==="finance"?{rows:[]}:await api("query",{topic:"inquiry"});
+  const q=result.rows.find(x=>x.id===id);
+  const events=q?(await api("events",{kind:"inquiry",object:id})).events:[];
+  if(mine!==epoch) return;
+  if(id&&!q) { history.replaceState({},"","/inquiries/"); notify("没有可访问的记录。"); }
+  Object.assign(s,{q,rows:result.rows,me,events});
+  s.tab=tabs.find(([k])=>k===location.hash.slice(1))?.[0]||"summary";
+  render();
+}
+async function go(id="",tab="summary",replace=false){
+  history[replace?"replaceState":"pushState"]({},"","/inquiries/"+id+(id&&tab!=="summary"?"#"+tab:""));
+  await refresh();
+  window.scrollTo(0,0);
+}
+function fail(e) {
+  if(e.status===401||(e.status===403&&s.me)) { signIn(); notify(e.message); return; }
+  const out=$("#sheet[open] .error")||$("#login .error");
+  if(out) out.textContent=e.message; else notify(e.message);
+}
+async function preview(name,data,back=null){
+  const p=await api("actions/"+name+"/preview",{data});
+  staged={name,body:{key:crypto.randomUUID(),data,ticket:p.ticket},back};
+  modal("核对 · "+p.title,h`<p class="hint">${p.rule}</p>
+    ${facts(Object.entries(p.impact).filter(([k])=>!k.endsWith("_id")).map(([k,v])=>[columns[k]||k,
+        typeof v==="object"&&v?JSON.stringify(v):v]))}
+    ${data.reason?h`<p>办理原因 · ${data.reason}</p>`:null}
+    <footer>${button("返回修改","amend")}${button("确认办理","commit","primary","","check")}</footer>`);
+}
+async function commit(){
+  const {name,body}=staged;
+  const result=await api("actions/"+name+"/commit",body);
+  staged=null;
+  $("#sheet").close();
+  const uid=result.kind==="inquiry"&&name!=="team.suspend"?result.object:idFromPath();
+  await go(uid,uid===s.q?.id?s.tab:"summary",true);
+  notify((titleOf[name]||"操作")+"已完成 · 回执 "+result.receipt.slice(0,8));
+}
+const onClick={
+  logout:async()=>{await api("logout");history.replaceState({},"","/");signIn();},
+  list:()=>go(),open:id=>go(id),tab:t=>go(s.q.id,t),refresh,close:()=>$("#sheet").close(),
+  filter:scope=>{s.scope=scope;render();},
+  op:key=>modal(titleOf[key],form(s,key)),commit,
+  amend:()=>{const {name,back}=staged;staged=null;if(back){modal(titleOf[name],h`<div id="restore"></div>`);$("#restore").replaceWith(back);}else $("#sheet").close();}
+};
+document.addEventListener("click",async e=>{
+  const button=e.target.closest("button[data-act]");
+  if(!button||button.disabled)return;
+  button.disabled=true;
+  try{await onClick[button.dataset.act](button.dataset.id,button);}
+  catch(error){fail(error);}
+  finally{button.disabled=false;}
+});
+document.addEventListener("submit",async e=>{
+  e.preventDefault();
+  const f=e.target;
+  const submit=f.querySelector("button:not([type=button])");
+  if(submit?.disabled)return;
+  if(submit)submit.disabled=true;
+  try{
+    if(f.id==="login"){await api("login",Object.fromEntries(new FormData(f)));await refresh();}
+    else if(f.dataset.op) await preview(f.dataset.op,decoded(f,s.q),f);
+  }catch(error){fail(error);}
+  finally{if(submit)submit.disabled=false;}
+});
+document.addEventListener("input",e=>{
+  if(e.target.id==="search"){
+    const old=e.target, pos=old.selectionStart;
+    s.term=old.value;
+    const t=document.createElement("template");
+    t.innerHTML=listing(s);
+    const root=$(".panel",$("#work"));
+    for(const node of [...root.children].slice(1)) node.remove();
+    root.append(...[...$(".panel",t.content).children].slice(1));
+    old.setSelectionRange(pos,pos);
+  }
+});
+window.addEventListener("popstate",()=>refresh().catch(fail));
+window.addEventListener("pageshow",e=>{if(e.persisted)refresh().catch(fail);});
+refresh().catch(e=>e.status===401?signIn():fail(e));

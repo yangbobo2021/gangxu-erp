@@ -21,3 +21,9 @@ uv run --no-sync -m dev.isolated serve 8136
 [已确认的范围](specs/decisions/001-reference-scope.md) · [当前意图](specs/intents/001-reference.md) · [规约索引](specs/map.md)
 
 `third_party/sublang/LICENSE` 仅适用于带上游声明的 SPEX 模板。仓库未另行为本项目代码指定开源许可证。
+
+## 研发和演练
+
+运行 `./gx status` 查看现场和[变更台账](changes/README.md)。`./gx check` 完整复验本地工程和浏览器。如本机没有 macOS 版 Google Chrome，先用 `uv run playwright install chromium --only-shell` 安装锁定版本的浏览器。CI 在 Linux 独立安装。
+
+`./gx serve 8136` 启动时在本机终端打印临时训练口令。不要分享口令或将终端日志加入版本库。账号 `su` 值班登记，`lin` 销售接手，`zhou` 采购，`tang` 操作，`xu` 财务，`chen` 主管，`b` 是隔离对照机构。演练时钟和真实写入时刻分开，空出询价使用上海时区。

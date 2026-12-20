@@ -27,5 +27,7 @@ jobs:
         run: |
           npm install -g @sublang/spex@6.0.0
           pg_config --version
+          uv sync --locked
+          uv run --no-sync playwright install --with-deps chromium --only-shell
       - name: Verify the merged tree in an empty database
         run: ./gx check

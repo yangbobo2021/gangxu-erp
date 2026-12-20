@@ -1,5 +1,6 @@
 # SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 """Repository checks are deterministic and usable without a Codex session."""
+
 import shutil
 import subprocess
 from pathlib import Path
@@ -13,7 +14,9 @@ def run(*args):
 
 
 def files():
-    raw = subprocess.check_output(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"])
+    raw = subprocess.check_output(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"]
+    )
     return [Path(p) for p in raw.decode().split("\0") if p and Path(p).is_file()]
 
 

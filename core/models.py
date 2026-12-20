@@ -1,0 +1,65 @@
+# SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
+"""Shared enterprise identity, execution and history. Each change points to one receipt."""
+
+import uuid
+
+from django.conf import settings
+from django.db import models
+
+
+class Team(models.Model):
+    code = models.CharField(max_length=24, primary_key=True)
+    name = models.CharField(max_length=100)
+    # Only a training deployment can supply an effective time. Wall time stays on receipts.
+    exercise_at = models.DateTimeField(null=True)
+
+
+class Member(models.Model):
+    team = models.ForeignKey(Team, on_delete=models.PROTECT)
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    name = models.CharField(max_length=60)
+    role = models.CharField(max_length=24)
+    enabled = models.BooleanField(default=True)
+    version = models.PositiveIntegerField(default=1)
+
+
+class Receipt(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    team = models.ForeignKey(Team, on_delete=models.PROTECT)
+    actor = models.ForeignKey(Member, on_delete=models.PROTECT)
+    role = models.CharField(max_length=24)
+    key = models.CharField(max_length=100)
+    action = models.CharField(max_length=96)
+    digest = models.CharField(max_length=64)
+    result = models.JSONField()
+    confirmed_at = models.DateTimeField()
+    recorded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["team", "actor", "key"], name="one_actor_request"),
+        ]
+
+
+class Event(models.Model):
+    team = models.ForeignKey(Team, on_delete=models.PROTECT)
+    actor = models.ForeignKey(Member, on_delete=models.PROTECT)
+    actor_label = models.CharField(max_length=60)
+    receipt = models.ForeignKey(Receipt, on_delete=models.PROTECT)
+    kind = models.CharField(max_length=48)
+    object = models.CharField(max_length=96)
+    version = models.PositiveIntegerField()
+    before = models.JSONField()
+    after = models.JSONField()
+    source = models.TextField()
+    reason = models.TextField()
+    occurred_at = models.DateTimeField()
+    effective_at = models.DateTimeField()
+    recorded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["team", "kind", "object", "version"], name="one_object_version"
+            ),
+        ]

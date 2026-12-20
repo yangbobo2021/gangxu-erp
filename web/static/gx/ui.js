@@ -1,0 +1,71 @@
+// SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
+// Only tagged, escaped fragments can be nested. Model or user strings never become markup.
+class Fragment {
+  constructor(value) { this.value = value; }
+  toString() { return this.value; }
+}
+function encode(value) {
+  if (value instanceof Fragment) return value.value;
+  if (Array.isArray(value)) return value.map(encode).join("");
+  if (value == null || value === false) return "";
+  return String(value).replace(/[&<>"']/g, s => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[s]);
+}
+export const h = (strings,...args) => new Fragment(strings.reduce((v,s,i)=>v+s+encode(args[i]),""));
+export const $ = (selector, root=document) => root.querySelector(selector);
+export const roles = {duty:"值班客服",sales:"销售",buy:"采购",ops:"操作",lead:"主管",finance:"财务"};
+export const titleOf = {
+  "inquiry.register":"登记询价","inquiry.accept":"接手","inquiry.assign":"派发",
+  "inquiry.decline":"退回","inquiry.correct":"更正毛重","team.suspend":"离岗与替补"
+};
+const icons={
+  mail:"M3 5h18v14H3z M3 6l9 7 9-7",
+  plus:"M12 5v14 M5 12h14",
+  close:"M6 6l12 12 M6 18L18 6",
+  chevron:"m9 6 6 6-6 6",
+  search:"M16 16l5 5 M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0",
+  time:"M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 6v6l4 2",
+  check:"m5 12 5 5 9-10",
+  plane:"m2 10 19-7-7 19-4-8-8-4z M10 14 21 3",
+  people:"M3 20v-2q0-5 6-5t6 5v2M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M17 4q5 3 0 6M18 14q4 1 3 6",
+  back:"m11 5-7 7 7 7 M4 12h16",
+  exit:"M10 4H4v16h6 M9 12h12m-5-5 5 5-5 5",
+  sync:"M4 10a8 8 0 0 1 15-2l2 2 M21 5v5h-5 M20 14a8 8 0 0 1-15 2l-2-2 M3 19v-5h5",
+  stack:"m3 7 9-4 9 4-9 4-9-4z M3 12l9 4 9-4 M3 17l9 4 9-4",
+  spark:"M12 3q0 9-9 9 9 0 9 9 0-9 9-9-9 0-9-9z M19 2v5 M16.5 4.5h5",
+  file:"M14 3H5v18h14V8l-5-5z M14 3v5h5 M9 13h6 M9 17h4",
+  more:"M5 12h1 M11.5 12h1 M18 12h1"
+};
+export const icon=(name,size=18)=>h`<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round"><path d="${icons[name]}"/></svg>`;
+export const brand=()=>h`<span class="brand"><img src="/assets/gx/mark.svg" width="36" height="36" alt="">港序 <span>GANGXU</span></span>`;
+export const stamp=(value,day=false)=>value ? value.slice(day?5:11,16).replace("T"," ") : "—";
+export const button=(label,doIt,cls="",data="",symbol="")=>h`<button type="button" class="${cls}" data-act="${doIt}" data-id="${data}">${symbol?icon(symbol):""}${label}</button>`;
+export const avatar=(person)=>h`<span class="avatar" aria-hidden="true">${person?.slice(-1)}</span>`;
+export const field=(label,name,value="",type="text",extra="")=>h`<label>${label}<input name="${name}" type="${type}" value="${value}" required ${extra}></label>`;
+export function pick(label,name,options,selected) {
+  return h`<label>${label}<select aria-label="${label}" name="${name}">${options.map(([v,s])=>h`<option value="${v}" ${v==selected?"selected":""}>${s}</option>`)}</select></label>`;
+}
+export const facts=(values)=>h`<dl class="facts">${values.map(([k,v])=>h`<div><dt>${k}</dt><dd>${v??"—"}</dd></div>`)}</dl>`;
+export async function api(path,body={}) {
+  const token=document.cookie.match(/(?:^|; )gx_r0_csrf=([^;]+)/)?.[1]||"";
+  const r=await fetch("/api/"+path,{method:"POST",credentials:"same-origin",
+    headers:{"X-CSRFToken":token,"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const payload=await r.json().catch(()=>({detail:"连接中断或会话失效，请刷新后核对。"}));
+  if(!r.ok) throw Object.assign(new Error(payload.detail||"未能完成请求，请重试。"),{status:r.status});
+  return payload;
+}
+let timeout;
+export function notify(message) {
+  const n=$("#notice");
+  n.textContent=message;
+  n.classList.add("show");
+  clearTimeout(timeout);
+  timeout=setTimeout(()=>n.classList.remove("show"),4400);
+}
+export function modal(title,inner) {
+  const dialog=$("#sheet");
+  dialog.innerHTML=h`<header><h2 id="title">${title}</h2>${button("","close","icon-button","","close")}</header>
+    <div class="inner">${inner}<div class="error" role="alert"></div></div>`;
+  $("[data-act=close]",dialog).setAttribute("aria-label","关闭");
+  if (!dialog.open) dialog.showModal();
+  dialog.scrollTop=0;
+}
