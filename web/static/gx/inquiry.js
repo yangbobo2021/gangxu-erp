@@ -1,0 +1,99 @@
+// SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
+import {h,icon,avatar,button,stamp,field,pick,facts,titleOf,roles} from "./ui.js";
+
+export const columns = {
+  id:"询价标识",reference:"客户参考",customer:"客户",customer_code:"客户编号",contact:"联系人",
+  route:"航线",service:"服务范围",cargo:"品名",boxes:"件数（箱）",gross_kg:"毛重（kg）",
+  volume_cbm:"体积（m³）",ready_at:"货好",received_at:"收件",due_at:"首响期限",preference:"客户原话",
+  source:"依据",owner:"当前主责",pending:"待接手",next_owner:"变更后主责",from_kg:"原毛重",to_kg:"更正毛重",
+  from:"停用",to:"替补",version:"当前版本",basis:"要求版",inquiries:"受影响的询价",reason:"原因"
+};
+const physical=q=>h`${q.boxes} 箱 · ${Number(q.gross_kg)} kg · ${Number(q.volume_cbm)} m³`;
+const route=q=>h`<span class="route">${q.route.slice(0,3)} ${icon("plane",15)} ${q.route.slice(-3)}</span>`;
+export const isLate=(q,me)=>new Date(q.promise_due||q.due_at)<=new Date(me.at);
+const state=q=>q.pending?"待接手":"跟进中";
+const deadline=(q,me)=>h`<span class="deadline ${isLate(q,me)?"late":""}">${icon("time",15)} ${stamp(q.promise_due||q.due_at,true)}</span>`;
+export function listing(s) {
+  const {rows,me,term,scope}=s;
+  const screens=[["all","全部",()=>true],["mine","我负责的",q=>q.owner_id===me.id],
+    ["pending","待我接手",q=>q.pending_id===me.id],["late","已超时",q=>isLate(q,me)]];
+  const matches=rows.filter(screens.find(x=>x[0]===scope)[2]).filter(q=>[q.reference,q.customer,q.contact,
+      q.customer_code,q.owner,q.route].join(" ").toLowerCase().includes(term.trim().toLowerCase()));
+  return h`<section class="page-title"><div><h1>客户询价</h1><p>空运出口 <span class="dot">·</span> 机场到机场</p></div>
+    ${me.actions.includes("inquiry.register")?button("登记询价","op","primary","inquiry.register","plus"):""}</section>
+    <section class="panel">
+      <div class="toolbar"><div class="filters">${screens.map(([k,label,fn])=>button(h`${label} <b>${rows.filter(fn).length}</b>`,"filter",k===scope?"active":"",k))}</div>
+      <label class="search">${icon("search")}<input aria-label="搜索询价" placeholder="参考号、客户、负责人" value="${term}" id="search"></label></div>
+      <div class="gridhead"><span>客户 / 参考号</span><span>航线与货量</span><span>下次截止 · 上海</span><span>负责人</span><span>状态</span></div>
+      ${matches.map(q=>h`<button type="button" data-act="open" data-id="${q.id}" class="record">
+        <span class="record-title"><b>${q.customer}</b><small>${q.reference} · ${q.contact}</small></span>
+        <span>${route(q)}<small>${physical(q)}</small></span>
+        <span>${deadline(q,me)}<small>${q.promise_due?"反馈方案":"实质回复"}</small></span>
+        <span class="person">${avatar(q.owner)}${q.owner}</span>
+        <span class="flag ${q.pending?"amber":""}">${state(q)}</span>${icon("chevron")}
+      </button>`)}
+      ${matches.length?"":h`<div class="empty">${icon("mail",38)}<h3>${rows.length?"没有匹配的询价":"还没有询价"}</h3>
+        <p>${rows.length?"试试其他筛选条件。":"新的询价和责任交接会在这里显示。"}</p></div>`}
+      <footer>共 ${matches.length} 份询价 · 本机构可见 ${rows.length} 份</footer>
+    </section>`;
+}
+export function header(s,tabs) {
+  const {q,me}=s, active=q.owner_id===me.id||me.role==="lead";
+  return h`<div class="back">${button("全部询价","list","text","","back")}</div>
+  <div class="page-title detail-title"><div><div class="heading"><h1>${q.reference}</h1>
+    <span class="flag ${q.pending?"amber":""}">${state(q)}</span><span class="rev">v${q.version}</span></div>
+    <p>${q.customer} <span class="dot">/</span> ${q.contact} <span class="dot">·</span> ${route(q)}</p></div>
+    <div class="actions">${q.pending_id===me.id?[button("退回","op","","inquiry.decline"),button("确认接手","op","primary","inquiry.accept","check")]:null}
+    ${active?[button("更正毛重","op","","inquiry.correct"),button("派发","op","primary","inquiry.assign","people")]:null}</div></div>
+    <nav class="tabs">${tabs.map(([k,t])=>button(t,"tab",s.tab===k?"active":"",k))}</nav>`;
+}
+export function overview(s){
+  const {q,me}=s;
+  return h`<div class="split">
+  <section class="panel space"><h2>运输要求</h2><div class="route-card">
+    <b>PVG<small>上海浦东</small></b><span>${icon("plane",22)}<small>空运出口</small></span><b>FRA<small>法兰克福</small></b>
+  </div>${facts([["品名",q.cargo],["装载",physical(q)],["货好时间",stamp(q.ready_at,true)],["服务范围",q.service],
+   ["客户要求",q.preference],["原始来件",q.source]])}</section>
+  <aside><section class="panel space"><h2>责任与时限</h2>
+    ${facts([["当前主责",q.owner],["派发待接",q.pending||"无"],["原始收件",stamp(q.received_at,true)],["实际登记",stamp(q.registered_at,true)],
+        ["首响期限",deadline({...q,promise_due:null},me)],["客户编号",q.customer_code]])}
+    ${q.pending?h`<p class="hint">${q.pending} 明确接手前，仍由 ${q.owner} 负责。</p>`:null}</section>
+    <section class="panel space"><h2>最近动态</h2>${historyItems(s.events.slice(-3),false)}</section></aside>
+  </div>`;
+}
+export function historyItems(events,full=true) {
+  return h`<ol class="timeline">${[...events].reverse().map(e=>h`<li>
+    <div class="between"><strong>${titleOf[e.action]||e.action}</strong><small>${stamp(e.at,true)}</small></div>
+    <p>${e.actor} · ${e.reason} · v${e.version}</p>
+    ${full?h`<details><summary>核对变化和回执</summary><p>依据 ${e.source}</p>
+      ${facts(Object.entries(e.after).filter(([k,v])=>columns[k]&&k!=="id"&&v!==e.before[k]).map(([k,v])=>[columns[k],(e.before[k]??"—")+" → "+(v??"—")]))}
+      <p>回执 ${e.receipt}</p><small>实际记录 ${e.recorded}</small></details>`:null}
+  </li>`)}</ol>`;
+}
+export function form(s,name) {
+  const {me,q}=s;
+  const peers=me.members.filter(m=>["duty","sales","lead"].includes(m.role)).map(m=>[m.id,m.name+" · "+roles[m.role]]);
+  const body = name==="inquiry.register"? [
+    field("客户参考","reference"),field("客户编号","customer_code"),field("客户名称","customer"),field("联系人","contact"),
+    field("收件时间","received_at",me.at.slice(0,16),"datetime-local"),field("最迟回复","due_at","","datetime-local"),
+    field("品名（普货）","cargo"),field("件数（箱）","boxes","","number",h`min="1"`),
+    field("毛重（kg）","gross_kg","","number",h`min="0.001" step="0.001"`),
+    field("体积（m³）","volume_cbm","","number",h`min="0.0001" step="0.0001"`),
+    field("货好时间","ready_at","","datetime-local"),field("客户要求原话","preference"),
+    field("原件引用","source"),pick("派给","to",[["",me.name+" 继续负责"],...peers.filter(([id])=>id!==me.id)],"")
+  ] : [name==="inquiry.assign"?pick("接手人","to",peers.filter(([id])=>id!==q.owner_id)):null,
+    name==="team.suspend"?[pick("停权人员","member",peers.filter(([id])=>id!==me.id)),pick("替补","substitute",peers,me.id)]:null,
+    name==="inquiry.correct"?[field("新毛重（kg）","gross_kg",Number(q.gross_kg),"number",h`min="0.001" step="0.001"`),field("依据","source")]:null,
+    field("办理原因","reason")];
+  return h`<form data-op="${name}"><p class="hint">${name==="inquiry.register"?"PVG → FRA · 机场到机场 · 上海时间":name==="team.suspend"?"立即停权，未清事项由替补接管。":"当前版本 v"+q.version+" · "+q.reference}</p>
+    <div class="formgrid">${body}</div><footer><button class="primary">预览变化</button></footer></form>`;
+}
+export function decoded(el,q) {
+  const fields=Object.fromEntries(new FormData(el));
+  for(const key of ["to","boxes","member","substitute"]) if(key in fields) fields[key]=fields[key]?Number(fields[key]):null;
+  if(el.dataset.op==="inquiry.register") {
+    for(const key of ["received_at","ready_at","due_at"]) fields[key]+=":00+08:00";
+    return {...fields,route:"PVG-FRA",service:"机场到机场"};
+  }
+  return el.dataset.op==="team.suspend"?fields:{...fields,id:q.id,version:q.version};
+}

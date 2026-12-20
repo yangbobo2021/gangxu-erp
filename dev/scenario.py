@@ -1,0 +1,93 @@
+# SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
+"""Disposable fictional office. Clock control belongs to the test harness only."""
+
+import secrets
+from datetime import datetime
+from pathlib import Path
+
+from django.contrib.auth import get_user_model
+from django.db import transaction
+
+from core.contracts import SHANGHAI
+from core.models import Member, Team
+from runtime.operations import execute
+from core.access import principal
+
+FIXTURES = Path(__file__).resolve().parents[1] / "acceptance" / "fixtures"
+ROSTER = {
+    "su": ("苏禾", "duty"),
+    "lin": ("林悦", "sales"),
+    "zhou": ("周明", "buy"),
+    "tang": ("唐宁", "ops"),
+    "xu": ("许晴", "finance"),
+    "chen": ("陈岚", "lead"),
+    "b": ("陆羽", "duty"),
+}
+
+
+def clock(value, day=14, *, advance=False):
+    dt = datetime.fromisoformat(f"2026-12-{day}T{value}").replace(tzinfo=SHANGHAI)
+    if advance:
+        team = Team.objects.get(pk="SHA-A")
+        if dt < team.exercise_at:
+            raise ValueError("不能倒拨当前演练时钟")
+        team.exercise_at = dt
+        team.save(update_fields=["exercise_at"])
+    return dt
+
+
+def intake():
+    return {
+        "customer_code": "A-017",
+        "customer": "岚川纸品",
+        "contact": "何澄",
+        "reference": "LC-184",
+        "cargo": "纸质笔记本",
+        "boxes": 15,
+        "volume_cbm": "1.30",
+        "gross_kg": "120",
+        "received_at": clock("09:00").isoformat(),
+        "due_at": clock("11:00").isoformat(),
+        "ready_at": clock("09:00", 17).isoformat(),
+        "source": "01-LC184.eml",
+        "route": "PVG-FRA",
+        "preference": "优先直达",
+        "service": "机场到机场",
+        "to": Member.objects.get(user__username="lin").pk,
+    }
+
+
+def act(member, name, data, key=None):
+    with principal(member.user) as actor:
+        ticket = execute(actor, name, "preview", {"data": data})["ticket"]
+        return execute(
+            actor, name, "commit", {"data": data, "ticket": ticket, "key": key or secrets.token_hex(16)}
+        )
+
+
+@transaction.atomic
+def seed(passwords=None):
+    for code in ("SHA-A", "SHA-B"):
+        Team.objects.create(
+            code=code, name="澄原货运上海组" if code == "SHA-A" else "旁观组", exercise_at=clock("10:30")
+        )
+    people = {}
+    for login, (name, role) in ROSTER.items():
+        team = "SHA-A" if login != "b" else "SHA-B"
+        user = get_user_model().objects.create_user(
+            login, password=passwords.get(login) if passwords else None
+        )
+        people[login] = Member.objects.create(team_id=team, user=user, name=name, role=role)
+    act(
+        people["b"],
+        "inquiry.register",
+        intake()
+        | {
+            "customer_code": "B-017",
+            "gross_kg": "77",
+            "to": None,
+            "source": "B-登记原件",
+            "contact": "陆大为",
+        },
+    )
+    return people

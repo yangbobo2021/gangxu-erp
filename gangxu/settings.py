@@ -1,5 +1,6 @@
 # SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 """Local reference environment. No fallback to a workstation or production database."""
+
 import os
 from pathlib import Path
 
@@ -26,6 +27,9 @@ INSTALLED_APPS = [
     "django.contrib.contenttypes",
     "django.contrib.sessions",
     "django.contrib.staticfiles",
+    "gangxu",
+    "core",
+    "modules.inquiry",
     "web",
 ]
 MIDDLEWARE = [

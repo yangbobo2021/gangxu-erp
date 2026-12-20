@@ -25,8 +25,9 @@ jobs:
           node-version: 22
       - name: Check SPEX and locked environment
         run: |
-          npx --yes @sublang/spex@6.0.0 lint
-          uv sync --locked
+          npm install -g @sublang/spex@6.0.0
           pg_config --version
+          uv sync --locked
+          uv run --no-sync playwright install --with-deps chromium --only-shell
       - name: Verify the merged tree in an empty database
-        run: uv run --no-sync -m dev.isolated check
+        run: ./gx check

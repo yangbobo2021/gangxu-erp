@@ -1,0 +1,252 @@
+# SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
+"""Public application operations and the inquiry read model."""
+
+from decimal import Decimal
+from typing import Annotated, Literal
+
+from django.db.models import Q
+from pydantic import Field, StrictInt
+
+from core.access import colleague
+from core.contracts import (
+    Action,
+    Actor,
+    Change,
+    Code,
+    Edit,
+    FOLLOW,
+    Input,
+    LEAD,
+    Plan,
+    Text,
+    Version,
+    When,
+    allowed,
+    found,
+    iso,
+    require,
+)
+from core.contracts import Column, Topic, READ
+from .models import Inquiry
+
+Weight = Annotated[Decimal, Field(gt=0, max_digits=12, decimal_places=3)]
+Volume = Annotated[Decimal, Field(gt=0, max_digits=12, decimal_places=4)]
+
+
+class Register(Input):
+    reference: Code
+    customer_code: Code
+    customer: Text
+    contact: Text
+    cargo: Text
+    boxes: Annotated[StrictInt, Field(ge=1, le=999999)]
+    gross_kg: Weight
+    volume_cbm: Volume
+    received_at: When
+    due_at: When
+    ready_at: When
+    route: Literal["PVG-FRA"]
+    service: Literal["机场到机场"]
+    preference: Text
+    source: Text
+    to: Version | None = None
+
+
+class Assign(Edit):
+    to: Version
+
+
+class Correct(Edit):
+    gross_kg: Weight
+    source: Text
+
+
+def _set(a):
+    return Inquiry.objects.filter(team_id=a.team).select_related("owner", "pending")
+
+
+def _one(a, pk):
+    return found(_set(a).filter(pk=pk).first())
+
+
+def snapshot(q):
+    return {
+        "id": str(q.pk),
+        "version": q.version,
+        "basis": q.basis,
+        "reference": q.reference,
+        "customer_code": q.customer_code,
+        "customer": q.customer,
+        "contact": q.contact,
+        "route": q.route,
+        "service": q.service,
+        "cargo": q.cargo,
+        "boxes": q.boxes,
+        "gross_kg": f"{q.gross_kg:.3f}",
+        "volume_cbm": f"{q.volume_cbm:.4f}",
+        "ready_at": iso(q.ready_at),
+        "received_at": iso(q.received_at),
+        "registered_at": iso(q.registered_at),
+        "due_at": iso(q.due_at),
+        "preference": q.preference,
+        "source": q.source,
+        "owner_id": q.owner_id,
+        "owner": q.owner.name,
+        "pending_id": q.pending_id,
+        "pending": q.pending.name if q.pending_id else None,
+    }
+
+
+def read(a, pk):
+    return snapshot(_one(a, pk))
+
+
+def all_rows(a):
+    return [snapshot(q) for q in _set(a).order_by("due_at", "id")]
+
+
+def register(a: Actor, p: Register):
+    p.reference = p.reference.upper()
+    p.customer_code = p.customer_code.upper()
+    require(p.received_at <= a.at, "原始来件时间不能晚于本次登记。")
+    require(p.due_at > p.received_at, "回复期限应晚于收件。")
+    require(
+        not _set(a).filter(reference=p.reference, customer_code=p.customer_code).exists(),
+        "本机构已登记这份客户参考，请打开原询价。",
+    )
+    owner = colleague(a, a.id)
+    pending = colleague(a, p.to) if p.to else None
+    require(p.to != a.id, "不能向当前主责重复派发。")
+    q = Inquiry(
+        team_id=a.team, owner=owner, pending=pending, registered_at=a.at, **p.model_dump(exclude={"to"})
+    )
+
+    def apply():
+        q.save(force_insert=True)
+        return [Change("inquiry", str(q.id), 1, {}, snapshot(q), p.source, "登记询价", p.received_at)]
+
+    # New identifiers are allocated on commit and carry no authority in a preview.
+    return Plan(
+        "登记询价", {k: v for k, v in snapshot(q).items() if k not in ("id", "registered_at")}, apply
+    )
+
+
+def _edited(a, p):
+    q = _one(a, p.id)
+    require(q.version == p.version)
+    return q
+
+
+def _update(q, reason, source, **fields):
+    before = snapshot(q)
+
+    def apply():
+        q.version += 1
+        for k, v in fields.items():
+            setattr(q, k, v)
+        q.save(update_fields=["version", *fields])
+        return [Change("inquiry", str(q.pk), q.version, before, snapshot(q), source, reason)]
+
+    return apply
+
+
+def _basis(q):
+    return {
+        "id": str(q.pk),
+        "reference": q.reference,
+        "version": q.version,
+        "owner": q.owner.name,
+        "due_at": iso(q.due_at),
+    }
+
+
+def assign(a, p):
+    q = _edited(a, p)
+    allowed(a.id == q.owner_id or a.role == LEAD)
+    to = colleague(a, p.to)
+    require(to.id not in (q.owner_id, q.pending_id), "请选择另一位有权接手人。")
+    return Plan(
+        "派发待接", _basis(q) | {"pending": to.name}, _update(q, p.reason, "内部派发", pending=to)
+    )
+
+
+def handover(a, p, take):
+    q = _edited(a, p)
+    allowed(q.pending_id == a.id)
+    owner = q.pending if take else q.owner
+    return Plan(
+        "接手确认" if take else "退回待接",
+        _basis(q) | {"next_owner": owner.name},
+        _update(q, p.reason, "明确接手" if take else "退回", owner=owner, pending=None),
+    )
+
+
+def correct(a, p):
+    q = _edited(a, p)
+    allowed(q.owner_id == a.id or a.role == LEAD)
+    require(p.gross_kg != q.gross_kg, "与现有毛重相同。")
+    return Plan(
+        "更正毛重",
+        _basis(q) | {"from_kg": str(q.gross_kg), "to_kg": str(p.gross_kg), "source": p.source},
+        _update(q, p.reason, p.source, gross_kg=p.gross_kg, basis=q.basis + 1),
+    )
+
+
+def replace_person(a, member, substitute, reason):
+    rows = _set(a).filter(Q(owner_id=member) | Q(pending_id=member)).order_by("pk")
+    sub = colleague(a, substitute)
+    impacts = []
+    edits = []
+    for q in rows:
+        owner = sub if q.owner_id == member else q.owner
+        pending = None if q.pending_id in (member, owner.id) else q.pending
+        impacts.append(_basis(q) | {"next_owner": owner.name})
+        edits.append(_update(q, reason, "主管停权同步交接", owner=owner, pending=pending))
+    return Plan("停权替补", {"inquiries": impacts}, lambda: [c for edit in edits for c in edit()])
+
+
+ACTIONS = (
+    Action("inquiry.register", "登记询价", FOLLOW, Register, register, "本机构同客户参考只能登记一次。"),
+    Action("inquiry.assign", "派发", FOLLOW, Assign, assign, "接手前由原人负责。"),
+    Action(
+        "inquiry.accept", "接手", FOLLOW, Edit, lambda a, p: handover(a, p, True), "只有被指派人能接收。"
+    ),
+    Action(
+        "inquiry.decline", "退回", FOLLOW, Edit, lambda a, p: handover(a, p, False), "退回不转移责任。"
+    ),
+    Action(
+        "inquiry.correct", "更正毛重", FOLLOW, Correct, correct, "主责或主管说明更正依据，保留历史。"
+    ),
+)
+
+
+def published():
+    units = {"gross_kg": "kg", "volume_cbm": "m³", "boxes": "箱"}
+    columns = {
+        key: Column(str(Inquiry._meta.get_field(key).verbose_name), units.get(key, ""))
+        for key in Register.model_fields
+        if key != "to"
+    }
+    labels = {
+        "id": "询价标识",
+        "basis": "要求版本",
+        "version": "业务版本",
+        "owner": "主责",
+        "owner_id": "主责标识",
+        "pending": "待接手",
+        "pending_id": "待接手人标识",
+        "registered_at": "登记时刻",
+    }
+    return columns | {k: Column(v) for k, v in labels.items()}
+
+
+TOPIC = Topic(
+    "inquiry",
+    "客户询价",
+    "本机构独立需求，按客户编号和参考号登记，时区为上海。",
+    "summary",
+    published(),
+    READ,
+    lambda a, pk: [read(a, pk)] if pk else all_rows(a),
+    tuple(op.name for op in ACTIONS),
+)

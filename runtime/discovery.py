@@ -1,0 +1,117 @@
+# SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
+"""Authorization precedes the projection, filtering, grouping and export of any row."""
+
+from typing import Any
+from uuid import UUID
+
+from core.contracts import Input, allowed, iso, require
+from modules.inquiry import api as inquiry
+
+TOPICS = {t.name: t for t in (inquiry.TOPIC,)}
+
+
+def validate(topics, actions):
+    for name, t in topics.items():
+        if not t.roles or not t.fields or t.name != name:
+            raise ValueError(f"invalid topic {name}")
+        for op in t.actions:
+            if op not in actions or not actions[op].roles <= t.roles:
+                raise ValueError(f"invalid reference {name} -> {op}")
+        for key, field in t.fields.items():
+            if not field.label or (field.roles is not None and not field.roles <= t.roles):
+                raise ValueError(f"invalid field {name}.{key}")
+    for code, op in actions.items():
+        if code != op.name or not op.rule or not issubclass(op.input, Input):
+            raise ValueError(f"invalid action {code}")
+
+
+def visible(a, name):
+    t = TOPICS.get(name)
+    allowed(t and a.role in t.roles)
+    return t
+
+
+def fields(a, t):
+    return {key: f for key, f in t.fields.items() if f.roles is None or a.role in f.roles}
+
+
+def catalog(a, actions):
+    available = {
+        code: {
+            "label": op.title,
+            "rule": op.rule,
+            "parameters": op.input.model_json_schema(),
+            "requires_preview": True,
+            "requires_confirmation": True,
+        }
+        for code, op in actions.items()
+        if a.role in op.roles
+    }
+    topics = {}
+    for key, t in TOPICS.items():
+        if a.role not in t.roles:
+            continue
+        topics[key] = {
+            "label": t.title,
+            "view": t.view,
+            "meaning": t.meaning,
+            "actions": [op for op in t.actions if op in available],
+            "fields": {k: {"label": v.label, "unit": v.unit} for k, v in fields(a, t).items()},
+        }
+    return {
+        "contract": "1.0",
+        "at": iso(a.at),
+        "team": a.team,
+        "actions": available,
+        "topics": topics,
+        "enabled": True,
+        "availability": "仅表示当前有权发现，实际可办性由对象预览和最终执行复核。",
+    }
+
+
+class Lookup(Input):
+    topic: str
+    object: UUID | None = None
+    fields: list[str] | None = None
+    where: dict[str, Any] = {}
+    group: str | None = None
+
+
+def query(a, body):
+    request = Lookup.model_validate(body)
+    t = visible(a, request.topic)
+    permitted = fields(a, t)
+    projection = list(permitted) if request.fields is None else request.fields
+    require(projection and len(set(projection)) == len(projection), "请给出不重复的查询列。")
+    keys = set(projection) | set(request.where)
+    if request.group is not None:
+        keys.add(request.group)
+    allowed(keys <= set(permitted))
+    rows = t.rows(a, request.object)
+    result = []
+    groups = {}
+    missing = {k: 0 for k in projection}
+    for row in rows:
+        require(set(row) <= set(t.fields) and set(permitted) <= set(row), "读模型与目录不一致。")
+        if any(row[key] != v for key, v in request.where.items()):
+            continue
+        if request.group is not None:
+            value = row[request.group]
+            require(not isinstance(value, (list, dict)), "此列不支持分组。")
+            groups[value] = groups.get(value, 0) + 1
+        for k in projection:
+            if row[k] is None or row[k] == "":
+                missing[k] += 1
+        result.append({k: row[k] for k in projection})
+    return {
+        "topic": t.name,
+        "team": a.team,
+        "at": iso(a.at),
+        "rows": result,
+        "total": len(result),
+        "conditions": request.model_dump(mode="json"),
+        "complete": True,
+        "missing": missing,
+        "groups": [{"value": k, "count": v} for k, v in groups.items()],
+        "meaning": t.meaning,
+    }

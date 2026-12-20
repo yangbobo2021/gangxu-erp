@@ -7,3 +7,13 @@
 - Resolve conflicts spec-first, then iterate freely: an intended change that conflicts with existing spec items is resolved in the specs — or dropped — before coding against it; implementing first to explore an approach is fine, and implementation lessons update this intent's specs, but no intent completes until its specs and code agree.
 - Keep specs lawful per @specs/meta.md — the law itself, not this summary: complete and exact (meta-34), minimal (meta-23), one requirement per item (meta-29), cohesive packages for a shared intent (meta-13), sections per meta-30, relationships and test evidence only as inline citations (meta-14, meta-16, meta-20), integration/system tests only (meta-21, meta-32).
 - Run `npx @sublang/spex lint` (or `spex lint` where the CLI is installed) to check structure, item IDs, and citations after editing specs; never add trace lines to satisfy an older checker.
+
+## 港序研发入口
+
+先运行 `./gx status`，读所领 `changes/<编号>.md`、`specs/map.md` 和 `specs/meta.md`，按影响范围找规约与模块入口。没有旧对话也能从 [变更台账](changes/README.md) 继续。保留中断现场，每处可写工作区同时只有一位执行者。
+
+- 研发 Skill 见 [gx-change](.agents/skills/gx-change/SKILL.md)。跳过 Skill 也要走同一条 `./gx check` 检查。只验某例用 `./gx test acceptance.test_boot`，不能据此签全量。提交前先审实际差异、授权、规约与反例。
+- R0 仅虚构资料。禁止接入生产、外发、转单、发布或读取旧系统凭据。真实模型须单独在受控环境授权。不得提交密钥、个人路径、独立保留题或业务原件。
+- 页面、业务助手只走公开能力。模型不能直接写业务、执行脚本或扩大用户权限。各模块只写自己的表与迁移。改动从最终动作反查，检查旁观对象、权限收回、重复与失效，保留失败和修复两次证据。
+- 阶段 1 验收按工作单要求使用无历史对话的 Codex 独立会话。D02 验入口，Q12a 先改到失败再换人接续，J01 由未参与实现的会话独立复核。同一时间只交出一个可写副本，隔离技术复核不能代签客户投产。
+- 在工作分支按任务提交，遵循 [Git 规约](specs/packages/git.md) 和版权头约定。合并后重核证据。阶段 1 止于 J01，未授权后续开发。
