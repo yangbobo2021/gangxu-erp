@@ -4,6 +4,6 @@ from django.urls import path
 from django.views.generic import TemplateView
 
 urlpatterns = [
-    path("ready/", lambda request: JsonResponse({"stage": "R0", "channel": "invalid-probe"})),
+    path("ready/", lambda request: JsonResponse({"stage": "R0", "channel": "offline"})),
     path("", TemplateView.as_view(template_name="home.html")),
 ]
