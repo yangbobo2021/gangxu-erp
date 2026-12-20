@@ -2,7 +2,7 @@
 from core.contracts import COST, Column, Topic, allowed
 from .domain import assess, calculate
 from .models import RateCheck, Selection
-from core.contracts import Change, Edit, Plan, require
+from core.contracts import Change, Edit, Plan, Version, require
 from uuid import UUID
 import json
 import hashlib
@@ -49,6 +49,16 @@ def topic(rows):
 
 class Decision(Edit):
     link: UUID
+
+
+class Pick(Decision):
+    draft: UUID | None = None
+    draft_version: Version | None = None
+
+
+def chosen(a, uid):
+    selected = Selection.objects.filter(team_id=a.team, inquiry=uid).first()
+    return selected.facts.get("draft") if selected else None
 
 
 def binding(q, party, rate):
@@ -98,7 +108,8 @@ def compare(a, q, party, docs):
 def _plan(a, p, q, offer, model, identifier, kind, title):
     require(offer["eligible"], "缺少可用的完整回价。")
     old = model.objects.filter(team_id=a.team, **identifier).first()
-    require(not old or old.binding != offer["binding"], "这份依据已处理。")
+    new_target = kind == "selection" and p.draft and old and old.facts.get("draft") != str(p.draft)
+    require(not old or old.binding != offer["binding"] or new_target, "这份依据已处理。")
     before = old.facts if old else {}
     version = old.version if old else 0
     data = {
@@ -124,6 +135,9 @@ def _plan(a, p, q, offer, model, identifier, kind, title):
             )
         },
     }
+
+    if kind == "selection" and p.draft:
+        data["draft"] = str(p.draft)
 
     def apply():
         record = old or model(team_id=a.team, inquiry=q["id"])

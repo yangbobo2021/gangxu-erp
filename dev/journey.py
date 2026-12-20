@@ -84,3 +84,31 @@ def offered(people, *, ordered=(7, 8, 9), reverse=False):
     for number in ordered:
         attach(people["zhou"], uid, number)
     return uid, other
+
+
+def make_drafts(people, uid, *, codes=("A-71", "B-29")):
+    buyer = people["zhou"]
+    with principal(buyer.user) as actor:
+        offers = {r["code"]: r for r in query(actor, {"topic": "compare", "object": uid})["rows"]}
+    version = row(buyer, uid)["version"]
+    for code in codes:
+        offer = offers[code]
+        data = {"id": uid, "version": version, "link": offer["link"], "reason": "逐项对照回价"}
+        if not offer["checked"]:
+            act(buyer, "buy.check", data)
+        act(
+            people["lin"],
+            "draft.save",
+            data
+            | {
+                "sale": "868.00",
+                "valid_before": clock("16:00", 15).isoformat(),
+                "reason": "内部核对售价及利润",
+            },
+        )
+
+
+def drafted(people, *, codes=("A-71", "B-29"), **options):
+    uid, other = offered(people, **options)
+    make_drafts(people, uid, codes=codes)
+    return uid, other

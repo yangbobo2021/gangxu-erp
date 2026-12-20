@@ -165,3 +165,9 @@ dialog .error{scroll-margin-block:24px}
 .procurement pre{font-size:12px;line-height:1.6}.procurement .actions{margin-top:16px}
 @container (max-width:500px){.offer{grid-template-columns:1fr 1fr}.offer>span>small:first-child{display:block}.offer.head{display:none}}
 .offer-grid{container-type:inline-size}
+.draft-row{display:grid;grid-template-columns:1.1fr 1fr 76px;gap:10px;width:100%;text-align:left;margin:10px 0;padding:14px}
+.draft-row[aria-pressed=true]{border-color:#86b9aa;background:#eff8f4;color:var(--sea)}
+.draft-row .flag{justify-self:end}.minor-title{margin-top:25px}.drafts .actions{margin-top:14px}.customer-copy{font-family:inherit}
+.diff{background:#f0f7f2;border-radius:9px;padding:12px;margin-top:8px}
+@media(max-width:740px){.draft-row{grid-template-columns:1fr 1fr;gap:7px;padding:12px}.draft-row .flag{justify-self:start}}
+.split>.panel+.panel{margin-top:0}

@@ -7,11 +7,12 @@ import {evidence,evidenceForm} from "./evidence.js";
 import {locate,requestExtraction} from "./extract.js";
 import {reviewForm,reviewData,markAll} from "./verify.js";
 import {compare,standard,shown,buyForm} from "./comparison.js";
+import * as pricing from "./pricing.js";
 const initial=()=>({me:null,q:null,rows:[],docs:[],events:[],term:"",scope:"all",tab:"summary"});
 const s=initial();
 let staged,epoch=0;
 const idFromPath=()=>location.pathname.split("/")[2]||"";
-const sections=()=>[["summary","询价概览"],["sources","客户原件"],...(s.catalog.topics.compare?[["compare","采购比选"]]:[]),["history","责任履历"]];
+const sections=()=>[["summary","询价概览"],["sources","客户原件"],...(s.catalog.topics.compare?[["compare","采购比选"],["drafts","内部草稿"]]:[]),["history","责任履历"]];
 
 function signIn() {
   epoch++;
@@ -38,7 +39,7 @@ function page(){
   const {q,me}=s;
   if(me.role==="finance") return h`<section class="panel empty">该账号没有本次询价的查看权限。</section>`;
   if(!q) return listing(s);
-  const content=s.tab==="compare"?compare(s,s.compare):s.tab==="sources"?evidence(s):s.tab==="history"?h`<section class="panel space"><h2>变更记录</h2>${historyItems(s.events)}</section>`:overview(s);
+  const content=s.tab==="drafts"?pricing.drafts(s):s.tab==="compare"?compare(s,s.compare):s.tab==="sources"?evidence(s):s.tab==="history"?h`<section class="panel space"><h2>变更记录</h2>${historyItems(s.events)}</section>`:overview(s);
   return h`${header(s,sections())}${content}`;
 }
 function render(){
@@ -67,9 +68,10 @@ async function refresh(){
   const extractions=q&&me.skills.includes("extract")?(await api("extractions",{inquiry:id})).records:{};
   const catalog=await api("catalog");
   const rates=q&&catalog.topics.compare?(await api("query",{topic:"compare",object:id})).rows:[];
+  const drafts=q&&catalog.topics.drafts?(await api("query",{topic:"drafts",object:id})).rows:[];
   if(mine!==epoch) return;
   if(s.q?.id!==q?.id)s.compare={...standard};
-  Object.assign(s,{catalog,rates});
+  Object.assign(s,{catalog,rates,drafts});
   const offers=shown(s,s.compare);
   if(!offers.some(x=>x.link===s.rate))s.rate=offers[0]?.link;
   if(id&&!q) { history.replaceState({},"","/inquiries/"); notify("没有可访问的记录。"); }
@@ -112,7 +114,8 @@ async function commit(){
   const result=await api("actions/"+name+"/commit",body);
   if(result.kind==="link") s.selectedDoc=result.object;
   const uid=result.kind==="inquiry"&&name!=="team.suspend"?result.object:idFromPath();
-  await go(uid,uid===s.q?.id?s.tab:"summary",true);
+  if(name==="draft.save")s.draft=result.object;
+  await go(uid,name==="draft.save"?"drafts":uid===s.q?.id?s.tab:"summary",true);
   staged=null;
   $("#sheet").close();
   notify((titleOf[name]||"操作")+"已完成 · 回执 "+result.receipt.slice(0,8));
@@ -125,6 +128,10 @@ const onClick={
   sort:key=>{s.compare={...s.compare,sort:key};render();},rate:id=>{s.rate=id;render();},
   buy:name=>modal(titleOf[name],buyForm(s,name)),
   "verify-form":id=>reviewForm(s,id),"accept-all":markAll,
+  draft:id=>{s.draft=id;render();},
+  "draft-open":id=>modal("起草报价",pricing.editor(s,id)),
+  "draft-trail":async id=>pricing.trail((await api("events",{kind:"draft",object:id})).events),
+  choose:id=>modal("选用此稿",pricing.choose(s,id)),
   "party-confirm":()=>preview("party.confirm",{inquiry:s.q.id,link:s.party.link,reason:"核对客户来件、联系人权限与本次付款依据"}),
   "evidence-form":op=>modal(titleOf[op],evidenceForm(s,op)),
   "source-go":id=>{s.selectedDoc=id;return go(s.q.id,"sources");},
@@ -148,6 +155,7 @@ document.addEventListener("submit",async e=>{
   if(submit)submit.disabled=true;
   try{
     if(f.id==="login"){await api("login",Object.fromEntries(new FormData(f)));await refresh();}
+    else if(f.dataset.draft)await preview(f.dataset.draft,pricing.params(s,f),f);
     else if(f.dataset.buy)await preview(f.dataset.buy,{id:s.q.id,version:s.q.version,link:f.dataset.link,reason:f.elements.reason.value},f);
     else if(f.dataset.review)await preview(f.dataset.review,reviewData(s,f),f);
     else if(f.dataset.evidence) {

@@ -33,6 +33,7 @@ INSTALLED_APPS = [
     "modules.mailroom",
     "modules.parties",
     "modules.procurement",
+    "modules.pricing",
     "web",
 ]
 MIDDLEWARE = [

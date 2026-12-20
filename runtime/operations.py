@@ -15,7 +15,8 @@ from core.access import principal as principal
 from core.contracts import Action, Input, LEAD, Plan, READ, Text, Version, allowed, found, iso
 from modules.inquiry import api as inquiry
 from modules.mailroom import api as mail
-from core.contracts import FOLLOW, PROCURE
+from core.contracts import FOLLOW, PROCURE, COST
+from modules.pricing import api as pricing
 
 
 class Suspend(Input):
@@ -120,6 +121,10 @@ def events(a, body):
             inquiry.read(a, req.object)
         else:
             mail.read(a, req.object, active=False)
+        return access.history(a, req.kind, str(req.object))
+    if req.kind == "draft":
+        allowed(a.role in COST)
+        inquiry.read(a, pricing.existing(a, req.object))
         return access.history(a, req.kind, str(req.object))
     if req.kind == "party":
         allowed(a.role in FOLLOW)
