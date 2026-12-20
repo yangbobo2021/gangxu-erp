@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 import {h,icon,avatar,button,stamp,field,pick,facts,titleOf,roles} from "./ui.js";
 
-export const transferLabel=policy=>({prefer_direct:"直达优先，允许中转",no_transfer:"全程禁止中转"})[policy]||"中转条件待核";
+export const transferLabel=policy=>({clarify:"中转限制待客户澄清",prefer_direct:"直达优先，允许中转",no_transfer:"全程禁止中转"})[policy]||"中转条件待核";
 export const columns = {
-  transfer:"中转核对",transfer_sources:"补证依据",verdict:"判断",reply_revision:"补证修订",requirement:"客户要求依据",
+  clarification:"待客户澄清",excerpt:"本次原话",transfer:"中转核对",transfer_sources:"补证依据",verdict:"判断",reply_revision:"补证修订",requirement:"客户要求依据",
   customer:"客户",link:"依据关联",link_version:"原件版本",agreement:"约定版本",party_version:"核实版",payer:"付款人",scope:"适用范围",until:"有效截止",roles:"授权范围",issues:"待核项",
   checks:"核实记录",missing:"未核要求",accept:"采信",reject:"拒绝",before:"原值",patch:"更正",resolution:"核实依据",response_minutes:"耗时（分钟）",replied_at:"实质回复",promise_due:"下次反馈",reply_link:"回复原件",
   sale:"售价（USD）",profit:"预计毛利（USD）",sequence:"草稿版",customer_text:"客户版校对",delta:"较上版",draft:"选择的草稿",draft_version:"草稿变更版",
@@ -53,7 +53,7 @@ export function header(s,tabs) {
     <p>${q.customer} <span class="dot">/</span> ${q.contact} <span class="dot">·</span> ${route(q)}</p></div>
     <div class="actions">${q.pending_id===me.id?[button("退回","op","","inquiry.decline"),button("确认接手","op","primary","inquiry.accept","check")]:null}
     ${active?[button("更正毛重","op","","inquiry.correct"),button("派发","op","primary","inquiry.assign","people")]:null}</div></div>
-    ${q.holds.map(issue=>h`<div class="hold"><div><b>客户补件 · 旧依据已暂停</b><p>${issue.filename}　待核实 ${issue.fields.map(k=>columns[k]||k).join("、")} · ${q.owner} 跟进</p></div>${button("核对来件","source-go","",issue.link,"file")}</div>`)}
+    ${q.holds.map(issue=>h`<div class="hold"><div><b>客户补件 · 旧依据已暂停</b><p>${issue.filename}　待核实 ${issue.fields.map(k=>columns[k]||k).join("、")} · ${q.owner} 跟进</p>${issue.clarification?h`<p>${issue.clarification}</p>`:null}</div>${button("核对来件","source-go","",issue.link,"file")}</div>`)}
     <nav class="tabs">${tabs.map(([k,t])=>button(t,"tab",s.tab===k?"active":"",k))}</nav>`;
 }
 export function overview(s){
@@ -63,6 +63,7 @@ export function overview(s){
     <b>PVG<small>上海浦东</small></b><span>${icon("plane",22)}<small>空运出口</small></span><b>FRA<small>法兰克福</small></b>
   </div>${facts([["品名",q.cargo],["装载",physical(q)],["货好时间",stamp(q.ready_at,true)],["服务范围",q.service],
    [q.missing.includes("preference")?"原登记要求":"客户要求",q.preference],
+   ...(q.transfer_policy==="clarify"?[["待澄清原话",q.checks.preference.excerpt]]:[]),
    ["中转条件",transferLabel(q.transfer_policy)],
    ["原始来件",q.source]])}
    ${q.transfer_policy?button("核对客户要求","source-go","text",q.checks.preference.link,"file"):null}</section>

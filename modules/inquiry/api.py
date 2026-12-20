@@ -314,10 +314,18 @@ def verify(a, p, doc, docs):
     patch = {k: projected[k] for k in p.patch}
     checked = review.decisions(a, q, p, doc, patch, docs)
     holds = []
+    clarification = p.transfer_policy == "clarify"
+    accepted = set(p.accept)
+    if clarification:
+        # Capture what the customer said without promoting it to an operative condition.
+        patch.pop("preference", None)
+        accepted.discard("preference")
     for issue in q.holds:
         keys = issue["fields"]
         if issue["link"] == doc["id"]:
-            keys = [k for k in keys if k not in p.accept]
+            keys = [k for k in keys if k not in accepted]
+            if clarification:
+                issue = issue | {"clarification": review.CLARIFICATION}
         else:
             require(not set(keys).intersection(p.accept), "请先按客户新来件核实变化。")
         if keys:
@@ -325,17 +333,19 @@ def verify(a, p, doc, docs):
     impact = _basis(q) | {
         "filename": doc["filename"],
         "sha": doc["sha"],
-        "accept": p.accept,
+        "accept": [k for k in p.accept if k in accepted],
         "reject": p.reject,
         "before": {k: snapshot(q)[k] for k in patch},
-        "patch": p.patch,
+        "patch": {k: p.patch[k] for k in patch},
         "transfer_policy": checked.get("preference", {}).get("transfer_policy"),
         "missing": review.missing(checked),
         "resolution": p.resolution,
         "link_version": doc["version"],
     }
+    if clarification:
+        impact.update(excerpt=checked["preference"]["excerpt"], clarification=review.CLARIFICATION)
     return Plan(
-        "逐项核实",
+        "记录原话，待客户澄清" if clarification else "逐项核实",
         impact,
         _update(q, p.reason, doc["id"], checks=checked, holds=holds, basis=q.basis + 1, **patch),
     )
@@ -390,6 +400,8 @@ def change_received(a, uid, doc):
         "observations": numbers,
         "received_at": doc["received_at"],
     }
+    if "preference" in diffs and review.needs_clarification(doc):
+        issue["clarification"] = review.CLARIFICATION
     # Keep every historic hold in events. A newer source supersedes only overlapping pending fields.
     remaining = [h | {"fields": [key for key in h["fields"] if key not in diffs]} for h in q.holds]
     return _update(

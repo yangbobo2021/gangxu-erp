@@ -33,7 +33,7 @@ def available(a, q, docs):
 
 def rate_fields():
     names = "code supplier link link_version sha received_at subject scope currency per_kg security days lower upper factor valid_before issues applicable terms transfer transfer_sources reply_revision transfer_pending"
-    labels = "方案 供应商 依据 依据版本 指纹 回价时间 主题 服务范围 币种 空运单价 安检费 预计天数 最低计费重 最高计费重 体积系数 截止前有效 待核项 条件匹配 原始条款 中转核对 补证依据 补证修订 需补证"
+    labels = "方案 供应商 依据 依据版本 指纹 回价时间 主题 服务范围 币种 空运单价 安检费 预计天数 最低计费重 最高计费重 体积系数 截止前有效 待核项 条件匹配 原始条款 中转核对 补证依据 补证修订 中转待核原因"
     units = {
         "per_kg": "USD/kg",
         "security": "USD",

@@ -15,7 +15,7 @@ class CustomerReview(TestCase):
         self.lin = self.people["lin"]
         self.uid, self.other = revised(self.people)
         self.original = row(self.lin, self.uid)["checks"]["preference"]["link"]
-        self.hard = "抵达法兰克福前不能换飞机"
+        self.hard = "本批全程不得中转"
         clock("12:20", advance=True)
 
     def test_mixed_update_needs_both_checks_and_rejects_old_or_inverted_wording(self):
@@ -27,7 +27,7 @@ class CustomerReview(TestCase):
         receipts = Receipt.objects.count()
         for link, quote, mode in [
             (doc, self.hard, "prefer_direct"),
-            (doc, "法兰克福", "prefer_direct"),
+            (doc, "本批全程", "prefer_direct"),
             (doc, "全程禁止转机", "no_transfer"),
             (self.original, "直达优先", "prefer_direct"),
         ]:

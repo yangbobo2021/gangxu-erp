@@ -114,14 +114,22 @@ def assess_transfer(q, doc, rate, replies):
     else:
         state = "缺直飞证明"
         reason = "缺少本票本方案全程直飞证明，待核"
-    needs_proof = bool(not issues and q["transfer_policy"] == "no_transfer" and reason and not via)
+    wait = None
+    if not issues and q["transfer_policy"] == "no_transfer" and reason and not via:
+        wait = "待补证"
     if q["transfer_policy"] == "no_transfer" and reason:
         issues.append(reason)
+    elif q["transfer_policy"] == "clarify" or any(
+        h.get("clarification") and "preference" in h["fields"] for h in q["holds"]
+    ):
+        if not issues:
+            wait = "待澄清"
+        issues.append("中转限制待客户澄清，供应商补证不能替代客户确认")
     elif not q["transfer_policy"]:
         issues.append("客户中转要求待核实")
     rate.update(
         transfer=state,
-        transfer_pending=needs_proof,
+        transfer_pending=wait,
         transfer_sources=sources,
         reply_revision=doc.get("reply_revision", 0),
         applicable=not issues,

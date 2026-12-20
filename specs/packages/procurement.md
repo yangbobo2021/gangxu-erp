@@ -39,6 +39,10 @@
 
 当采购依据变化时，采购模块应按回价、补证和要求版本重新核对资格 [[procurement-5](#procurement-5)]，保留原决定和证据引用，禁止沿用旧预览、核价及选用。
 
+### procurement-12
+
+当本票客户限制尚待澄清 [[inquiry-17](inquiry.md#inquiry-17)] 时，采购模块应暂停全部方案，供应商补证不能替代客户的新决定。
+
 ## 验证
 
 ### procurement-3
@@ -56,3 +60,7 @@
 ### procurement-11
 
 当同票回价有直飞条款或另附证明时，集成验收应核对错配与有效证明 [[procurement-9](#procurement-9)]、撤回和重新关联后的失效决定及回执 [[procurement-10](#procurement-10)]。
+
+### procurement-13
+
+当客户未澄清且供应商已有适用证明时，集成验收应断言仍无可用回价 [[procurement-12](#procurement-12)]。

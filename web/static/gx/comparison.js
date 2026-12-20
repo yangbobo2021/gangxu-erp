@@ -17,7 +17,7 @@ function status(r){
   if(r.selected)return "已选用";
   if(r.checked)return "已核价";
   if(r.eligible)return "可核价";
-  if(r.transfer_pending)return "待补证";
+  if(r.transfer_pending)return r.transfer_pending;
   return r.applicable?"待核实":"不适用";
 }
 function cell(key,r){

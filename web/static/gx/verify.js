@@ -32,8 +32,8 @@ export async function reviewForm(s,id){
         ${seen.length?h`<small class="${seen.length>1?"late":""}">原文数值　${seen.join(" / ")} ${seen.length>1?"· 有差异":""}</small>`:null}
         ${suggested.length?h`<small>模型候选　${suggested.join(" / ")}</small>`:null}</div>`;
     })}
-    ${pick("中转条件","transfer_policy",[["","暂不核实"],["prefer_direct","直达优先，允许中转"],["no_transfer","全程禁止中转"]],"")}
-    <small>核实中转条件时，请把本次来件中对应的原文填入「客户原话」并采信。</small>
+    ${pick("中转条件","transfer_policy",[["","暂不核实"],["clarify","仅记录原话，待客户澄清"],["prefer_direct","直达优先，允许中转"],["no_transfer","全程禁止中转"]],"")}
+    <small>请在「客户原话」填入本次来件原文并采信。仅限制换机、经停或部分区段时，选择待客户澄清，原方案继续暂停。</small>
     <label>冲突核实依据（有差异时填写）<input name="resolution" placeholder="核对了哪份更正或哪项凭据"></label>
    `}
    ${field("办理原因","reason")}

@@ -260,9 +260,13 @@ def explain(task, a, facts, focus, work):
     if not can_compare:
         return ["当前岗位没有查看本票采购及草稿的权限。"], None
     condition = {
+        "clarify": "中转限制待客户澄清",
         "no_transfer": "全程禁止中转",
         "prefer_direct": "直达优先，允许中转",
     }.get(q["transfer_policy"], "客户中转要求待核")
+    clarification = next((h["clarification"] for h in q["holds"] if h.get("clarification")), None)
+    if clarification:
+        condition = "中转限制待客户澄清。" + clarification.rstrip("。")
     if task == "compare":
         rows = facts["rates"]
         lines = [f"{condition}。共 {len(rows)} 份，{sum(r['eligible'] for r in rows)} 份可核价。"]
@@ -270,9 +274,7 @@ def explain(task, a, facts, focus, work):
             verdict = (
                 ("已选用" if r["selected"] else "已核价" if r["checked"] else "可核价")
                 if r["eligible"]
-                else "待补证"
-                if r["transfer_pending"]
-                else "暂不可用"
+                else r["transfer_pending"] or "暂不可用"
             )
             detail = (
                 f"USD {r['cost']} · {r['days']} 天 · {r['transfer']}"

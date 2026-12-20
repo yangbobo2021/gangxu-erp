@@ -21,7 +21,7 @@ class Verify(Edit):
     patch: dict[Key, str | int] = {}
     resolution: Text | None = None
     suggestion: UUID | None = None
-    transfer_policy: Literal["prefer_direct", "no_transfer"] | None = None
+    transfer_policy: Literal["prefer_direct", "no_transfer", "clarify"] | None = None
 
 
 class Reply(Edit):
@@ -71,8 +71,24 @@ _SOFT = re.compile(
 )
 
 
+CLARIFICATION = "请向客户确认适用区段、经停不换机是否接受、同航班号换机是否接受。"
+_PARTIAL = re.compile(
+    r"前半程|后半程|第[一二三四五六七八九十0-9]+段|[首前后末]段|[某该本此]段|区段|段内|[前后]程"
+    r"|(?:到达?|抵达|离开).{1,10}(?:之|以)?[前后].{0,15}(?:中转|转机|转运)"
+)
+_AIRCRAFT = re.compile(r"换(?:乘|机|飞机|航班)|经停|航班号|更换(?:飞机|机型)|改换飞机")
+_ALL = re.compile(
+    r"(?:全程|全段|整段运输|全航程).{0,12}(?:禁止|不得|不接受|不允许|不能).{0,6}(?:中转|转运|转机)"
+)
+
+
+def needs_clarification(doc):
+    body = doc["body"]
+    return bool(_PARTIAL.search(body) or (_AIRCRAFT.search(body) and not _ALL.search(body)))
+
+
 def changes_transfer(doc, numbers):
-    if not numbers:
+    if not numbers or needs_clarification(doc):
         return True
     # A numeric correction can also contain a new rule, unlike a reaffirmation.
     return bool(_TRANSFER.search(re.sub(r"直[达飞](?:仍|依然)优先", "", doc["body"])))
@@ -92,8 +108,25 @@ def transfer(q, p, doc, clean, docs):
         ):
             require(False, "存在更新或同时到达的客户要求，请先核对原件。")
     body = doc["body"]
-    hard = _HARD.search(_CANCELLED.sub("", body))
-    soft = _SOFT.search(body)
+    if p.transfer_policy == "clarify":
+        quote = clean.get("preference", "")
+        require(len(quote) >= 4 and quote in body, "请摘录本票需要澄清的客户原话。")
+        return {
+            "decision": "clarification",
+            "transfer_policy": "clarify",
+            "value": None,
+            "excerpt": quote,
+            "amendment": True,
+        }
+    previous = q.checks.get("preference", {})
+    require(
+        not needs_clarification(doc)
+        and not (previous.get("decision") == "clarification" and previous["link"] == doc["id"]),
+        "这份来件不足以确认全程中转条件。" + CLARIFICATION,
+    )
+    active = _CANCELLED.sub("", body)
+    hard = _HARD.search(active)
+    soft = _SOFT.search(_HARD.sub("", active))
     pending = any("preference" in hold["fields"] for hold in q.holds)
     # Preserve the existing first-intake review of a stated, non-binding preference.
     if not p.transfer_policy and not pending and "preference" not in p.patch:
@@ -115,7 +148,7 @@ def transfer(q, p, doc, clean, docs):
         require(not hard and _SOFT.search(quote), "请核对原文是否明确允许中转。")
     else:
         require(
-            (not soft or hard) and not _CANCELLED.search(body) and (not hard or _HARD.search(quote)),
+            not soft and not _CANCELLED.search(body) and _HARD.search(quote),
             "请核对原文是否明确要求全程禁止中转。",
         )
     return {"transfer_policy": p.transfer_policy, "excerpt": quote, "amendment": True}

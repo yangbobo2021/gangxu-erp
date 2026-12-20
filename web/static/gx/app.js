@@ -94,7 +94,7 @@ function readable(value){
   if(typeof value==="object")return Object.entries(value).map(([k,v])=>(columns[k]||k)+" "+readable(v)).join(" · ")||"无";
   if(typeof value==="string"&&/^\d{4}-\d\d-\d\dT/.test(value))return value.slice(0,16).replace("T"," ");
   const names={inquire:"询价",amend:"补正",client:"客户来件",supplier:"供应商资料",reply:"历史回复",auto:"自动回执",forward:"转发"};
-  if(value==="no_transfer"||value==="prefer_direct")return transferLabel(value);
+  if(value==="clarify"||value==="no_transfer"||value==="prefer_direct")return transferLabel(value);
   if(Object.hasOwn(columns,value))return columns[value];
   if(Object.hasOwn(names,value))return names[value];
   return String(value);
@@ -118,7 +118,8 @@ async function commit(){
   await go(uid,name==="draft.save"?"drafts":uid===s.q?.id?s.tab:"summary",true);
   staged=null;
   $("#sheet").close();
-  notify((titleOf[name]||"操作")+"已完成 · 回执 "+result.receipt.slice(0,8));
+  const outcome=body.data.transfer_policy==="clarify"?"已记录原话，待客户澄清":(titleOf[name]||"操作")+"已完成";
+  notify(outcome+" · 回执 "+result.receipt.slice(0,8));
 }
 const onClick={
   ...desk.handlers(s,render,go,fail),
