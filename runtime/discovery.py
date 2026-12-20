@@ -7,8 +7,10 @@ from uuid import UUID
 from core.contracts import Input, allowed, iso, require
 from modules.inquiry import api as inquiry
 from modules.mailroom import api as mail
+from modules.parties import api as parties
+from . import readmodels
 
-TOPICS = {t.name: t for t in (inquiry.TOPIC, mail.TOPIC)}
+TOPICS = {t.name: t for t in (inquiry.TOPIC, mail.TOPIC, parties.topic(readmodels.party))}
 
 
 def validate(topics, actions):

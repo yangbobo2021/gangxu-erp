@@ -10,6 +10,7 @@ from django.db import transaction
 
 from core.contracts import SHANGHAI
 from core.models import Member, Team
+from modules.parties.models import Account, Agreement, Contact
 from runtime.operations import execute
 from core.access import principal
 
@@ -26,7 +27,7 @@ ROSTER = {
 
 
 def clock(value, day=14, *, advance=False):
-    dt = datetime.fromisoformat(f"2026-12-{day}T{value}").replace(tzinfo=SHANGHAI)
+    dt = datetime.fromisoformat(f"2026-12-{day:02d}T{value}").replace(tzinfo=SHANGHAI)
     if advance:
         team = Team.objects.get(pk="SHA-A")
         if dt < team.exercise_at:
@@ -90,6 +91,20 @@ def seed(passwords=None):
             "contact": "陆大为",
         },
     )
+    for org, code, name, address in (
+        ("SHA-A", "A-017", "何澄", "he.cheng@lc-paper.example"),
+        ("SHA-B", "B-017", "陆大为", "lu@another.example"),
+    ):
+        customer = Account.objects.create(team_id=org, code=code, name="岚川纸品")
+        Contact.objects.create(account=customer, name=name, address=address, roles=["inquire", "amend"])
+        Agreement.objects.create(
+            account=customer,
+            payer=customer,
+            version=1,
+            start=clock("00:00", 1),
+            until=clock("00:00", 31),
+            basis="本客户付费，付款条件待核",
+        )
     return people
 
 

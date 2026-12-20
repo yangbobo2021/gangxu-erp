@@ -40,3 +40,4 @@ meta.md       规约的规约
 | [inquiry.md](packages/inquiry.md) | 登记、交接、隔离和版本 |
 | [contracts.md](packages/contracts.md) | 目录、授权字段、操作、模块依赖 |
 | [evidence.md](packages/evidence.md) | 原件、指纹和关联历史 |
+| [parties.md](packages/parties.md) | 客户、联系人和付款依据 |

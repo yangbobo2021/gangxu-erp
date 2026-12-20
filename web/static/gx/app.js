@@ -60,9 +60,10 @@ async function refresh(){
   const q=result.rows.find(x=>x.id===id);
   const events=q?(await api("events",{kind:"inquiry",object:id})).events:[];
   const docs=q?(await api("query",{topic:"mail",object:id})).rows:[];
+  const party=q&&me.actions.includes("party.confirm")?(await api("query",{topic:"party",object:id})).rows[0]:null;
   if(mine!==epoch) return;
   if(id&&!q) { history.replaceState({},"","/inquiries/"); notify("没有可访问的记录。"); }
-  Object.assign(s,{q,rows:result.rows,me,events,docs});
+  Object.assign(s,{q,rows:result.rows,me,events,docs,party});
   s.tab=tabs.find(([k])=>k===location.hash.slice(1))?.[0]||"summary";
   render();
 }
@@ -99,6 +100,7 @@ const onClick={
   logout:async()=>{await api("logout");history.replaceState({},"","/");signIn();},
   list:()=>go(),open:id=>go(id),tab:t=>go(s.q.id,t),refresh,close:()=>$("#sheet").close(),
   filter:scope=>{s.scope=scope;render();},
+  "party-confirm":()=>preview("party.confirm",{inquiry:s.q.id,link:s.party.link,reason:"核对客户来件、联系人权限与本次付款依据"}),
   "evidence-form":op=>modal(titleOf[op],evidenceForm(s,op)),
   "select-doc":id=>{s.selectedDoc=id;render();},
   op:key=>modal(titleOf[key],form(s,key)),commit,
