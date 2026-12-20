@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com> -->
 # R0 · 三处可复用的参考实现
 
-只适用于普货空出 PVG–FRA 的询价至内部草稿。起点是 Q12a 集成提交 `c9881e5`。复验必须使用自己的 `git rev-parse HEAD`、工作树和检查记录，不能仅凭这个起点判定新版可用。入口均从 [授权操作](../runtime/operations.py) 进入，按 [目录](../runtime/discovery.py) 取本角色可用参数。
+只适用于普货空出 PVG–FRA 的询价至内部草稿。以 Q12a 合并点 `0db7397` 为起点，另含 [J01 补正](../changes/J01-revisions.md)。复验必须使用自己的 `git rev-parse HEAD`、工作树和检查记录，不能仅凭这个起点判定新版可用。入口均从 [授权操作](../runtime/operations.py) 进入，按 [目录](../runtime/discovery.py) 取本角色可用参数。
 
 ## 询价更正
 
@@ -23,6 +23,13 @@
 
 - 用 `draft.save` 保存，对照 `drafts` 后执行 `buy.select`。核对预览中的目标方案、指定草稿版本、实际回执和留存历史。见 [草稿入口](../modules/pricing/api.py) 和 [版本约束](../specs/packages/pricing.md)。
 - 按相反顺序建稿，都只选乙。错配甲稿、补件后重提、撤权和恢复偏好都须复核。运行 `./gx test acceptance.test_drafts acceptance.test_variants`。
+
+## 交接时容易漏掉什么
+
+- 同一时点的矛盾更正不按录入顺序决胜，数量、核价暂停和服务范围分别处理。客户只是说仓库复称，无须把服务改为送仓。客户实际追加送仓时原价停用，明确核对地址和交付条件。来件与原始回复关系不符时，先对照本票原件。
+- 询价上的对客主责与每家回价的实际核价经办人可以不同。核对历史、当前权利和每份方案，不能把能看到询价当作能看采购或能办理。
+- 对照 `./gx test acceptance.test_quantity_revision acceptance.test_instruction acceptance.test_service_words acceptance.test_thread_web acceptance.test_checker` 和 `./gx test acceptance.test_reference`。故意将两种限制拆开解除，确认另一种仍生效。核对 LC-185、另一机构及未选中的草稿。
+- 范围限仓库内虚构材料、支持的计量写法和英文回价结构。超出范围的来件需人工澄清和留证。模型只提议，由业务服务校验并重新授权，网页不直接执行模型生成的代码。
 
 ## 从头复验
 
