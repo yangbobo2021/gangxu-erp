@@ -28,6 +28,7 @@ meta.md       规约的规约
 | --- | --- | --- |
 | [DR-000](decisions/000-spec-structure-format.md) | 000-spec-structure-format.md | 规约结构、格式和命名约定 |
 | [DR-001](decisions/001-reference-scope.md) | 001-reference-scope.md | 首线、责任、政策及 R0 边界 |
+| [DR-002](decisions/002-structure.md) | 002-structure.md | R0 技术基线 |
 
 ## 规约包
 
