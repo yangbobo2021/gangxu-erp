@@ -9,7 +9,7 @@ from uuid import UUID
 from pydantic import Field
 
 from core import access
-from . import assistance, discovery, readmodels
+from . import assistance, discovery, readmodels, verification
 from modules.parties import api as parties
 from core.access import principal as principal
 from core.contracts import Action, Input, LEAD, Plan, READ, Text, Version, allowed, found, iso
@@ -69,7 +69,7 @@ PARTY = Action(
     readmodels.verify_identity,
     "主责或主管按当前客户原件与有效约定确认，不代表授信。",
 )
-ACTIONS = {act.name: act for act in (*inquiry.ACTIONS, *MAIL, SUSPEND, PARTY)}
+ACTIONS = {act.name: act for act in (*inquiry.ACTIONS, *MAIL, *verification.ACTIONS, SUSPEND, PARTY)}
 
 
 class Request(Input):
@@ -144,3 +144,16 @@ def original(a, pk, position):
     link = mail.read(a, pk, active=False)
     inquiry.read(a, link["inquiry"])
     return mail.original(a, pk, position)
+
+
+class Source(Input):
+    inquiry: UUID
+    link: UUID
+
+
+def observations(a, body):
+    allowed(a.role in FOLLOW)
+    p = Source.model_validate(body)
+    inquiry.read(a, p.inquiry)
+    doc = found(next((d for d in mail.rows(a, p.inquiry) if d["id"] == str(p.link)), None))
+    return {"observed": inquiry.observations(doc)}

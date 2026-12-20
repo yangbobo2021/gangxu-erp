@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 import {h,button,icon,field,pick,stamp} from "./ui.js";
 
+import {tools} from "./verify.js";
 import {extraction} from "./extract.js";
 const categories={client:"客户来件",auto:"自动回执",forward:"内部转发",reply:"历史回复",supplier:"供应商资料"};
 export const freeSlots=s=>s.me.sources.filter(item=>!s.docs.some(m=>m.filename===item.name));
@@ -17,6 +18,7 @@ export function evidence(s) {
         <span>${categories[m.category]} · ${stamp(m.received_at,true)}</span><b>${m.filename}</b></button>`)}
       </nav><article class="original" data-origin="${current.id}">
         <h3>${current.subject}</h3><p>${current.sender} · ${stamp(current.received_at,true)} 上海</p>
+        ${tools(s,current)}
         <pre data-section="body">${current.body}</pre>
         ${link(current.id,0,"下载原始邮件")}
         ${current.parts.map(part=>h`<details class="part" data-part="${part.number}">

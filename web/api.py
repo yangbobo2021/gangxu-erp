@@ -63,6 +63,7 @@ def call(request, endpoint=None, name=None, mode=None):
                 "catalog": operations.catalog,
                 "export": operations.query,
                 "query": operations.query,
+                "observations": operations.observations,
                 "events": operations.events,
                 "me": lambda a, b: operations.identity(a),
             }

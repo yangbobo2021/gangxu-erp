@@ -5,6 +5,7 @@ import {columns,listing,header,overview,historyItems,form,decoded} from "./inqui
 import {evidence,evidenceForm} from "./evidence.js";
 
 import {locate,requestExtraction} from "./extract.js";
+import {reviewForm,reviewData,markAll} from "./verify.js";
 const initial=()=>({me:null,q:null,rows:[],docs:[],events:[],term:"",scope:"all",tab:"summary"});
 const s=initial();
 let staged,epoch=0;
@@ -77,7 +78,7 @@ async function go(id="",tab="summary",replace=false){
 function fail(e) {
   if(e.status===401||(e.status===403&&s.me)) { signIn(); notify(e.message); return; }
   const out=$("#sheet[open] .error")||$("#login .error");
-  if(out) out.textContent=e.message; else notify(e.message);
+  if(out) {out.textContent=e.message;out.scrollIntoView({block:"nearest"});} else notify(e.message);
 }
 async function preview(name,data,back=null){
   const p=await api("actions/"+name+"/preview",{data});
@@ -103,6 +104,7 @@ const onClick={
   list:()=>go(),open:id=>go(id),tab:t=>go(s.q.id,t),refresh,close:()=>$("#sheet").close(),
   filter:scope=>{s.scope=scope;render();},
   locate:i=>locate(s,i),extract:link=>requestExtraction(s,link,render),
+  "verify-form":id=>reviewForm(s,id),"accept-all":markAll,
   "party-confirm":()=>preview("party.confirm",{inquiry:s.q.id,link:s.party.link,reason:"核对客户来件、联系人权限与本次付款依据"}),
   "evidence-form":op=>modal(titleOf[op],evidenceForm(s,op)),
   "select-doc":id=>{s.selectedDoc=id;render();},
@@ -125,6 +127,7 @@ document.addEventListener("submit",async e=>{
   if(submit)submit.disabled=true;
   try{
     if(f.id==="login"){await api("login",Object.fromEntries(new FormData(f)));await refresh();}
+    else if(f.dataset.review)await preview(f.dataset.review,reviewData(s,f),f);
     else if(f.dataset.evidence) {
       const data=Object.fromEntries(new FormData(f));
       if(data.version) data.version=Number(data.version); else data.inquiry=s.q.id;

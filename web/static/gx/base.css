@@ -149,3 +149,7 @@ form label+label{margin-top:13px}.formgrid label{margin:0}
 .candidate{font-size:13px;border:none;border-bottom:1px solid #deebe5;display:grid;width:100%;grid-template-columns:1.2fr 2fr 70px;gap:7px;align-items:center;text-align:left;margin-top:4px}
 .candidate small{text-align:right;margin:0}
 mark{background:#ffe789;border-radius:3px;padding:2px}
+.verify-row{display:grid;align-items:end;grid-template-columns:1fr 112px;gap:3px 13px;padding:9px 0 11px;border-top:1px solid var(--line)}
+.verify-row small{grid-column:1/-1}.verify-row input:read-only{background:var(--soft)}
+.verify-all{margin:10px 0}
+dialog .error{scroll-margin-block:24px}
