@@ -23,6 +23,16 @@ jobs:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 22
+      - name: Read acceptance guard from the target revision
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          echo "GX_BASE=$BASE" >> "$GITHUB_ENV"
+          git show "$BASE:dev/trust.py" > "$RUNNER_TEMP/guard.py" || {
+            test "$BASE" = "2721009d36f6c1c293779014f2bb8c4efd73846e"
+            cp dev/trust.py "$RUNNER_TEMP/guard.py"
+          }
+          python3 -I "$RUNNER_TEMP/guard.py" "$BASE"
       - name: Check SPEX and locked environment
         run: |
           npm install -g @sublang/spex@6.0.0
@@ -30,8 +40,17 @@ jobs:
           uv sync --locked
           uv run --no-sync playwright install --with-deps chromium --only-shell
       - name: Verify the merged tree in an empty database
-        run: ./gx check
+        run: |
+          ./gx verify --base "$GX_BASE"
+          mode=$(python3 -c 'import json,glob; print(json.load(open(glob.glob(".local/proofs/*/proof.json")[0]))["mode"])')
+          if [ "$mode" = display ]; then
+            python3 -I "$RUNNER_TEMP/guard.py" "$GX_BASE" .local/proofs/*/tests.json acceptance.test_boot acceptance.test_handoff_web
+          else
+            python3 -I "$RUNNER_TEMP/guard.py" "$GX_BASE" .local/proofs/*/tests.json
+          fi
+          echo "GX_MODE=$mode" >> "$GITHUB_ENV"
       - name: Exercise Deep Agents against isolated HTTP
+        if: env.GX_MODE == 'full'
         run: |
           uv sync --locked --extra agent
           ./gx test acceptance.adapter_probe
