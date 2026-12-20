@@ -30,6 +30,8 @@ INSTALLED_APPS = [
     "gangxu",
     "core",
     "modules.inquiry",
+    "modules.mailroom",
+    "modules.parties",
     "web",
 ]
 MIDDLEWARE = [
@@ -45,3 +47,15 @@ STATIC_URL = "/assets/"
 SESSION_COOKIE_NAME = "gx_r0_sid"
 CSRF_COOKIE_NAME = "gx_r0_csrf"
 SESSION_COOKIE_SAMESITE = CSRF_COOKIE_SAMESITE = "Strict"
+
+GX_SOURCE_DIR = ROOT / "acceptance" / "fixtures"
+GX_BATCH_TEAM = "SHA-A"
+GX_DOMAIN = "cypress-forwarding.example"
+GX_BUY_MAILBOX = "rates@cypress-forwarding.example"
+GX_HIDDEN = {"13-alternative-input.eml"}
+GX_MAIL_BATCH = {
+    Path(name).name: sha
+    for line in (ROOT / "acceptance" / "fixtures.sha256").read_text().splitlines()
+    for sha, name in [line.split("  ")]
+    if name.endswith(".eml")
+}

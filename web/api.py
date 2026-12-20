@@ -2,7 +2,9 @@
 import json
 
 from django.contrib.auth import authenticate, login, logout
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
+from django.utils.http import content_disposition_header
+from django.views.decorators.http import require_GET
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 from pydantic import ValidationError
@@ -14,6 +16,20 @@ from runtime import operations
 
 def error(problem):
     return JsonResponse({"error": problem.code, "detail": problem.message}, status=problem.status)
+
+
+@never_cache
+@require_GET
+def download(request, pk, position):
+    try:
+        with principal(request.user) as actor:
+            raw, name, sha = operations.original(actor, pk, position)
+        response = HttpResponse(raw, content_type="application/octet-stream")
+        response["Content-Disposition"] = content_disposition_header(True, name)
+        response["X-Content-SHA256"] = sha
+        return response
+    except Problem as exc:
+        return error(exc)
 
 
 @never_cache

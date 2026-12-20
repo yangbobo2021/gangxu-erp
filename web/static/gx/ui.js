@@ -14,7 +14,7 @@ export const h = (strings,...args) => new Fragment(strings.reduce((v,s,i)=>v+s+e
 export const $ = (selector, root=document) => root.querySelector(selector);
 export const roles = {duty:"值班客服",sales:"销售",buy:"采购",ops:"操作",lead:"主管",finance:"财务"};
 export const titleOf = {
-  "inquiry.register":"登记询价","inquiry.accept":"接手","inquiry.assign":"派发",
+  "party.confirm":"核实客户与付款方","mail.link":"关联来件","mail.unlink":"纠正关联","inquiry.register":"登记询价","inquiry.accept":"接手","inquiry.assign":"派发",
   "inquiry.decline":"退回","inquiry.correct":"更正毛重","team.suspend":"离岗与替补"
 };
 const icons={
