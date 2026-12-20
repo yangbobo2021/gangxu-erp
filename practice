@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
+"""Keep terminal interrupts out of the supervisor's database teardown."""
+
+from pathlib import Path
+import signal
+import subprocess
+import sys
+
+
+def main(args):
+    root = Path(__file__).resolve().parent
+    python = root / ".venv/bin/python"
+    if not python.is_file():
+        sys.exit("请先在仓库根目录运行 uv sync --locked")
+    stopping = False
+
+    def request_stop(*_):
+        nonlocal stopping
+        stopping = True
+
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, request_stop)
+
+    # The existing supervisor owns the web server, worker and private cluster.
+    # One stop signal lets its finally blocks run even if Ctrl+C is pressed twice.
+    with subprocess.Popen(
+        [python, "-m", "dev.isolated", "serve", *args],
+        cwd=root,
+        start_new_session=True,
+    ) as session:
+        while not stopping:
+            try:
+                return session.wait(timeout=0.2)
+            except subprocess.TimeoutExpired:
+                pass
+        print("\n正在停止演练并回收本次临时库…", flush=True)
+        session.terminate()
+        code = session.wait()
+        return 0 if code == 128 + signal.SIGTERM else code
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
