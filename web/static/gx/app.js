@@ -7,6 +7,7 @@ import {evidence,evidenceForm} from "./evidence.js";
 import {locate,requestExtraction} from "./extract.js";
 import {reviewForm,reviewData,markAll} from "./verify.js";
 import {compare,standard,shown,buyForm} from "./comparison.js";
+import * as desk from "./desk.js";
 import * as pricing from "./pricing.js";
 const initial=()=>({me:null,q:null,rows:[],docs:[],events:[],term:"",scope:"all",tab:"summary"});
 const s=initial();
@@ -16,7 +17,8 @@ const sections=()=>[["summary","询价概览"],["sources","客户原件"],...(s.
 
 function signIn() {
   epoch++;
-  Object.assign(s,initial());
+  for(const key of Object.keys(s))delete s[key];
+  Object.assign(s,initial());desk.tray(s);
   staged=null;
   $("#sheet").close();
   $("#app").innerHTML=h`<div class="login"><section class="intro">${brand()}
@@ -40,7 +42,7 @@ function page(){
   if(me.role==="finance") return h`<section class="panel empty">该账号没有本次询价的查看权限。</section>`;
   if(!q) return listing(s);
   const content=s.tab==="drafts"?pricing.drafts(s):s.tab==="compare"?compare(s,s.compare):s.tab==="sources"?evidence(s):s.tab==="history"?h`<section class="panel space"><h2>变更记录</h2>${historyItems(s.events)}</section>`:overview(s);
-  return h`${header(s,sections())}${content}`;
+  return h`${header(s,sections())}${desk.writing(s)}${content}`;
 }
 function render(){
   const {me,q}=s;
@@ -53,29 +55,24 @@ function render(){
     </aside>
     <div class="surface"><div class="top"><div><span>${me.team==="SHA-A"?"澄原货运":"旁观组"}</span><span class="dot">/</span>${q?q.reference:"客户询价"}</div>
     <div><span class="flag ghost">隔离演练</span><span class="top-clock">${stamp(me.at,true)} 上海</span>
-    <button class="icon-button" type="button" data-act="refresh" aria-label="刷新">${icon("sync")}</button></div></div>
-    <main id="work">${page()}</main></div></div>`;
+    ${desk.launcher(s)}<button class="icon-button" type="button" data-act="refresh" aria-label="刷新">${icon("sync")}</button></div></div>
+    <main id="work" data-inquiry="${q?.id}" data-version="${q?.version}">${page()}</main></div></div>`;
+  desk.tray(s);
 }
 async function refresh(){
   const mine=++epoch;
-  const me=await api("me");
   const id=idFromPath();
-  const result=me.role==="finance"?{rows:[]}:await api("query",{topic:"inquiry"});
-  const q=result.rows.find(x=>x.id===id);
-  const events=q?(await api("events",{kind:"inquiry",object:id})).events:[];
-  const docs=q?(await api("query",{topic:"mail",object:id})).rows:[];
-  const party=q&&me.actions.includes("party.confirm")?(await api("query",{topic:"party",object:id})).rows[0]:null;
-  const extractions=q&&me.skills.includes("extract")?(await api("extractions",{inquiry:id})).records:{};
-  const catalog=await api("catalog");
-  const rates=q&&catalog.topics.compare?(await api("query",{topic:"compare",object:id})).rows:[];
-  const drafts=q&&catalog.topics.drafts?(await api("query",{topic:"drafts",object:id})).rows:[];
-  if(mine!==epoch) return;
-  if(s.q?.id!==q?.id)s.compare={...standard};
-  Object.assign(s,{catalog,rates,drafts});
+  const data=await api("page",id?{inquiry:id}:{});
+  if(mine!==epoch)return;
+  const {q}=data;
+  const fresh=s.q?.id!==q?.id||s.me?.id!==data.me.id||s.me?.role!==data.me.role||s.desk?.revision!==data.desk?.revision;
+  Object.assign(s,data);
+  desk.openDesk(s,fresh);
+  if(!s.compare)s.compare={...standard};
   const offers=shown(s,s.compare);
   if(!offers.some(x=>x.link===s.rate))s.rate=offers[0]?.link;
   if(id&&!q) { history.replaceState({},"","/inquiries/"); notify("没有可访问的记录。"); }
-  Object.assign(s,{q,rows:result.rows,me,events,docs,party,extractions});
+
   s.tab=sections().find(([k])=>k===location.hash.slice(1))?.[0]||"summary";
   render();
 }
@@ -112,6 +109,7 @@ async function preview(name,data,back=null){
 async function commit(){
   const {name,body}=staged;
   const result=await api("actions/"+name+"/commit",body);
+  if(name==="draft.save"){s.working=null;s.dirty=false;}
   if(result.kind==="link") s.selectedDoc=result.object;
   const uid=result.kind==="inquiry"&&name!=="team.suspend"?result.object:idFromPath();
   if(name==="draft.save")s.draft=result.object;
@@ -121,11 +119,12 @@ async function commit(){
   notify((titleOf[name]||"操作")+"已完成 · 回执 "+result.receipt.slice(0,8));
 }
 const onClick={
+  ...desk.handlers(s,render,go,fail),
   logout:async()=>{await api("logout");history.replaceState({},"","/");signIn();},
   list:()=>go(),open:id=>go(id),tab:t=>go(s.q.id,t),refresh,close:()=>$("#sheet").close(),
   filter:scope=>{s.scope=scope;render();},
   locate:i=>locate(s,i),extract:link=>requestExtraction(s,link,render),
-  sort:key=>{s.compare={...s.compare,sort:key};render();},rate:id=>{s.rate=id;render();},
+  sort:key=>{s.compare={...s.compare,sort:key};s.viewChanged=true;render();},rate:id=>{s.rate=id;s.viewChanged=true;render();},
   buy:name=>modal(titleOf[name],buyForm(s,name)),
   "verify-form":id=>reviewForm(s,id),"accept-all":markAll,
   draft:id=>{s.draft=id;render();},
@@ -143,7 +142,10 @@ document.addEventListener("click",async e=>{
   const button=e.target.closest("button[data-act]");
   if(!button||button.disabled)return;
   button.disabled=true;
-  try{await onClick[button.dataset.act](button.dataset.id,button);}
+  try{
+    if(s.dirty&&["list","logout","refresh"].includes(button.dataset.act))await onClick.sync();
+    await onClick[button.dataset.act](button.dataset.id,button);
+  }
   catch(error){fail(error);}
   finally{button.disabled=false;}
 });
@@ -155,6 +157,7 @@ document.addEventListener("submit",async e=>{
   if(submit)submit.disabled=true;
   try{
     if(f.id==="login"){await api("login",Object.fromEntries(new FormData(f)));await refresh();}
+    else if(f.id==="ask")await onClick.ask(f);
     else if(f.dataset.draft)await preview(f.dataset.draft,pricing.params(s,f),f);
     else if(f.dataset.buy)await preview(f.dataset.buy,{id:s.q.id,version:s.q.version,link:f.dataset.link,reason:f.elements.reason.value},f);
     else if(f.dataset.review)await preview(f.dataset.review,reviewData(s,f),f);
@@ -168,6 +171,13 @@ document.addEventListener("submit",async e=>{
   finally{if(submit)submit.disabled=false;}
 });
 document.addEventListener("input",e=>{
+  if(e.target.closest("#ask"))s.unsent=e.target.value;
+  if(e.target.closest(".writing")){
+    s.dirty=true;s.syncNote="尚未同步";
+    const f=e.target.form;
+    s.working={link:f.dataset.link,...Object.fromEntries(new FormData(f))};
+    document.querySelectorAll(".sync-state").forEach(t=>t.textContent=s.syncNote);
+  }
   if(e.target.id==="search"){
     const old=e.target, pos=old.selectionStart;
     s.term=old.value;

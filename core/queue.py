@@ -68,3 +68,26 @@ def invoked(job, stats):
 
 def stats(job):
     return Invocation.objects.filter(run=job).values_list("usage", flat=True).first()
+
+
+def desk(a, uid):
+    from .models import Workspace
+
+    return Workspace.objects.filter(actor_id=a.id, team_id=a.team, role=a.role, inquiry=uid).first()
+
+
+def save_desk(a, uid, revision, basis, view):
+    from .models import Workspace
+
+    current = desk(a, uid)
+    require(revision == (current.revision if current else 0), "另一窗口已经修改，请先恢复最新任务。")
+    current = current or Workspace(actor_id=a.id, team_id=a.team, role=a.role, inquiry=uid)
+    current.view, current.basis, current.revision = view, basis, revision + 1
+    current.save()
+    return current.revision
+
+
+def mark(job, result):
+    job.landing = result
+    job.save(update_fields=["landing"])
+    return result

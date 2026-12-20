@@ -1,0 +1,288 @@
+# SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
+"""A small typed vocabulary for the standard and temporary surfaces."""
+
+import re
+from datetime import datetime
+from decimal import Decimal
+from pathlib import Path
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import Field, StringConstraints
+
+from core.agent import Skill
+from core.contracts import SELL, LEAD, Input, Text, allowed, found, require
+
+Tab = Literal["summary", "compare", "sources", "drafts", "history"]
+Task = Literal[
+    "owner",
+    "open",
+    "follow",
+    "compare",
+    "how",
+    "changes",
+    "prefill",
+    "readback",
+    "source",
+    "hold",
+    "unsupported",
+]
+Panel = Literal["offers", "costs", "terms"]
+Sale = Annotated[str, StringConstraints(pattern=r"^\d{1,10}(\.\d{1,2})?$")]
+
+
+class Goal(Input):
+    part: Text
+    tasks: list[Task] = Field(min_length=1, max_length=10)
+
+
+class Layout(Input):
+    panels: list[Panel] = Field(default=["offers", "costs", "terms"], max_length=3)
+    columns: list[str] = Field(default=["code", "cost", "days", "status"], max_length=6)
+    sort: Literal["days", "cost"] = "cost"
+    scope: Literal["all", "eligible", "blocked"] = "all"
+
+
+class Proposal(Layout):
+    goals: list[Goal] = Field(min_length=1, max_length=12)
+    tab: Tab = "summary"
+    codes: list[str] = Field(default=[], max_length=10)
+    sale: Sale | None = None
+
+
+def skill():
+    md = Path(__file__).parent / "skills/desk/SKILL.md"
+    return Skill(
+        "organize_inquiry", "逐问查询并安排工作区", md.read_text().split("---", 2)[2].strip(), Proposal
+    )
+
+
+class Working(Input):
+    link: UUID
+    sale: Sale | Literal[""] = ""
+    valid_before: str = Field(default="", max_length=16)
+    reason: str = Field(default="", max_length=240)
+
+
+class View(Input):
+    tab: Tab
+    layout: Layout | None = None
+    link: UUID | None = None
+    marked: list[UUID] = Field(default=[], max_length=10)
+    origin: UUID | None = None
+    working: Working | None = None
+
+
+def validate(a, facts, view):
+    allowed(view["tab"] in facts["tabs"])
+    layout = view["layout"]
+    if layout:
+        allowed("compare" in facts["tabs"])
+        require("offers" in layout["panels"] and "code" in layout["columns"], "比选需要方案标识。")
+        for key in ("panels", "columns"):
+            require(len(set(layout[key])) == len(layout[key]), "重复列或组件。")
+        allowed(set(layout["columns"]) <= set(facts["fields"]) | {"status"})
+    rows = {r["link"]: r for r in facts["rates"]}
+    if view["link"]:
+        found(rows.get(view["link"]))
+    require(set(view["marked"]) <= set(rows))
+    if view["origin"]:
+        require(view["origin"] in {m["id"] for m in facts["docs"]})
+    w = view["working"]
+    if w:
+        allowed(can_edit(a, facts["q"]))
+        require(found(rows.get(w["link"]))["checked"], "采购需先核价。")
+        if w["valid_before"]:
+            datetime.strptime(w["valid_before"], "%Y-%m-%dT%H:%M")
+    return view
+
+
+def can_edit(a, q):
+    return a.role in SELL and (a.role == LEAD or a.id == q["owner_id"])
+
+
+def coverage(question, goals):
+    # Preserve unmatched spans, even if a provider returns a superficially valid subset.
+    def compact(s):
+        return re.sub(r"[\s，、。！？?,!；;：:]", "", s)
+
+    left = compact(question)
+    gaps = []
+    for item in goals:
+        part = compact(item.part)
+        require(part and part in left, "回答片段未对应原话。")
+        gap, _, left = left.partition(part)
+        if gap:
+            gaps.append(gap)
+    return gaps + ([left] if left else [])
+
+
+def decide(a, facts, request, plan, prior):
+    tasks = {task for item in plan.goals for task in item.tasks}
+    gaps = coverage(request["question"], plan.goals)
+    q = facts["q"]
+    held = prior.get("working") if prior else None
+    rows = facts["rates"]
+    focus = []
+    for code in dict.fromkeys(plan.codes):
+        matches = [r for r in rows if r["code"] == code]
+        require(len(matches) == 1, "回价编号不存在或有歧义。")
+        focus.extend(matches)
+    tab = plan.tab
+    if tasks & {"compare", "prefill"} and tab == "summary" and "compare" in facts["tabs"]:
+        tab = "compare"
+    if tab not in facts["tabs"]:
+        gaps.append("当前岗位无权打开要求的页面。")
+        tab = "summary"
+    layout = None
+    current = None
+    if tab == "compare":
+        cols = list(dict.fromkeys(["code", *plan.columns]))
+        require(len(cols) <= 6)
+        layout = {
+            "columns": cols,
+            "scope": plan.scope,
+            "sort": plan.sort,
+            "panels": list(dict.fromkeys(["offers", *plan.panels])),
+        }
+        shown = [r for r in rows if plan.scope == "all" or r["eligible"] == (plan.scope == "eligible")]
+        require(all(r in shown for r in focus), "所选方案不在本次范围内。")
+        if shown:
+            old_link = held["link"] if held else (prior or {}).get("link")
+            previous = [r for r in shown if r["link"] == old_link] if "readback" in tasks else []
+            current = (
+                focus
+                or previous
+                or sorted(shown, key=lambda r: (not r["eligible"], float(r.get(plan.sort) or 0)))
+            )[0]
+        elif rows:
+            layout["panels"] = ["offers"]
+        else:
+            layout = None
+    if plan.sale is not None:
+        numbers = re.findall(r"(?<![\d.])\d{1,10}(?:\.\d+)?(?![\d.])", request["question"])
+        require(
+            "prefill" in tasks and any(Decimal(x) == Decimal(plan.sale) > 0 for x in numbers),
+            "不能代填用户未明确给出的金额。",
+        )
+    work = held
+    if "prefill" in tasks:
+        if held:
+            gaps.append("保留手中编辑内容。如需换方案，请先清空预填。")
+        elif can_edit(a, q) and len(focus) == 1 and focus[0]["checked"] and not gaps:
+            work = {
+                "link": focus[0]["link"],
+                "sale": f"{Decimal(plan.sale):.2f}" if plan.sale else "",
+                "valid_before": "",
+                "reason": "",
+            }
+    origin = None
+    if tab == "sources":
+        docs = facts["docs"]
+        origin = (
+            focus[0]["link"]
+            if focus
+            else next((d["id"] for d in reversed(docs) if d["category"] == "client"), None)
+        )
+        if not origin:
+            gaps.append("当前没有可定位的原件。")
+    view = View(
+        tab=tab,
+        layout=layout,
+        link=current["link"] if current else None,
+        marked=[r["link"] for r in focus] if layout else [],
+        origin=origin,
+        working=work,
+    )
+    checked = validate(a, facts, view.model_dump(mode="json"))
+    cards = []
+    for intent in plan.goals:
+        for task in dict.fromkeys(intent.tasks):
+            lines, destination = explain(task, a, facts, focus, work)
+            target = (
+                focus[0]["link"]
+                if focus
+                else next((d["id"] for d in reversed(facts["docs"]) if d["category"] == "client"), None)
+            )
+            cards.append(
+                {
+                    "part": intent.part,
+                    "kind": task,
+                    "lines": lines,
+                    "tab": destination,
+                    "origin": target if task == "source" else None,
+                }
+            )
+    return {
+        "cards": cards,
+        "view": checked,
+        "unanswered": gaps,
+        "business": "仅查看和预填，未办理或外发。",
+    }
+
+
+def explain(task, a, facts, focus, work):
+    q = facts["q"]
+    can_compare = "compare" in facts["tabs"]
+    if task == "open":
+        return [f"{q['reference']} · {q['route']} · {q['cargo']}，{q['gross_kg']} kg"], "summary"
+    if task == "owner":
+        return [
+            f"由 {q['owner']} 负责。" + (f"待 {q['pending']} 明确接手。" if q["pending"] else ""),
+            "下次答复 " + (q["promise_due"] or q["due_at"])[:16].replace("T", " ") + " 上海",
+        ], "history"
+    if task == "follow":
+        waits = facts["due"]
+        return [f"{a.name} · {facts['day']} 上海 · 今日到期及逾期 {len(waits)} 票"] + [
+            f"{r['reference']} · {r['time'][:16].replace('T', ' ')} · {r['owner']}" for r in waits
+        ], "summary"
+    if task == "how":
+        lines = [
+            "打开采购比选，点具体方案，核对有效期、费用和原件。采购核价后由销售起草。"
+            if can_compare
+            else "请采购核对回价，当前岗位无比选权限。",
+            "此阶段只支持已有回价。要向供应商询价，交采购通过获准渠道另行联系，收到后在原件页关联。",
+        ]
+        return lines, "compare" if can_compare else "sources"
+    if task == "hold":
+        return ["本次不会对外发送、正式报价或选用方案。"], None
+    if task == "source":
+        matches = [
+            m
+            for m in facts["docs"]
+            if (m["id"] == focus[0]["link"] if focus else m["category"] == "client")
+        ]
+        return (
+            [matches[-1]["filename"] + " · " + matches[-1]["sha"][:12]] if matches else ["尚无原件。"]
+        ), "sources"
+    if task == "unsupported":
+        return ["此项尚未核实，请交由 " + q["owner"] + " 处理。"], None
+    if not can_compare:
+        return ["当前岗位没有查看本票采购及草稿的权限。"], None
+    if task == "compare":
+        rows = facts["rates"]
+        lines = [f"共 {len(rows)} 份，{sum(r['eligible'] for r in rows)} 份可核价。"]
+        for r in focus or rows:
+            verdict = (
+                ("已选用" if r["selected"] else "已核价" if r["checked"] else "可核价")
+                if r["eligible"]
+                else "暂不可用"
+            )
+            detail = f"USD {r['cost']} · {r['days']} 天" if r["eligible"] else "、".join(r["issues"])
+            lines.append(f"{r['supplier']} {r['code']} · {verdict} · {detail}")
+        return lines, "compare"
+    if task == "changes":
+        current = [f"毛重 {q['gross_kg']} kg，要求版本 {q['basis']}，待核变动 {len(q['holds'])} 项。"]
+        for d in facts["drafts"]:
+            state = "当前有效" if d["current"] else "历史不可沿用"
+            current.append(
+                f"{d['code']} 第 {d['sequence']} 版 · {state} · 采购 {d['cost']} · 预计毛利 USD {d['profit']}"
+            )
+        return current, "drafts"
+    if not work:
+        return ["暂无预填。请指定一份已核价的回价，由主责销售或主管核对。"], "compare"
+    code = next(r["code"] for r in facts["rates"] if r["link"] == work["link"])
+    return [
+        f"{code} 编辑中 · 售价 USD {work['sale'] or '待填'} · 有效期 {work['valid_before'] or '待填'}",
+        "尚未保存为业务草稿。",
+    ], "compare"

@@ -2,7 +2,7 @@
 import {h,button,stamp,field,facts,modal} from "./ui.js";
 
 const delta=(d,key)=>d.delta[key]==null?"":(Number(d.delta[key])>0?"+":"")+Number(d.delta[key]).toFixed(2);
-export function editor(s,id){
+export function editor(s,id,inline=false){
   const rate=s.rates.find(r=>r.link===id);
   const remembered=s.working?.link===id?s.working:null;
   return h`<form data-draft="draft.save" data-link="${id}">
@@ -11,7 +11,7 @@ export function editor(s,id){
     ${field("拟定有效截止 · 上海","valid_before",remembered?.valid_before||"","datetime-local")}
     <p>采购回价在 ${stamp(rate.valid_before,true)} 前有效。</p>
     ${field("办理原因","reason",remembered?.reason||"")}
-    <footer><button class="primary">预览变化</button></footer></form>`;
+    <footer>${inline?[button("清空预填","discard","text"),button("同步手改","sync")]:null}<button class="primary">预览变化</button></footer></form>`;
 }
 export function choose(s,id){
   const d=s.drafts.find(x=>x.id===id);
