@@ -37,3 +37,4 @@ meta.md       规约的规约
 | [git.md](packages/git.md) | 提交信息格式和 AI 共同作者 trailers |
 | [licensing.md](packages/licensing.md) | SPDX 头要求与验证检查 |
 | [engineering.md](packages/engineering.md) | 可复现交付及可信检查 |
+| [inquiry.md](packages/inquiry.md) | 登记、交接、隔离和版本 |
