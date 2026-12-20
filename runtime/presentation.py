@@ -227,10 +227,22 @@ def explain(task, a, facts, focus, work):
     if task == "open":
         return [f"{q['reference']} · {q['route']} · {q['cargo']}，{q['gross_kg']} kg"], "summary"
     if task == "owner":
-        return [
-            f"由 {q['owner']} 负责。" + (f"待 {q['pending']} 明确接手。" if q["pending"] else ""),
+        lines = [
+            f"对客由 {q['owner']} 负责。" + (f"待 {q['pending']} 明确接手。" if q["pending"] else ""),
             "下次答复 " + (q["promise_due"] or q["due_at"])[:16].replace("T", " ") + " 上海",
-        ], "history"
+        ]
+        if can_compare:
+            checked = [
+                f"{r['code']} · {r['checked_by']}"
+                for r in focus or facts["rates"]
+                if r.get("checked_by")
+            ]
+            lines.append(
+                "采购核价经办人　" + "，".join(checked)
+                if checked
+                else f"暂无有效核价，由 {q['owner']} 跟进采购核实。"
+            )
+        return lines, "history"
     if task == "follow":
         waits = facts["due"]
         return [f"{a.name} · {facts['day']} 上海 · 今日到期及逾期 {len(waits)} 票"] + [

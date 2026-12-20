@@ -56,7 +56,7 @@ function costs(s,r){
     ${r.eligible?h`<div class="price"><small>采购总成本 · USD</small><strong>${r.cost}</strong></div>`:h`<p class="hint caution">${r.issues.join("、")}</p>`}
     ${facts([["服务",r.scope],["中转核对",r.transfer],["计费重",r.chargeable?r.chargeable+" kg":null],
      ["空运费",r.freight?amount(r.per_kg)+" × "+r.chargeable+" = "+amount(r.freight):null],["安检费",amount(r.security)],
-     ["有效至",stamp(r.valid_before,true)+" 前"],["进度",status(r)]])}
+     ["有效至",stamp(r.valid_before,true)+" 前"],["进度",status(r)],...(r.checked_by?[["核价经办人",r.checked_by]]:[])])}
     <div class="actions">
     ${r.eligible&&s.me.actions.includes("buy.check")&&!r.checked?button("确认核价","buy","primary","buy.check","check"):null}
     ${r.checked&&s.me.actions.includes("draft.save")&&(s.me.role==="lead"||s.q.owner_id===s.me.id)?button("起草报价","draft-open","primary",r.link,"file"):null}
