@@ -64,6 +64,19 @@ function costs(s,r){
     </div>
   </section>`;
 }
+function more(s,r){
+  const columns=s.catalog.topics.compare.fields;
+  function value(v,unit){
+    if(v==null||v==="")return "—";
+    if(typeof v==="boolean")return v?"是":"否";
+    if(Array.isArray(v))return v.map(x=>value(x,"")).join("、")||"无";
+    if(typeof v==="object")return "见关联原件";
+    return String(v)+(unit?" "+unit:"");
+  }
+  return h`<details class="offer-fields"><summary>查看全部回价字段</summary>
+    ${facts(Object.entries(columns).map(([key,meta])=>[meta.label,value(r[key],meta.unit)]))}
+  </details>`;
+}
 function terms(s,r){
   return h`<section data-panel="terms" data-code="${r.code}" class="panel space">
     <h2>回价依据 · ${r.code}</h2><pre class="wrap">${r.terms}</pre>
@@ -74,7 +87,7 @@ function terms(s,r){
         <small>补证 v${ref.link_version} · ${ref.sha.slice(0,12)}</small>
         ${source?h`<pre class="wrap">${source.body}</pre>
           ${button("定位补证","source-go","text",source.id,"file")}`:h`<p>补证版本已变化，请刷新。</p>`}</div>`;
-    })}</section>`;
+    })}${more(s,r)}</section>`;
 }
 export function compare(s,view=standard){
   const rows=shown(s,view);

@@ -4,6 +4,7 @@ body{--desk-size:clamp(340px,27vw,440px)}
 #copilot{position:fixed;right:0;top:0;bottom:0;width:var(--desk-size);background:white;border-left:1px solid var(--line);display:flex;flex-direction:column;z-index:8;box-shadow:-4px 0 20px #103e3c06}
 #copilot header{padding:13px 20px;height:62px;border-bottom:1px solid var(--line);flex:none}
 #copilot h2>svg{color:var(--sea);margin-right:5px}
+#app[aria-busy=true] .top{box-shadow:inset 0 -2px var(--sea)}
 .launch{background:#e5f4ec;color:var(--deep);border-color:#cde4dd;min-height:33px;padding-block:6px}
 .context-line{padding:6px 20px;background:var(--soft);font-size:13px;min-height:44px}
 .conversation{padding:16px 19px;flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain}
@@ -21,6 +22,8 @@ body{--desk-size:clamp(340px,27vw,440px)}
 #ask .primary{font-size:13px;min-height:32px;padding:7px 13px}
 .view-result{color:var(--sea)}
 .grip{position:absolute;top:0;bottom:0;left:-5px;width:9px;cursor:col-resize;touch-action:none}
+.offer-fields{border-top:1px solid var(--line);margin-top:10px;padding-top:12px;font-size:13px}
+.offer-fields dd{overflow-wrap:anywhere}
 .grip:after{content:"";position:absolute;top:50%;left:3px;background:#acbfba;height:42px;border-radius:6px;width:3px}
 .grip:hover:after,.grip:focus-visible:after{background:var(--sea)}
 .writing{margin-bottom:16px}

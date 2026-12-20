@@ -7,6 +7,7 @@ from typing import Literal
 from uuid import UUID
 
 from django.utils import timezone
+from pydantic import ValidationError
 
 from core import access, queue
 from core.contracts import READ
@@ -137,15 +138,27 @@ def work_once(core: AgentCore):
         proposals = skill.schema.model_validate(answer.data)
         with access.principal(user) as a:
             check(a, job)
-            result = (
-                cowork.formulate(a, job, proposals)
-                if job.intent == "plan"
-                else inquiry.anchor(proposals, data["sources"])
-            )
+            try:
+                result = (
+                    cowork.formulate(a, job, proposals)
+                    if job.intent == "plan"
+                    else inquiry.anchor(proposals, data["sources"])
+                )
+            except Problem as rejected:
+                # Identity and input versions just passed. Never echo a provider value.
+                reason = (
+                    "当前岗位不能使用提议的字段或入口。"
+                    if rejected.status == 403
+                    else "提议没有对应当前原话、方案或预填条件。"
+                )
+                queue.finish(job, "failed", "工具未采纳。" + reason + "未自动重试或办理，请手工核实。")
+                return True
             message = "已按当前权限核对本票。" if job.intent == "plan" else "已定位候选，仍需逐项核实。"
             queue.finish(job, "ready", message, result)
     except Problem:
         queue.finish(job, "stale", "执行条件已经变化，请重新核对。")
+    except ValidationError:
+        queue.finish(job, "failed", "模型返回的字段格式与工具要求不符。未自动重试或办理，请手工核实。")
     except Unavailable as exc:
         queue.finish(job, "failed", str(exc))
     except Exception as exc:

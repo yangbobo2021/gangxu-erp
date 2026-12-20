@@ -15,8 +15,14 @@ let staged,epoch=0;
 const idFromPath=()=>location.pathname.split("/")[2]||"";
 const sections=()=>[["summary","询价概览"],["sources","客户原件"],...(s.catalog.topics.compare?[["compare","采购比选"],["drafts","内部草稿"]]:[]),["history","责任履历"]];
 
+function loading(active){
+  for(const el of [$("#app"),$("#copilot")]){
+    el.inert=active;el.setAttribute("aria-busy",String(active));
+  }
+}
 function signIn() {
   epoch++;
+  loading(false);
   for(const key of Object.keys(s))delete s[key];
   Object.assign(s,initial());desk.tray(s);
   staged=null;
@@ -62,7 +68,17 @@ function render(){
 async function refresh(){
   const mine=++epoch;
   const id=idFromPath();
-  const data=await api("page",id?{inquiry:id}:{});
+  loading(true);
+  let data;
+  try{
+    data=await api("page",id?{inquiry:id}:{});
+  }catch(e){
+    if(mine!==epoch)return;
+    if(s.me)history.replaceState({},"","/inquiries/"+(s.q?.id||"")+(s.q?"#"+s.tab:""));
+    throw e;
+  }finally{
+    if(mine===epoch)loading(false);
+  }
   if(mine!==epoch)return;
   const {q}=data;
   const fresh=s.q?.id!==q?.id||s.me?.id!==data.me.id||s.me?.role!==data.me.role||s.desk?.revision!==data.desk?.revision;
