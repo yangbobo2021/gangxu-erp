@@ -45,3 +45,4 @@ meta.md       规约的规约
 | [procurement.md](packages/procurement.md) | 回价证据与适用性 |
 | [pricing.md](packages/pricing.md) | 草稿、差异与单份选用 |
 | [cowork.md](packages/cowork.md) | 协作任务、临时比选与接续 |
+| [verification.md](packages/verification.md) | 选验、证据有效性与基线保护 |

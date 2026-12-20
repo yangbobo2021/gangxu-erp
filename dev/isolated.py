@@ -93,7 +93,13 @@ if __name__ == "__main__":
             ["manage.py", "check"],
             ["manage.py", "migrate", "--check"],
             ["manage.py", "makemigrations", "--check", "--dry-run"],
-            ["manage.py", "test", "--noinput", *(extra or ["acceptance"])],
+            [
+                "manage.py",
+                "test",
+                "--noinput",
+                *(["--testrunner=dev.runner.Recorded"] if os.environ.get("GX_COLLECTION") else []),
+                *(extra or ["acceptance"]),
+            ],
         )
     elif mode == "serve":
         port = int(extra[0]) if extra else 8136
