@@ -306,13 +306,13 @@ def anchor(proposals, texts):
     return _sources.verify(proposals, texts)
 
 
-def verify(a, p, doc, docs):
+def verify(a, p, doc, docs, *, amendment):
     q = _edited(a, p)
     allowed(q.owner_id == a.id or a.role == LEAD)
     data = {k: getattr(q, k) for k in Register.model_fields if k != "to"}
     projected = Register.model_validate(data | p.patch).model_dump()
     patch = {k: projected[k] for k in p.patch}
-    checked = review.decisions(a, q, p, doc, patch, docs)
+    checked = review.decisions(a, q, p, doc, patch, docs, amendment=amendment)
     holds = []
     clarification = p.transfer_policy == "clarify"
     accepted = set(p.accept)
@@ -326,12 +326,16 @@ def verify(a, p, doc, docs):
             keys = [k for k in keys if k not in accepted]
             if clarification:
                 issue = issue | {"clarification": review.CLARIFICATION}
+        elif issue["received_at"] == doc["received_at"]:
+            # check_quantities has already ruled out contradictory peer evidence.
+            keys = [k for k in keys if k not in accepted or k not in review.QUANTITIES]
         else:
             require(not set(keys).intersection(p.accept), "请先按客户新来件核实变化。")
         if keys:
             holds.append(issue | {"fields": keys})
     impact = _basis(q) | {
         "filename": doc["filename"],
+        "amendment_version": amendment,
         "sha": doc["sha"],
         "accept": [k for k in p.accept if k in accepted],
         "reject": p.reject,
@@ -381,13 +385,16 @@ def change_received(a, uid, doc):
         return []
     numbers = observations(doc)
     diffs = {h["field"] for h in numbers if Decimal(h["value"]) != getattr(q, h["field"])}
+    open_fields = review.unresolved(doc, numbers)
+    pending = {key for h in q.holds for key in h["fields"]}
+    diffs.update(open_fields | ({n["field"] for n in numbers} & pending))
     if review.changes_transfer(doc, numbers):
         diffs.add("preference")
     # Keep a late attachment as evidence without reopening a newer check or hold.
     latest = {key: v.get("received_at", "") for key, v in q.checks.items()}
     for hold in q.holds:
         for key in hold["fields"]:
-            latest[key] = hold.get("received_at", "")
+            latest[key] = max(latest.get(key, ""), hold.get("received_at", ""))
     diffs = {key for key in diffs if latest.get(key, "") <= doc["received_at"]}
     if not diffs:
         return []
@@ -400,10 +407,17 @@ def change_received(a, uid, doc):
         "observations": numbers,
         "received_at": doc["received_at"],
     }
+    if open_fields & diffs:
+        issue["clarification"] = "请向有权更改的客户联系人取得明确数量，再逐项核实。"
     if "preference" in diffs and review.needs_clarification(doc):
-        issue["clarification"] = review.CLARIFICATION
+        issue["clarification"] = issue.get("clarification", "") + review.CLARIFICATION
     # Keep every historic hold in events. A newer source supersedes only overlapping pending fields.
-    remaining = [h | {"fields": [key for key in h["fields"] if key not in diffs]} for h in q.holds]
+    remaining = [
+        h
+        if h["received_at"] == doc["received_at"]
+        else h | {"fields": [key for key in h["fields"] if key not in diffs]}
+        for h in q.holds
+    ]
     return _update(
         q,
         "客户补件，旧依据暂停",
