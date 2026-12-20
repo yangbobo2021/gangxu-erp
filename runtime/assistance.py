@@ -12,7 +12,7 @@ from pydantic import ValidationError
 from core import access, queue
 from core.contracts import READ
 from . import cowork, presentation
-from core.agent import AgentCore, Unavailable
+from core.agent import AgentCore, RejectedProposal, Unavailable
 from core.contracts import FOLLOW, Input, Text, Problem, allowed, found, require, iso
 from modules.inquiry import api as inquiry
 from modules.mailroom import api as mail
@@ -118,6 +118,44 @@ def progress(a, body):
     return describe(a, queue.get(a, Poll.model_validate(body).id))
 
 
+def format_issue(error):
+    # Only known contract labels can reach the user. Never echo a provider error or its input.
+    labels = {
+        "columns": "比选列",
+        "panels": "组件",
+        "codes": "回价编号",
+        "prefill_code": "预填目标",
+        "sort": "排序",
+        "scope": "筛选范围",
+        "tab": "目标页面",
+        "sale": "预填售价",
+        "goals": "问题片段",
+        "part": "原话",
+        "tasks": "任务类型",
+        "items": "提取候选",
+        "field": "候选字段",
+        "source": "原件编号",
+        "value": "候选值",
+        "quote": "原文引句",
+    }
+    issues = []
+    for item in error.errors(include_url=False, include_input=False):
+        name = next((p for p in reversed(item["loc"]) if p in labels), None)
+        if item["type"] == "extra_forbidden":
+            reason = "含未声明的参数"
+        elif name == "columns" and item["type"] == "too_long":
+            reason = f"比选最多 {item['ctx']['max_length']} 列"
+        else:
+            reason = labels.get(name, "参数") + ("缺失" if item["type"] == "missing" else "格式不符")
+        if reason not in issues:
+            issues.append(reason)
+        if len(issues) == 4:
+            break
+    return (
+        "模型返回的字段格式与工具要求不符（" + "、".join(issues) + "）。未自动重试或办理，请手工核实。"
+    )
+
+
 def work_once(core: AgentCore):
     job = queue.claim()
     if not job:
@@ -129,12 +167,20 @@ def work_once(core: AgentCore):
             job.detail = f"已核对版本，正在使用「{skill.label}」。"
             job.save(update_fields=["detail"])
         started = timezone.now()
-        answer = core.propose(skill, data)
-        queue.invoked(
-            job,
-            answer.invocation
-            | {"tool": skill.tool, "ms": int((timezone.now() - started).total_seconds() * 1000)},
-        )
+
+        def record(stats):
+            queue.invoked(
+                job,
+                stats
+                | {"tool": skill.tool, "ms": int((timezone.now() - started).total_seconds() * 1000)},
+            )
+
+        try:
+            answer = core.propose(skill, data)
+        except RejectedProposal as invalid:
+            record(invalid.invocation)
+            raise invalid.error from None
+        record(answer.invocation)
         proposals = skill.schema.model_validate(answer.data)
         with access.principal(user) as a:
             check(a, job)
@@ -157,8 +203,8 @@ def work_once(core: AgentCore):
             queue.finish(job, "ready", message, result)
     except Problem:
         queue.finish(job, "stale", "执行条件已经变化，请重新核对。")
-    except ValidationError:
-        queue.finish(job, "failed", "模型返回的字段格式与工具要求不符。未自动重试或办理，请手工核实。")
+    except ValidationError as invalid:
+        queue.finish(job, "failed", format_issue(invalid))
     except Unavailable as exc:
         queue.finish(job, "failed", str(exc))
     except Exception as exc:
