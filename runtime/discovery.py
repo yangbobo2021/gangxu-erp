@@ -9,8 +9,17 @@ from modules.inquiry import api as inquiry
 from modules.mailroom import api as mail
 from modules.parties import api as parties
 from . import readmodels
+from modules.procurement import api as procurement
 
-TOPICS = {t.name: t for t in (inquiry.TOPIC, mail.TOPIC, parties.topic(readmodels.party))}
+TOPICS = {
+    t.name: t
+    for t in (
+        inquiry.TOPIC,
+        mail.TOPIC,
+        parties.topic(readmodels.party),
+        procurement.topic(readmodels.rates),
+    )
+}
 
 
 def validate(topics, actions):

@@ -76,3 +76,11 @@ def opening(people, *, reverse=False):
         },
     )
     return uid, other
+
+
+def offered(people, *, ordered=(7, 8, 9), reverse=False):
+    uid, other = opening(people, reverse=reverse)
+    clock("11:20", advance=True)
+    for number in ordered:
+        attach(people["zhou"], uid, number)
+    return uid, other
