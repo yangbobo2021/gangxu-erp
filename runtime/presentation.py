@@ -46,7 +46,8 @@ class Layout(Input):
 class Proposal(Layout):
     goals: list[Goal] = Field(min_length=1, max_length=12)
     tab: Tab = "summary"
-    codes: list[str] = Field(default=[], max_length=10)
+    codes: list[str] = Field(default=[], max_length=10, description="比选中要标出的方案，可多选")
+    prefill_code: str | None = Field(default=None, description="仅预填时，给出唯一目标方案编号")
     sale: Sale | None = None
 
 
@@ -115,6 +116,32 @@ def coverage(question, goals):
     return gaps + ([left] if left else [])
 
 
+def code_token(code):
+    return re.compile(r"(?<![a-z0-9_-])" + re.escape(code) + r"(?![a-z0-9_-])", re.I)
+
+
+def draft_target(plan, question, rows, marked):
+    """Resolve an editable offer independently of table order, sorting and highlights."""
+    part = " ".join(g.part for g in plan.goals if "prefill" in g.tasks)
+    named = [r for r in rows if code_token(r["code"]).search(part)]
+    if not named:
+        named = [r for r in rows if code_token(r["code"]).search(question)]
+    if len(named) > 1:
+        return None
+    if plan.prefill_code:
+        requested = [r for r in rows if r["code"] == plan.prefill_code]
+        if len(requested) != 1 or (named and named != requested):
+            return None
+        # A list of options alone cannot authorize choosing one of them.
+        if not named and len(marked) > 1:
+            return None
+        return requested[0]
+    if named:
+        return named[0] if not marked or named[0] in marked else None
+    # An earlier single-code proposal can still identify one option by its name.
+    return marked[0] if len(marked) == 1 else None
+
+
 def decide(a, facts, request, plan, prior):
     tasks = {task for item in plan.goals for task in item.tasks}
     gaps = coverage(request["question"], plan.goals)
@@ -126,7 +153,10 @@ def decide(a, facts, request, plan, prior):
         matches = [r for r in rows if r["code"] == code]
         require(len(matches) == 1, "回价编号不存在或有歧义。")
         focus.extend(matches)
-    tab = plan.tab
+    wants_draft = "prefill" in tasks
+    require(wants_draft or not plan.prefill_code, "当前未提出预填。")
+    target = draft_target(plan, request["question"], rows, focus) if wants_draft else None
+    tab = "compare" if wants_draft and "compare" in facts["tabs"] else plan.tab
     if tasks & {"compare", "prefill"} and tab == "summary" and "compare" in facts["tabs"]:
         tab = "compare"
     if tab not in facts["tabs"]:
@@ -134,6 +164,7 @@ def decide(a, facts, request, plan, prior):
         tab = "summary"
     layout = None
     current = None
+    shown = []
     if tab == "compare":
         cols = list(dict.fromkeys(["code", *plan.columns]))
         require(len(cols) <= 6)
@@ -158,18 +189,31 @@ def decide(a, facts, request, plan, prior):
         else:
             layout = None
     if plan.sale is not None:
-        numbers = re.findall(r"(?<![\d.])\d{1,10}(?:\.\d+)?(?![\d.])", request["question"])
+        text = request["question"]
+        for r in rows:
+            text = code_token(r["code"]).sub(" ", text)
+        text = re.sub(r"(?<![a-z0-9_-])usd(?=\d)", " ", text, flags=re.I)
+        numbers = re.findall(r"(?<![a-zA-Z0-9_.-])\d{1,10}(?:\.\d+)?(?![\d.])", text)
         require(
             "prefill" in tasks and any(Decimal(x) == Decimal(plan.sale) > 0 for x in numbers),
             "不能代填用户未明确给出的金额。",
         )
     work = held
-    if "prefill" in tasks:
+    if wants_draft:
         if held:
             gaps.append("保留手中编辑内容。如需换方案，请先清空预填。")
-        elif can_edit(a, q) and len(focus) == 1 and focus[0]["checked"] and not gaps:
+        elif not can_edit(a, q):
+            gaps.append("请由当前主责销售或主管核对草稿。")
+        elif target is None:
+            gaps.append("尚未预填，请明确要预填的唯一方案编号。")
+        elif not target["checked"] or tab != "compare" or target not in shown:
+            gaps.append("目标方案不在本次比选中或尚未核价，未预填。")
+        elif not gaps:
+            current = target
+            if target not in focus:
+                focus.append(target)
             work = {
-                "link": focus[0]["link"],
+                "link": target["link"],
                 "sale": f"{Decimal(plan.sale):.2f}" if plan.sale else "",
                 "valid_before": "",
                 "reason": "",
@@ -196,7 +240,12 @@ def decide(a, facts, request, plan, prior):
     cards = []
     for intent in plan.goals:
         for task in dict.fromkeys(intent.tasks):
-            lines, destination = explain(task, a, facts, focus, work)
+            # A highlight or a draft must not silently narrow another question.
+            subjects = focus
+            if task in {"compare", "owner"}:
+                named = [r for r in rows if code_token(r["code"]).search(intent.part)]
+                subjects = named or (shown if task == "compare" else rows)
+            lines, destination = explain(task, a, facts, subjects, work)
             target = (
                 focus[0]["link"]
                 if focus
