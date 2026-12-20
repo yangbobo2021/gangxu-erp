@@ -71,14 +71,28 @@ class Amendments(TestCase):
     def test_hold_weight_without_new_quantity(self):
         doc = self.message("毛重正在复称，先暂停按原数字核价。")
         self.assertEqual(self.state()["missing"], ["gross_kg"])
-        self.assertEqual(self.state()["holds"][0]["fields"], ["gross_kg"])
+        self.assertEqual(self.state()["holds"][0]["fields"], ["gross_kg", "pricing"])
         self.assertEqual(self.state()["checks"]["preference"], self.initial["checks"]["preference"])
         with self.assertRaises(Problem):
             self.accept(doc, "120")
         self.blocked()
         fresh = self.message("毛重复核后仍为 120 kg。", "12:15")
         self.accept(fresh, "120")
+        self.assertEqual(self.state()["holds"][0]["fields"], ["pricing"])
+        self.assertNotIn("gross_kg", self.state()["missing"])
+        self.blocked()
+        allow = self.message("可以继续核价。", "12:25")
+        review(self.seller, self.uid, allow, [], resume_pricing=True)
         self.assertFalse(self.state()["holds"])
+
+    def test_quantity_only_wait_does_not_change_pricing_scope(self):
+        self.message("毛重正在复称，当前数字尚未核实。")
+        self.assertEqual(self.state()["holds"][0]["fields"], ["gross_kg"])
+        self.blocked()
+        proof = self.message("毛重复核后仍为 120 kg。", "12:15")
+        self.accept(proof, "120")
+        self.assertFalse(self.state()["holds"])
+        make_drafts(self.people, self.uid, codes=["B-29"])
 
     def test_unknown_sender_cannot_change_measurements(self):
         doc = self.message("只改重量到 252 kg。", sender="other@warehouse.example")

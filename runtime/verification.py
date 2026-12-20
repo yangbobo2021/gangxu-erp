@@ -25,10 +25,13 @@ def verify(a, p):
     doc = found(next((d for d in docs if d["id"] == str(p.link)), None))
     current = inquiry.read(a, p.id)
     amendment = None
-    if p.accept and (
-        p.transfer_policy
-        or doc["received_at"] != current["received_at"]
-        or any(h["link"] == doc["id"] for h in current["holds"])
+    if p.resume_pricing or (
+        p.accept
+        and (
+            p.transfer_policy
+            or doc["received_at"] != current["received_at"]
+            or any(h["link"] == doc["id"] for h in current["holds"])
+        )
     ):
         party = parties.state(a, current, docs)
         require(

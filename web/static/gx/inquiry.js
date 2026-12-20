@@ -8,7 +8,7 @@ export const columns = {
   checks:"核实记录",missing:"未核要求",accept:"采信",reject:"拒绝",before:"原值",patch:"更正",resolution:"核实依据",response_minutes:"耗时（分钟）",replied_at:"实质回复",promise_due:"下次反馈",reply_link:"回复原件",
   sale:"售价（USD）",profit:"预计毛利（USD）",sequence:"草稿版",customer_text:"客户版校对",delta:"较上版",draft:"选择的草稿",draft_version:"草稿变更版",
   chargeable:"计费重（kg）",code:"方案",supplier:"供应商",cost:"采购总成本（USD）",freight:"空运费",security:"安检费",valid_before:"接受截止前",binding:"依据指纹",check_version:"核价版本",prior_version:"原版本",
-  checked_by:"核价经办人",amendment_version:"更改授权核实版",effect:"本次影响",inquiry_version:"询价版本",holds:"待核变更",filename:"文件名",inquiry:"询价",sha:"SHA-256",category:"来件类型",link_version:"关联版本",
+  pricing:"客户暂停核价",resume_pricing:"核实客户恢复核价",checked_by:"核价经办人",amendment_version:"更改授权核实版",effect:"本次影响",inquiry_version:"询价版本",holds:"待核变更",filename:"文件名",inquiry:"询价",sha:"SHA-256",category:"来件类型",link_version:"关联版本",
   document:"原件编号",message_id:"消息标识",subject:"主题",active:"当前有效",sender:"发件人",root:"原始消息",
   id:"询价标识",reference:"客户参考",customer_code:"客户编号",contact:"联系人",
   route:"航线",service:"服务范围",cargo:"品名",boxes:"件数（箱）",gross_kg:"毛重（kg）",
@@ -59,7 +59,7 @@ export function header(s,tabs) {
 export function overview(s){
   const {q,me}=s;
   return h`<div class="split">
-  <div><section class="panel space"><div class="between"><h2>运输要求</h2><span class="flag ${q.missing.length?"amber":""}">${q.missing.length?"待核 "+q.missing.length+" 项":"要求已核实"}</span></div><div class="route-card">
+  <div><section class="panel space"><div class="between"><h2>运输要求</h2><span class="flag ${q.missing.length?"amber":""}">${q.holds.some(h=>h.fields.includes("pricing"))?"待核客户指令":q.missing.length?"待核 "+q.missing.length+" 项":"要求已核实"}</span></div><div class="route-card">
     <b>PVG<small>上海浦东</small></b><span>${icon("plane",22)}<small>空运出口</small></span><b>FRA<small>法兰克福</small></b>
   </div>${facts([["品名",q.cargo],["装载",physical(q)],["货好时间",stamp(q.ready_at,true)],["服务范围",q.service],
    [q.missing.includes("preference")?"原登记要求":"客户要求",q.preference],

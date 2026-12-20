@@ -9,6 +9,7 @@ from uuid import UUID
 
 from core.contracts import Edit, Text, When, iso, require
 from .sources import observed, sources
+from . import instructions
 
 Key = Literal["route", "service", "cargo", "boxes", "gross_kg", "volume_cbm", "ready_at", "preference"]
 KEYS = get_args(Key)
@@ -21,6 +22,7 @@ class Verify(Edit):
     patch: dict[Key, str | int] = {}
     resolution: Text | None = None
     suggestion: UUID | None = None
+    resume_pricing: bool = False
     transfer_policy: Literal["prefer_direct", "no_transfer", "clarify"] | None = None
 
 
@@ -49,10 +51,7 @@ def elapsed(q):
 
 
 def same_reference(q, doc):
-    return re.search(
-        r"(?<![A-Za-z0-9_-])" + re.escape(q.reference) + r"(?![A-Za-z0-9_-]|\s*(?:保持原样|不变))",
-        doc["body"],
-    )
+    return instructions.scope(q.reference, doc) == "active"
 
 
 # A customer amendment is a human decision. Wording checks can block a contradiction,
@@ -90,12 +89,12 @@ def needs_clarification(doc):
 # A pause is evidence about a quantity even if no new number is available.
 # Keep quantity and transport fields separate. "重量不变" does not reopen a prior decision.
 QUANTITIES = {
-    "gross_kg": re.compile(r"重量|毛重|称重|复称|过磅|重称|核重|改重|重磅|weight", re.I),
+    "gross_kg": re.compile(r"重量|毛重|称重|复称|过磅|重称|核重|改重|重磅|weight|kg\b|公斤|千克", re.I),
     "boxes": re.compile(r"箱数|件数|箱量|箱子数量|cartons?", re.I),
     "volume_cbm": re.compile(r"体积|方数|立方数|货方|volume", re.I),
 }
 _WAIT = re.compile(
-    r"暂停|暂缓|待[重新]*核|暂不|先别|先不|尚未确定|待确认|还没确定|有待|先停|另行通知|暂勿"
+    r"暂停|暂缓|待[重新]*核|暂不|先别|先不|尚未|待确认|还没|有待|先停|另行通知|暂勿|未核|未确认|不要改|请勿改|仅供参考|未定|暂估|勿用|不作数|不得修改|别改"
 )
 _UNCHANGED = re.compile(r"不变|保持原样|维持原值|无需更改|未变")
 
@@ -139,7 +138,7 @@ def check_quantities(q, doc, docs, values):
 
 
 def changes_transfer(doc, numbers):
-    if (not numbers and not unresolved(doc, numbers)) or needs_clarification(doc):
+    if needs_clarification(doc):
         return True
     # A numeric correction can also contain a new rule, unlike a reaffirmation.
     return bool(_TRANSFER.search(re.sub(r"直[达飞](?:仍|依然)优先", "", doc["body"])))
@@ -208,8 +207,13 @@ def transfer(q, p, doc, clean, docs):
 def decisions(a, q, p, doc, clean, docs, *, amendment):
     require(doc["category"] == "client" and same_reference(q, doc), "请核对本票客户来件。")
     combined = p.accept + p.reject
-    require(combined and len(set(combined)) == len(combined), "请选择核实项，同一项只能做一次决定。")
+    require(
+        (combined or p.resume_pricing) and len(set(combined)) == len(combined),
+        "请选择核实项，同一项只能做一次决定。",
+    )
     require(set(p.patch) <= set(p.accept), "更正值需要同时采信。")
+    if "service" in p.accept:
+        instructions.validate_service(q, doc)
     condition = transfer(q, p, doc, clean, docs)
     observations = observed(sources(doc))
     check_quantities(q, doc, docs, {k: clean.get(k, getattr(q, k)) for k in p.accept if k in QUANTITIES})
@@ -243,6 +247,8 @@ def decisions(a, q, p, doc, clean, docs, *, amendment):
         }
         if accepted and amendment:
             checks[key].update(amendment=True, amendment_version=amendment)
+    if p.resume_pricing:
+        checks["pricing"] = instructions.continuation(a, q, doc, amendment)
     if condition:
         checks["preference"].update(condition)
     return checks

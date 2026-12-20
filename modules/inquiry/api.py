@@ -28,7 +28,7 @@ from core.contracts import (
 )
 from core.contracts import Column, Topic, READ
 from .models import Inquiry
-from . import review, sources as _sources
+from . import instructions, review, sources as _sources
 from .review import Verify as Verify, Reply as Reply
 from datetime import datetime
 
@@ -321,7 +321,7 @@ def verify(a, p, doc, docs, *, amendment):
         patch.pop("preference", None)
         accepted.discard("preference")
     for issue in q.holds:
-        keys = issue["fields"]
+        keys = [k for k in issue["fields"] if not (p.resume_pricing and k == "pricing")]
         if issue["link"] == doc["id"]:
             keys = [k for k in keys if k not in accepted]
             if clarification:
@@ -346,6 +346,8 @@ def verify(a, p, doc, docs, *, amendment):
         "resolution": p.resolution,
         "link_version": doc["version"],
     }
+    if p.resume_pricing:
+        impact["resume_pricing"] = True
     if clarification:
         impact.update(excerpt=checked["preference"]["excerpt"], clarification=review.CLARIFICATION)
     return Plan(
@@ -381,7 +383,8 @@ def observations(doc):
 
 def change_received(a, uid, doc):
     q = _one(a, uid)
-    if not review.same_reference(q, doc):
+    target = instructions.scope(q.reference, doc)
+    if target == "unrelated":
         return []
     numbers = observations(doc)
     diffs = {h["field"] for h in numbers if Decimal(h["value"]) != getattr(q, h["field"])}
@@ -390,6 +393,14 @@ def change_received(a, uid, doc):
     diffs.update(open_fields | ({n["field"] for n in numbers} & pending))
     if review.changes_transfer(doc, numbers):
         diffs.add("preference")
+    policy = instructions.instructions(doc)
+    if policy["outside"] or (policy["airport"] and "service" in pending):
+        diffs.add("service")
+    if policy["pause"] or target == "ambiguous":
+        diffs.add("pricing")
+    # Unknown instructions must not be treated as positive evidence for another field.
+    if not diffs and not numbers and not policy["continue"] and not policy["airport"]:
+        diffs.add("pricing")
     # Keep a late attachment as evidence without reopening a newer check or hold.
     latest = {key: v.get("received_at", "") for key, v in q.checks.items()}
     for hold in q.holds:
@@ -407,8 +418,20 @@ def change_received(a, uid, doc):
         "observations": numbers,
         "received_at": doc["received_at"],
     }
+    if "pricing" in diffs:
+        issue["clarification"] = (
+            "来件涉及多票或缺少明确归属，请核对本票原件。"
+            if target == "ambiguous"
+            else "客户指令待核，请取得明确恢复核价的来件。"
+        )
+    if "service" in diffs and policy["outside"]:
+        issue["clarification"] = (
+            issue.get("clarification", "") + "服务范围超出机场到机场，不能使用原回价。"
+        )
     if open_fields & diffs:
-        issue["clarification"] = "请向有权更改的客户联系人取得明确数量，再逐项核实。"
+        issue["clarification"] = (
+            issue.get("clarification", "") + "请向有权更改的客户联系人取得明确数量，再逐项核实。"
+        )
     if "preference" in diffs and review.needs_clarification(doc):
         issue["clarification"] = issue.get("clarification", "") + review.CLARIFICATION
     # Keep every historic hold in events. A newer source supersedes only overlapping pending fields.
@@ -432,6 +455,8 @@ def remove_basis(a, uid, link, reason):
     q = _one(a, uid)
     checks = {k: v for k, v in q.checks.items() if v["link"] != link}
     holds = [h for h in q.holds if h["link"] != link]
+    if q.checks.get("pricing", {}).get("link") == link:
+        holds.extend(q.checks["pricing"]["prior_holds"])
     fields = {}
     if str(q.reply_link) == link:
         fields.update(reply_link=None, replied_at=None)

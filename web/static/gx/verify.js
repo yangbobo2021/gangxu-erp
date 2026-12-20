@@ -34,6 +34,7 @@ export async function reviewForm(s,id){
     })}
     ${pick("中转条件","transfer_policy",[["","暂不核实"],["clarify","仅记录原话，待客户澄清"],["prefer_direct","直达优先，允许中转"],["no_transfer","全程禁止中转"]],"")}
     <small>请在「客户原话」填入本次来件原文并采信。仅限制换机、经停或部分区段时，选择待客户澄清，原方案继续暂停。</small>
+    ${q.holds.some(h=>h.fields.includes("pricing"))?h`<label class="resume-pricing"><input type="checkbox" name="resume_pricing">核实本票较新原件已明确允许继续</label>`:null}
     <label>冲突核实依据（有差异时填写）<input name="resolution" placeholder="核对了哪份更正或哪项凭据"></label>
    `}
    ${field("办理原因","reason")}
@@ -57,5 +58,6 @@ export function reviewData(s,f){
     }
   }
   if(data.transfer_policy)common.transfer_policy=data.transfer_policy;
+  if(data.resume_pricing)common.resume_pricing=true;
   return {...common,accept,reject,patch,resolution:data.resolution||null,suggestion:f.dataset.suggestion||null};
 }
