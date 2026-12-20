@@ -39,6 +39,15 @@ class AgentCore(Protocol):
     def propose(self, skill: Skill, context: dict) -> Answer: ...
 
 
+class RejectedProposal(Exception):
+    """A response arrived but the SDK could not return a valid proposal."""
+
+    def __init__(self, error, invocation):
+        super().__init__("工具提议格式校验失败。")
+        self.error = error
+        self.invocation = invocation
+
+
 class Unavailable(Exception):
     pass
 

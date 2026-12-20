@@ -3,7 +3,9 @@
 
 import json
 
-from core.agent import Answer, Unavailable
+from pydantic import ValidationError
+
+from core.agent import Answer, RejectedProposal, Unavailable
 
 
 class Deep:
@@ -58,7 +60,10 @@ class Deep:
             core = create_deep_agent(
                 model=model, backend=StateBackend(), tools=[proposal], middleware=[restrict, allow_one]
             )
-            response = core.invoke({"messages": [("user", user)]}, {"recursion_limit": 6})
+            try:
+                response = core.invoke({"messages": [("user", user)]}, {"recursion_limit": 6})
+            except ValidationError as error:
+                raise RejectedProposal(error, dict(stats, core=self.name)) from None
         emitted = [
             call
             for message in response["messages"]
@@ -72,5 +77,8 @@ class Deep:
             or emitted[0]["args"] != calls[0]
         ):
             raise Unavailable("未取得唯一且匹配的工具提议。")
-        verified = skill.schema.model_validate(calls[0])
+        try:
+            verified = skill.schema.model_validate(calls[0])
+        except ValidationError as error:
+            raise RejectedProposal(error, dict(stats, core=self.name)) from None
         return Answer(verified.model_dump(mode="json"), dict(stats, core=self.name))

@@ -2,7 +2,7 @@
 """Candidate extraction, source anchoring and independent numeric discrepancy checks."""
 
 import re
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from pathlib import Path
 from typing import Literal
 
@@ -73,25 +73,68 @@ def observed(texts):
     return result
 
 
+def locate(source, quote):
+    """Only whitespace can vary. Return the original span, never the normalized text."""
+    if "\f" in quote:
+        return None
+    parts = re.split(r"[ \t\r\n]+", quote)
+    pattern = r"[ \t\r\n]++".join(map(re.escape, parts))
+    original = re.compile(pattern)
+    match = original.search(source)
+    if match is None or original.search(source, match.start() + 1):
+        return None
+    return match
+
+
+# A table can omit the units on its total row. Only use that row for highlighting
+# when the same page independently supplies all three measurements with units.
+TOTAL = re.compile(
+    r"^Total[ \t]+(?P<boxes>\d{1,14})[ \t]+(?P<gross_kg>\d{1,14}(?:\.\d{1,6})?)[ \t]+"
+    r"(?P<volume_cbm>\d{1,14}(?:\.\d{1,6})?)[ \t]*$",
+    re.I | re.M,
+)
+
+
+def amount_at(item, source, span, values):
+    page = 1 + source[: span.start()].count("\f")
+    checks = [h for h in values if h["source"] == item.source and h["page"] == page]
+
+    def covers(index, token):
+        return token == item.value and span.start() <= index and index + len(token) <= span.end()
+
+    if any(h["field"] == item.field and covers(h["offset"], h["value"]) for h in checks):
+        return True
+    if item.source == "body":
+        return False
+    for row in TOTAL.finditer(source):
+        if not covers(row.start(item.field), row[item.field]):
+            continue
+        return all(
+            any(h["field"] == field and Decimal(h["value"]) == Decimal(value) for h in checks)
+            for field, value in row.groupdict().items()
+        )
+    return False
+
+
 def verify(proposals, texts):
     valid, invalid = [], []
     values = observed(texts)
     for item in proposals.items:
         source = texts.get(item.source, "")
-        start = source.find(item.quote)
-        aligned = start >= 0 and item.value in item.quote
-        if item.field in PATTERNS:
-            try:
-                aligned = aligned and any(
-                    h["field"] == item.field
-                    and h["source"] == item.source
-                    and Decimal(h["value"]) == Decimal(item.value)
-                    for h in values
-                )
-            except InvalidOperation:
-                aligned = False
+        span = locate(source, item.quote)
+        aligned = span is not None and item.value in span.group()
+        if aligned and item.field in PATTERNS:
+            # A matching number on another line cannot vouch for these digits.
+            aligned = amount_at(item, source, span, values)
         if aligned:
-            valid.append(item.model_dump() | {"offset": start, "page": 1 + source[:start].count("\f")})
+            valid.append(
+                item.model_dump()
+                | {
+                    "quote": span.group(),
+                    "offset": span.start(),
+                    "page": 1 + source[: span.start()].count("\f"),
+                }
+            )
         else:
             invalid.append(item.model_dump() | {"reason": "原件定位或数值未通过核对"})
     conflicts = {
