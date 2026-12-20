@@ -1,0 +1,16 @@
+.venv/
+*.py[cod]
+__pycache__/
+.env*
+.cache/
+.local/
+.coverage*
+.ruff_cache/
+.DS_Store
+test-results/
+*.log
+*.key
+*.sqlite*
+*.pem
+node_modules/
+*.trace.zip
