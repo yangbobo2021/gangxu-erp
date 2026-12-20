@@ -19,6 +19,7 @@ export function evidence(s) {
       </nav><article class="original" data-origin="${current.id}">
         <h3>${current.subject}</h3><p>${current.sender} · ${stamp(current.received_at,true)} 上海</p>
         ${tools(s,current)}
+        ${current.reply_to?h`<p>直接回复　${current.reply_to}</p>`:null}
         <pre data-section="body">${current.body}</pre>
         ${link(current.id,0,"下载原始邮件")}
         ${current.parts.map(part=>h`<details class="part" data-part="${part.number}">

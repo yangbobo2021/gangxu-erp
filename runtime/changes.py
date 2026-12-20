@@ -26,7 +26,13 @@ def link(a, p):
         | {
             "reference": q["reference"],
             "version": q["version"],
-            "effect": "暂停使用旧依据，等待核实" if moved else "关联原件",
+            "effect": (
+                "暂停本票受影响的旧依据，迟到或无关来件仅留档"
+                if moved
+                else "按当前材料重查可用性，未核价或订舱"
+                if plan.impact["category"] == "supplier"
+                else "关联原件"
+            ),
         },
         apply,
     )

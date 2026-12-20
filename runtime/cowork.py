@@ -63,6 +63,8 @@ def snapshot(a, uid):
                 "choice_version",
                 "check_version",
                 "terms",
+                "transfer_sources",
+                "reply_revision",
                 "subject",
             }
         }
@@ -174,6 +176,7 @@ def context(a, req, *, validate=True):
                 "route",
                 "service",
                 "gross_kg",
+                "transfer_policy",
                 "owner",
                 "promise_due",
                 "due_at",

@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 import {h,$,api,avatar,brand,button,facts,field,icon,modal,notify,roles,stamp,titleOf} from "./ui.js";
-import {columns,listing,header,overview,historyItems,form,decoded} from "./inquiry.js";
+import {transferLabel,columns,listing,header,overview,historyItems,form,decoded} from "./inquiry.js";
 
 import {evidence,evidenceForm} from "./evidence.js";
 
@@ -66,8 +66,9 @@ async function refresh(){
   if(mine!==epoch)return;
   const {q}=data;
   const fresh=s.q?.id!==q?.id||s.me?.id!==data.me.id||s.me?.role!==data.me.role||s.desk?.revision!==data.desk?.revision;
+  const basisChanged=s.desk?.basis!==data.desk?.basis;
   Object.assign(s,data);
-  desk.openDesk(s,fresh);
+  desk.openDesk(s,fresh,basisChanged);
   if(!s.compare)s.compare={...standard};
   const offers=shown(s,s.compare);
   if(!offers.some(x=>x.link===s.rate))s.rate=offers[0]?.link;
@@ -93,6 +94,7 @@ function readable(value){
   if(typeof value==="object")return Object.entries(value).map(([k,v])=>(columns[k]||k)+" "+readable(v)).join(" · ")||"无";
   if(typeof value==="string"&&/^\d{4}-\d\d-\d\dT/.test(value))return value.slice(0,16).replace("T"," ");
   const names={inquire:"询价",amend:"补正",client:"客户来件",supplier:"供应商资料",reply:"历史回复",auto:"自动回执",forward:"转发"};
+  if(value==="no_transfer"||value==="prefer_direct")return transferLabel(value);
   if(Object.hasOwn(columns,value))return columns[value];
   if(Object.hasOwn(names,value))return names[value];
   return String(value);
@@ -171,6 +173,7 @@ document.addEventListener("submit",async e=>{
   finally{if(submit)submit.disabled=false;}
 });
 document.addEventListener("input",e=>{
+  if(e.target.closest("form[data-review]"))$("#sheet .error").textContent="";
   if(e.target.closest("#ask"))s.unsent=e.target.value;
   if(e.target.closest(".writing")){
     s.dirty=true;s.syncNote="尚未同步";
