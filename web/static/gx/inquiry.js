@@ -10,7 +10,7 @@ export const columns = {
   document:"原件编号",message_id:"消息标识",subject:"主题",active:"当前有效",sender:"发件人",root:"原始消息",
   id:"询价标识",reference:"客户参考",customer_code:"客户编号",contact:"联系人",
   route:"航线",service:"服务范围",cargo:"品名",boxes:"件数（箱）",gross_kg:"毛重（kg）",
-  volume_cbm:"体积（m³）",ready_at:"货好",received_at:"收件",due_at:"首响期限",preference:"客户原话",
+  volume_cbm:"体积（m³）",ready_at:"货好",received_at:"收件",due_at:"首响期限",preference:"客户原话",transfer_policy:"中转条件",
   source:"依据",owner:"当前主责",pending:"待接手",next_owner:"变更后主责",from_kg:"原毛重",to_kg:"更正毛重",
   from:"停用",to:"替补",version:"当前版本",basis:"要求版",inquiries:"受影响的询价",reason:"原因"
 };
@@ -60,7 +60,8 @@ export function overview(s){
   <div><section class="panel space"><div class="between"><h2>运输要求</h2><span class="flag ${q.missing.length?"amber":""}">${q.missing.length?"待核 "+q.missing.length+" 项":"要求已核实"}</span></div><div class="route-card">
     <b>PVG<small>上海浦东</small></b><span>${icon("plane",22)}<small>空运出口</small></span><b>FRA<small>法兰克福</small></b>
   </div>${facts([["品名",q.cargo],["装载",physical(q)],["货好时间",stamp(q.ready_at,true)],["服务范围",q.service],
-   ["客户要求",q.preference],["原始来件",q.source]])}</section>
+   ["客户要求",q.preference],["中转条件",({prefer_direct:"直达优先，允许中转",no_transfer:"全程禁止中转"})[q.transfer_policy]],
+   ["原始来件",q.source]])}</section>
   ${s.party?h`<section class="panel space">
     <div class="between"><h2>客户与付款方</h2><span id="identity-status" class="flag ${s.party.confirmed?"":"amber"}">${s.party.confirmed?"已核实":"待核实"}</span></div>
     ${facts([["联系人",s.party.sender||q.contact],["付款人",s.party.payer],["适用范围",s.party.scope],["约定",s.party.basis]])}

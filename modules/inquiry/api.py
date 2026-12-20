@@ -92,6 +92,7 @@ def snapshot(q):
         "registered_at": iso(q.registered_at),
         "due_at": iso(q.due_at),
         "preference": q.preference,
+        "transfer_policy": q.checks.get("preference", {}).get("transfer_policy"),
         "source": q.source,
         "owner_id": q.owner_id,
         "owner": q.owner.name,
@@ -265,6 +266,7 @@ def published():
         "basis": "要求版本",
         "holds": "待确认变更",
         "checks": "人工核实",
+        "transfer_policy": "中转条件",
         "missing": "尚未核实",
         "replied_at": "首次实质回复",
         "reply_link": "回复依据",
@@ -304,13 +306,13 @@ def anchor(proposals, texts):
     return _sources.verify(proposals, texts)
 
 
-def verify(a, p, doc):
+def verify(a, p, doc, docs):
     q = _edited(a, p)
     allowed(q.owner_id == a.id or a.role == LEAD)
     data = {k: getattr(q, k) for k in Register.model_fields if k != "to"}
     projected = Register.model_validate(data | p.patch).model_dump()
     patch = {k: projected[k] for k in p.patch}
-    checked = review.decisions(a, q, p, doc, patch)
+    checked = review.decisions(a, q, p, doc, patch, docs)
     holds = []
     for issue in q.holds:
         keys = issue["fields"]
@@ -327,6 +329,7 @@ def verify(a, p, doc):
         "reject": p.reject,
         "before": {k: snapshot(q)[k] for k in patch},
         "patch": p.patch,
+        "transfer_policy": checked.get("preference", {}).get("transfer_policy"),
         "missing": review.missing(checked),
         "resolution": p.resolution,
         "link_version": doc["version"],
@@ -364,16 +367,28 @@ def observations(doc):
 
 def change_received(a, uid, doc):
     q = _one(a, uid)
-    diffs = {h["field"] for h in observations(doc) if Decimal(h["value"]) != getattr(q, h["field"])}
+    if not review.same_reference(q, doc):
+        return []
+    numbers = observations(doc)
+    diffs = {h["field"] for h in numbers if Decimal(h["value"]) != getattr(q, h["field"])}
+    if review.changes_transfer(doc, numbers):
+        diffs.add("preference")
+    # Keep a late attachment as evidence without reopening a newer check or hold.
+    latest = {key: v.get("received_at", "") for key, v in q.checks.items()}
+    for hold in q.holds:
+        for key in hold["fields"]:
+            latest[key] = hold.get("received_at", "")
+    diffs = {key for key in diffs if latest.get(key, "") <= doc["received_at"]}
     if not diffs:
-        diffs = {"preference"}
+        return []
     issue = {
         "link": doc["id"],
         "source": doc["sha"],
         "filename": doc["filename"],
         "at": iso(a.at),
         "fields": sorted(diffs),
-        "observations": observations(doc),
+        "observations": numbers,
+        "received_at": doc["received_at"],
     }
     # Keep every historic hold in events. A newer source supersedes only overlapping pending fields.
     remaining = [h | {"fields": [key for key in h["fields"] if key not in diffs]} for h in q.holds]

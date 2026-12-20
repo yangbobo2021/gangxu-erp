@@ -3,6 +3,7 @@ from core import queue
 from core.contracts import Action, FOLLOW, found, require
 from modules.inquiry import api as inquiry
 from modules.mailroom import api as mail
+from modules.parties import api as parties
 
 
 def source(a, p):
@@ -20,7 +21,15 @@ def verify(a, p):
             and job.scope["version"] == p.version,
             "提议和当前询价版本不一致，请重新核对。",
         )
-    return inquiry.verify(a, p, source(a, p))
+    docs = mail.rows(a, p.id)
+    doc = found(next((d for d in docs if d["id"] == str(p.link)), None))
+    if p.transfer_policy:
+        party = parties.state(a, inquiry.read(a, p.id), docs)
+        require(
+            party["confirmed"] and "amend" in party["roles"] and doc["sender"] == party["sender"],
+            "请核对本票客户联系人与更改授权。",
+        )
+    return inquiry.verify(a, p, doc, docs)
 
 
 ACTIONS = (
