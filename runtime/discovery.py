@@ -8,9 +8,21 @@ from core.contracts import Input, allowed, iso, require
 from modules.inquiry import api as inquiry
 from modules.mailroom import api as mail
 from modules.parties import api as parties
-from . import readmodels
+from . import buying, readmodels
+from modules.procurement import api as procurement
+from modules.pricing import api as pricing
 
-TOPICS = {t.name: t for t in (inquiry.TOPIC, mail.TOPIC, parties.topic(readmodels.party))}
+TOPICS = {
+    t.name: t
+    for t in (
+        inquiry.TOPIC,
+        mail.TOPIC,
+        parties.topic(readmodels.party),
+        procurement.topic(readmodels.rates),
+        procurement.comparison(buying.rows),
+        pricing.topic(buying.drafts),
+    )
+}
 
 
 def validate(topics, actions):

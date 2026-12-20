@@ -99,7 +99,7 @@ if __name__ == "__main__":
         port = int(extra[0]) if extra else 8136
         run(
             migrate,
-            ["manage.py", "practice"],
+            ["manage.py", "practice", extra[1] if len(extra) > 1 else "drafts"],
             ["manage.py", "runserver", f"127.0.0.1:{port}", "--noreload", "--insecure"],
         )
     elif mode == "manage":

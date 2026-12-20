@@ -1,0 +1,61 @@
+// SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
+import {h,button,stamp,field,facts,modal} from "./ui.js";
+
+const delta=(d,key)=>d.delta[key]==null?"":(Number(d.delta[key])>0?"+":"")+Number(d.delta[key]).toFixed(2);
+export function editor(s,id){
+  const rate=s.rates.find(r=>r.link===id);
+  const remembered=s.working?.link===id?s.working:null;
+  return h`<form data-draft="draft.save" data-link="${id}">
+    <p class="hint">${s.q.reference} · ${rate.code} · 采购总成本 USD ${rate.cost}</p>
+    ${field("对客总额（USD）","sale",remembered?.sale||"","number",h`step="0.01" min="0.01"`)}
+    ${field("拟定有效截止 · 上海","valid_before",remembered?.valid_before||"","datetime-local")}
+    <p>采购回价在 ${stamp(rate.valid_before,true)} 前有效。</p>
+    ${field("办理原因","reason",remembered?.reason||"")}
+    <footer><button class="primary">预览变化</button></footer></form>`;
+}
+export function choose(s,id){
+  const d=s.drafts.find(x=>x.id===id);
+  return h`<form data-draft="buy.select" data-link="${d.link}" data-target="${d.id}" data-version="${d.version}">
+    <p class="hint">只选 ${d.code} · 草稿第 ${d.sequence} 版 · USD ${d.sale}。不会对外发送。</p>
+    ${field("选用原因","reason")}
+    <footer><button class="primary">预览变化</button></footer>
+  </form>`;
+}
+export function params(s,f){
+  const data=Object.fromEntries(new FormData(f));
+  if(f.dataset.target)Object.assign(data,{draft:f.dataset.target,draft_version:Number(f.dataset.version)});
+  if(data.valid_before)data.valid_before+=":00+08:00";
+  return {id:s.q.id,version:s.q.version,link:f.dataset.link,...data};
+}
+export function drafts(s){
+  const chosen=s.drafts.find(d=>d.id===s.draft)||s.drafts[0];
+  if(!chosen)return h`<section class="panel empty"><h2>还没有内部草稿</h2><p>销售可根据采购核实的回价保存内部方案。</p>${button("打开比选","tab","","compare")}</section>`;
+  return h`<div class="split drafts">
+    <section class="panel space">
+      <div class="between"><h2>草稿与历史 · ${s.drafts.length}</h2><span class="rev">USD</span></div>
+      ${s.drafts.map(d=>h`<button class="draft-row" aria-pressed="${String(d.id===chosen.id)}" data-act="draft" data-id="${d.id}" data-code="${d.code}">
+        <span><b>${d.code} · 第 ${d.sequence} 版</b><small>${d.chargeable} kg · ${stamp(d.created,true)}</small></span>
+        <span><b>${d.sale}</b><small>预计毛利 ${d.profit}</small></span>
+        <span class="flag ${d.current?"":"amber"}">${!d.current?"已失效":d.selected?"已选用":"内部草稿"}</span></button>`)}
+      <div class="between minor-title"><h2>客户版校对</h2><small>仅供内部使用</small></div>
+      <pre class="wrap customer-copy">${chosen.customer_text}</pre>
+    </section>
+    <aside class="panel space" data-draft="${chosen.id}">
+      <h2>${chosen.code} · 第 ${chosen.sequence} 版</h2>
+      ${!chosen.current?h`<p class="hint caution">仅保留历史。查看当前回价并重新核实后再起草。</p>`:null}
+      <div class="price"><small>预计毛利 · USD</small><strong>${chosen.profit}</strong><span>　${chosen.margin_pct}%</span></div>
+      ${facts([["对客售价",chosen.sale],["总成本",chosen.cost],["运费 / 安检",chosen.freight+" / "+chosen.security],
+        ["有效至",stamp(chosen.valid_before,true)+" 前"],["依据","要求 v"+chosen.version_basis+" · 核价 v"+chosen.check_version],
+        ["负责人",chosen.owner],["待核实",chosen.pending.join("、")]])}
+      ${chosen.delta.cost?h`<div class="diff"><h3>较上一版 · USD</h3>${facts([["成本变化",delta(chosen,"cost")],["毛利变化",delta(chosen,"profit")]])}</div>`:null}
+      <div class="actions">
+        ${chosen.current&&!chosen.selected&&s.me.actions.includes("buy.select")?button("选用此稿","choose","primary",chosen.id,"check"):null}
+        ${button("核对依据","source-go","",chosen.link,"file")}
+        ${button("查看回执","draft-trail","text",chosen.id)}
+      </div>
+    </aside></div>`;
+}
+export function trail(events){
+  modal("草稿回执",h`${events.map(e=>h`<section><h3>${e.action==="draft.save"?"保存内部草稿":"选用草稿"} · ${e.actor}</h3>
+    ${facts([["业务时间",stamp(e.at,true)],["原因",e.reason],["回执",e.receipt],["原件指纹",e.after.source_sha]])}</section>`)}`);
+}

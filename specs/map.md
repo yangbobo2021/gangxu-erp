@@ -42,3 +42,5 @@ meta.md       规约的规约
 | [evidence.md](packages/evidence.md) | 原件、指纹和关联历史 |
 | [parties.md](packages/parties.md) | 客户、联系人和付款依据 |
 | [assistance.md](packages/assistance.md) | 助手提议、进度和降级 |
+| [procurement.md](packages/procurement.md) | 回价证据与适用性 |
+| [pricing.md](packages/pricing.md) | 草稿、差异与单份选用 |

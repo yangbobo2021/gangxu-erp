@@ -3,6 +3,7 @@
 
 from core.contracts import require
 from modules.inquiry import api as inquiry
+from modules.procurement import api as procurement
 from modules.mailroom import api as mail
 from modules.parties import api as parties
 
@@ -14,3 +15,8 @@ def party(a, pk):
 
 def verify_identity(a, p):
     return parties.confirm(a, p, inquiry.read(a, p.inquiry), mail.rows(a, p.inquiry))
+
+
+def rates(a, pk):
+    require(pk, "请先指定询价。")
+    return procurement.available(a, inquiry.read(a, pk), mail.rows(a, pk))

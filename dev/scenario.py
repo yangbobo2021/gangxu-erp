@@ -10,6 +10,7 @@ from django.db import transaction
 
 from core.contracts import SHANGHAI
 from core.models import Member, Team
+from modules.procurement.models import Supplier
 from modules.parties.models import Account, Agreement, Contact
 from runtime.operations import execute
 from core.access import principal
@@ -104,6 +105,10 @@ def seed(passwords=None):
             start=clock("00:00", 1),
             until=clock("00:00", 31),
             basis="本客户付费，付款条件待核",
+        )
+    for code, name in [("A", "Alpine"), ("B", "Birch"), ("C", "Cedar")]:
+        Supplier.objects.create(
+            team_id="SHA-A", code=code, name=name, address=f"rates@{name.lower()}-rate.example"
         )
     return people
 

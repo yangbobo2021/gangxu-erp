@@ -32,6 +32,8 @@ INSTALLED_APPS = [
     "modules.inquiry",
     "modules.mailroom",
     "modules.parties",
+    "modules.procurement",
+    "modules.pricing",
     "web",
 ]
 MIDDLEWARE = [
