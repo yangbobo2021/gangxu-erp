@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 """Repository checks are deterministic and usable without a Codex session."""
 
+from dev.checks import check
 import shutil
 import subprocess
 from pathlib import Path
@@ -24,6 +25,7 @@ def basics():
     command = ["spex"] if shutil.which("spex") else ["npx", "--yes", "@sublang/spex@6.0.0"]
     run(*command, "lint")
     run("git", "diff", "--check", "HEAD")
+    check(files())
     for p in files():
         if p.name == "AGENTS.md" or "migrations" in p.parts:
             continue

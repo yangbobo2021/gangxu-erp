@@ -26,6 +26,7 @@ from core.contracts import (
     iso,
     require,
 )
+from core.contracts import Column, Topic, READ
 from .models import Inquiry
 
 Weight = Annotated[Decimal, Field(gt=0, max_digits=12, decimal_places=3)]
@@ -216,4 +217,36 @@ ACTIONS = (
     Action(
         "inquiry.correct", "更正毛重", FOLLOW, Correct, correct, "主责或主管说明更正依据，保留历史。"
     ),
+)
+
+
+def published():
+    units = {"gross_kg": "kg", "volume_cbm": "m³", "boxes": "箱"}
+    columns = {
+        key: Column(str(Inquiry._meta.get_field(key).verbose_name), units.get(key, ""))
+        for key in Register.model_fields
+        if key != "to"
+    }
+    labels = {
+        "id": "询价标识",
+        "basis": "要求版本",
+        "version": "业务版本",
+        "owner": "主责",
+        "owner_id": "主责标识",
+        "pending": "待接手",
+        "pending_id": "待接手人标识",
+        "registered_at": "登记时刻",
+    }
+    return columns | {k: Column(v) for k, v in labels.items()}
+
+
+TOPIC = Topic(
+    "inquiry",
+    "客户询价",
+    "本机构独立需求，按客户编号和参考号登记，时区为上海。",
+    "summary",
+    published(),
+    READ,
+    lambda a, pk: [read(a, pk)] if pk else all_rows(a),
+    tuple(op.name for op in ACTIONS),
 )

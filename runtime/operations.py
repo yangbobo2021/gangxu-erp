@@ -9,6 +9,8 @@ from uuid import UUID
 from pydantic import Field
 
 from core import access
+from . import discovery
+from core.access import principal as principal
 from core.contracts import Action, Input, LEAD, Plan, READ, Text, Version, allowed, found, iso
 from modules.inquiry import api as inquiry
 
@@ -62,16 +64,13 @@ def execute(a, name, mode, body):
     return access.record(a, name, envelope.key, digest, envelope.ticket, plan)
 
 
-class Lookup(Input):
-    topic: str
-    object: UUID | None = None
+discovery.validate(discovery.TOPICS, ACTIONS)
+query = discovery.query
 
 
-def query(a, body):
-    request = Lookup.model_validate(body)
-    allowed(a.role in READ and request.topic == "inquiry")
-    rows = [inquiry.read(a, request.object)] if request.object else inquiry.all_rows(a)
-    return {"topic": request.topic, "rows": rows, "total": len(rows), "at": iso(a.at), "complete": True}
+def catalog(a, body):
+    Input.model_validate(body)
+    return discovery.catalog(a, ACTIONS)
 
 
 class Trail(Input):

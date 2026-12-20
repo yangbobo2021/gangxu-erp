@@ -7,7 +7,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 from pydantic import ValidationError
 
-from core.access import principal
+from runtime.operations import principal
 from core.contracts import Problem, found
 from runtime import operations
 
@@ -41,6 +41,8 @@ def call(request, endpoint=None, name=None, mode=None):
             if name and mode in ("preview", "commit"):
                 return JsonResponse(operations.execute(actor, name, mode, body))
             handlers = {
+                "catalog": operations.catalog,
+                "export": operations.query,
                 "query": operations.query,
                 "events": operations.events,
                 "me": lambda a, b: operations.identity(a),

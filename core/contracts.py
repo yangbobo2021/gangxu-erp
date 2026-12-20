@@ -95,3 +95,22 @@ class Action:
     input: type[Input]
     prepare: Callable[[Actor, Any], Plan]
     rule: str
+
+
+@dataclass(frozen=True)
+class Column:
+    label: str
+    unit: str = ""
+    roles: frozenset[str] | None = None
+
+
+@dataclass(frozen=True)
+class Topic:
+    name: str
+    title: str
+    meaning: str
+    view: str
+    fields: dict[str, Column]
+    roles: frozenset[str]
+    rows: Callable
+    actions: tuple[str, ...] = ()
