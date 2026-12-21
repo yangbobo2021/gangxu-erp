@@ -33,7 +33,11 @@ Sale = Annotated[str, StringConstraints(pattern=r"^\d{1,10}(\.\d{1,2})?$")]
 
 class Goal(Input):
     part: Text
-    tasks: list[Task] = Field(min_length=1, max_length=10)
+    tasks: list[Task] = Field(
+        min_length=1,
+        max_length=10,
+        description="按原话选择可查任务。不能核实的片段单列，只填 unsupported。",
+    )
 
 
 class Layout(Input):
@@ -167,9 +171,35 @@ def draft_target(plan, question, rows, marked):
     return marked[0] if len(marked) == 1 else None
 
 
+def comparison_sources(facts, rates):
+    """Resolve only the same authorized versions as the comparison, never provider links."""
+    documents = {d["id"]: d for d in facts["docs"]}
+    sources = {}
+
+    def include(label, link, sha, version=None):
+        doc = documents.get(link)
+        if doc and doc["sha"] == sha and (version is None or doc["version"] == version):
+            sources[link] = {"label": label, "origin": link, "filename": doc["filename"]}
+
+    preference = facts["q"]["checks"].get("preference")
+    if preference:
+        include("客户中转要求", preference.get("link"), preference.get("source"))
+    for rate in rates:
+        code = rate["code"]
+        include(f"{code} 供应商回价", rate["link"], rate["sha"], rate["link_version"])
+        for proof in rate["transfer_sources"]:
+            include(f"{code} 供应商补证", proof["link"], proof["sha"], proof["link_version"])
+    return list(sources.values())
+
+
 def decide(a, facts, request, plan, prior):
     tasks = {task for item in plan.goals for task in item.tasks}
     gaps = coverage(request["question"], plan.goals)
+    # A mixed proposal cannot tell us which part is missing. Keep the verified facts
+    # and the ambiguity, and prevent a partial request from opening a new edit.
+    for goal in plan.goals:
+        if "unsupported" in goal.tasks and len(set(goal.tasks)) > 1:
+            gaps.append(f"「{goal.part}」已列出能核对的结果，其余要求无法区分，请拆开说明。")
     q = facts["q"]
     held = prior.get("working") if prior else None
     rows = facts["rates"]
@@ -263,14 +293,22 @@ def decide(a, facts, request, plan, prior):
     )
     checked = validate(a, facts, view.model_dump(mode="json"))
     cards = []
+    compared = {}
     for intent in plan.goals:
         for task in dict.fromkeys(intent.tasks):
+            if task == "unsupported" and len(set(intent.tasks)) > 1:
+                continue
             # A highlight or a draft must not silently narrow another question.
             subjects = focus
             if task in {"compare", "owner"}:
                 named = [r for r in rows if code_token(r["code"]).search(intent.part)]
                 subjects = named or (shown if task == "compare" else rows)
+            if task == "compare":
+                for rate in subjects or rows:
+                    compared[rate["link"]] = rate
             lines, destination = explain(task, a, facts, subjects, work)
+            if task == "open":
+                destination = tab
             target = (
                 focus[0]["link"]
                 if focus
@@ -282,11 +320,17 @@ def decide(a, facts, request, plan, prior):
                     "kind": task,
                     "lines": lines,
                     "tab": destination,
-                    "origin": target if task == "source" else None,
+                    "origin": target if task == "source" else origin if task == "open" else None,
                 }
             )
+    references = comparison_sources(facts, compared.values()) if compared else []
+    if references:
+        for card in cards:
+            if card["kind"] == "source" and any(r["origin"] == card["origin"] for r in references):
+                card.update(lines=["比选依据按来源列在下方，可直接打开原件。"], tab=None, origin=None)
     return {
         "cards": cards,
+        "references": references,
         "view": checked,
         "unanswered": gaps,
         "business": "仅查看和预填，未办理或外发。",
