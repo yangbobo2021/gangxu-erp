@@ -28,7 +28,7 @@ from core.contracts import (
 )
 from core.contracts import Column, Topic, READ
 from .models import Inquiry
-from . import demands as demands, first as first
+from . import demands as demands, first as first, adoption as adoption
 from . import instructions, review, sources as _sources
 from .review import Verify as Verify, Reply as Reply
 from datetime import datetime
@@ -491,4 +491,41 @@ def pause_for_mail(a, q, document, text, arrived):
     )
     return _update(
         q, "收到可能影响当前依据的补件", document, holds=[*q.holds, issue], basis=q.basis + 1
+    )()
+
+
+def revise_received(a, pk, values, documents, reason):
+    """Record the chosen fields only. Associations alone leave the formal values intact."""
+    q = _one(a, pk)
+    allowed(a.id == q.owner_id or a.role == LEAD)
+    params = {k: getattr(q, k) for k in Register.model_fields if k != "to"}
+    valid = Register.model_validate(params | values).model_dump()
+    patch = {k: valid[k] for k in values}
+    source_ids = {s["document"] for s in documents}
+    holds = [h for h in q.holds if not (h.get("intake") and h["link"] in source_ids)]
+    # Receiving evidence or correcting an input never signs a previous rate decision.
+    for source in documents:
+        unreviewed = {o["field"] for o in adoption.options(source)} - set(values)
+        if not source["excerpt"] or unreviewed or not values:
+            holds.append(
+                dict(
+                    link=source["link"],
+                    source=source["sha"],
+                    filename=source["subject"],
+                    fields=["pricing"],
+                    received_at=source["received_at"],
+                    at=iso(a.at),
+                    observations=[],
+                    notes={"pricing": "关联补件仍需逐项核实。"},
+                    clarification="关联补件仍需逐项核实。",
+                )
+            )
+    return _update(
+        q,
+        reason,
+        ",".join(sorted(source_ids)),
+        basis=q.basis + 1,
+        checks={k: v for k, v in q.checks.items() if k not in patch},
+        holds=holds,
+        **patch,
     )()

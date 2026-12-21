@@ -4,7 +4,7 @@
 from uuid import UUID
 
 from core.contracts import Input, READ
-from . import assistance, cowork, operations
+from . import assistance, cowork, operations, inbox
 
 
 class Load(Input):
@@ -29,6 +29,8 @@ def page(a, body):
         "drafts": [],
         "desk": None,
     }
+    if current and me["inbox"]:
+        response["intake_id"] = inbox.related(a, current["id"])
     if current:
         uid = current["id"]
         facts, basis = cowork.snapshot(a, uid)
@@ -41,3 +43,52 @@ def page(a, body):
         if "extract" in me["skills"]:
             response["extractions"] = assistance.extractions(a, {"inquiry": uid})["records"]
     return response
+
+
+class Incoming(Input):
+    item: UUID | None = None
+
+
+def intake(a, body):
+    """Read the authorized queue, clocks and selected history under the same office lock."""
+    req = Incoming.model_validate(body)
+    me = operations.identity(a)
+    records = operations.query(a, {"topic": "intake"})["rows"]
+    coverage = operations.query(a, {"topic": "coverage"})["rows"][0] if a.role in READ else None
+    current = next((r for r in records if r["id"] == str(req.item)), None)
+    if not current and records:
+        current = next((r for r in records if r["pending_id"] == a.id), None) or next(
+            (r for r in records if r["owner_id"] == a.id and r["pending_count"]), records[0]
+        )
+    events = (
+        operations.events(a, {"kind": "demand", "object": current["id"]})["events"] if current else []
+    )
+    # Only the selected task needs the original, proposed fields, manual decisions and receipts.
+    cards = [
+        {
+            k: r[k]
+            for k in (
+                "id",
+                "reference",
+                "purpose",
+                "inquiry",
+                "version",
+                "owner",
+                "owner_id",
+                "pending",
+                "pending_id",
+                "subject",
+                "latest",
+                "pending_count",
+            )
+        }
+        | dict(
+            count=len(r["materials"]),
+            customer=r["party"].get("customer", ""),
+            attention=bool(r["issues"]),
+            activity=[(m["reading"].get("version"), len(m.get("arrivals", []))) for m in r["materials"]],
+            inquiry_version=r["current"]["version"] if r["current"] else None,
+        )
+        for r in records
+    ]
+    return dict(me=me, records=cards, coverage=coverage, item=current, events=events)

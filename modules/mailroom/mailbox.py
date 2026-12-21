@@ -10,7 +10,7 @@ from core import jobs
 from core.contracts import Change, FINANCE, FOLLOW, allowed, found, iso, require
 from .decode import MAX_MESSAGE, decode
 from .message import digest
-from .models import Arrival, Document, Mailbox, Part, Reading
+from .models import Arrival, Document, Link, Mailbox, Part, Reading
 
 
 def configured(a):
@@ -255,3 +255,63 @@ def replace_duty(a, member, new, reason):
             Change("arrival", str(row.pk), row.version, before, _stamp(row), "缺件转交", reason)
         )
     return events
+
+
+def evidence(a, item):
+    if item["sealed"]:
+        return item | {"subject": "受限原件，等待有权人补证", "locations": [], "reading": {}}
+    doc = authorised_doc(a, item["document"])
+    r = doc.reading
+    intact = digest(bytes(doc.raw)) == doc.sha and all(
+        digest(bytes(part.raw)) == part.sha for part in doc.parts.all()
+    )
+    issues = list(item["issues"]) if intact else ["原件指纹不符，请暂停办理并核复"]
+    # A shared file is displayed as evidence, never as an automatic instruction for another scope.
+    arrivals = [
+        _stamp(row)
+        for row in _arrivals(a)
+        .filter(canonical=doc)
+        .select_related("document", "owner")
+        .order_by("observed_at", "uid")
+    ]
+    return item | dict(
+        subject=doc.subject,
+        sender=doc.sender,
+        sha=doc.sha,
+        category=doc.category,
+        intact=intact,
+        issues=issues,
+        original_body=doc.body if intact else "",
+        locations=r.locations if intact else [],
+        arrivals=arrivals,
+        parts=[
+            dict(number=p.position, mime=p.mime, name=p.filename, sha=p.sha) for p in doc.parts.all()
+        ],
+        reading=dict(
+            version=r.version,
+            state=r.state,
+            detail=r.detail,
+            result=r.result if intact else {},
+            started=iso(r.started),
+            finished=iso(r.finished),
+            usage={
+                k: v
+                for k, v in r.usage.items()
+                if k in {"model", "input", "output", "tokens", "elapsed_ms", "request", "core", "billed"}
+            },
+        ),
+    )
+
+
+def attach(a, inquiry, pk):
+    doc = authorised_doc(a, pk)
+    allowed(doc.category == "client" and a.role in FOLLOW)
+    relation = Link.objects.filter(document=doc, inquiry=inquiry).first()
+    require(not relation or not relation.active, "该原件已经和本票关联。")
+    if relation:
+        relation.version += 1
+        relation.active = True
+    else:
+        relation = Link(document=doc, inquiry=inquiry)
+    relation.save()
+    return relation

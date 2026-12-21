@@ -89,7 +89,7 @@ def _addr(msg):
     return ""
 
 
-def _parse(raw):
+def _parse(raw, depth=0):
     msg = BytesParser(policy=policy.default).parsebytes(raw)
     body = msg.get_body(("plain",))
     text = body.get_content() if body else ""
@@ -108,6 +108,8 @@ def _parse(raw):
     parts = []
     nested_sha = ""
     root = mime_id
+    nested_restricted = False
+    nested_pod = False
     for n, item in enumerate(msg.iter_attachments(), 1):
         if n > 12:
             gaps.append("附件数量超限，请核对原件")
@@ -122,6 +124,15 @@ def _parse(raw):
                 payload = embedded.as_bytes(policy=policy.SMTP)
                 nested_sha = digest(payload)
                 root = clean(embedded["Message-ID"], 255)
+                # Classification covers the whole original, even when the cover letter is innocuous.
+                previously_restricted = nested_restricted
+                nested_restricted = True
+                if depth < 2:
+                    inner = _parse(payload, depth + 1)
+                    nested_pod |= inner["unmatched"]
+                    nested_restricted = (
+                        previously_restricted or inner["info"]["category"] == "restricted"
+                    )
             else:
                 values = _anchors(payload, mime, name)
                 if not values or any(
@@ -144,6 +155,13 @@ def _parse(raw):
             )
         )
     evidence = "\n".join([body, subject] + [p["filename"] + "\n" + p["text"] for p in parts])
+    # Alternatives and inline sections remain inside a downloadable .eml.
+    for part in msg.walk():
+        if part.get_content_maintype() == "text":
+            text = part.get_content()
+            nested_restricted |= bool(BILL.search(text))
+            nested_pod |= bool(POD.search(text))
+    restricted = nested_restricted or bool(BILL.search(evidence))
     if len(evidence) > 45_000:
         gaps.append("正文及附件超限，请核对全部原件")
     if nested_sha:
@@ -157,13 +175,13 @@ def _parse(raw):
             mime_id=mime_id,
             root=root,
             body=body,
-            category="restricted" if BILL.search(evidence) else "forward" if nested_sha else "client",
+            category="restricted" if restricted else "forward" if nested_sha else "client",
         ),
         parts=parts,
         limits=gaps,
         locations=places,
-        forward=nested_sha if len(parts) == 1 and FORWARD.fullmatch(quoted) else "",
-        unmatched=bool(POD.search(evidence)),
+        forward=nested_sha if not restricted and len(parts) == 1 and FORWARD.fullmatch(quoted) else "",
+        unmatched=nested_pod or bool(POD.search(evidence)),
     )
 
 

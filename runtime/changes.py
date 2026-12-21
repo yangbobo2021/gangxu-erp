@@ -44,7 +44,11 @@ def unlink(a, p):
     q = inquiry.read(a, ref)
 
     def apply():
-        return plan.apply() + inquiry.remove_basis(a, ref, str(p.id), p.reason)
+        return (
+            plan.apply()
+            + inquiry.remove_basis(a, ref, str(p.id), p.reason)
+            + inquiry.demands.unbind(a, p.id, p.reason)
+        )
 
     return Plan(
         plan.title, plan.impact | {"inquiry_version": q["version"], "effect": "关联依据需重核"}, apply

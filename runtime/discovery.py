@@ -8,7 +8,7 @@ from core.contracts import Input, allowed, iso, require
 from modules.inquiry import api as inquiry
 from modules.mailroom import api as mail
 from modules.parties import api as parties
-from . import buying, readmodels
+from . import buying, readmodels, inbox
 from modules.procurement import api as procurement
 from modules.pricing import api as pricing
 
@@ -16,6 +16,8 @@ TOPICS = {
     t.name: t
     for t in (
         inquiry.TOPIC,
+        inbox.TOPIC,
+        inbox.COVERAGE,
         mail.topic(readmodels.messages),
         parties.topic(readmodels.party),
         procurement.topic(readmodels.rates),
@@ -43,6 +45,8 @@ def validate(topics, actions):
 def visible(a, name):
     t = TOPICS.get(name)
     allowed(t and a.role in t.roles)
+    if name in {"intake", "coverage"}:
+        allowed(mail.mailbox.configured(a))
     return t
 
 
@@ -68,6 +72,8 @@ def catalog(a, actions):
     }
     topics = {}
     for key, t in TOPICS.items():
+        if key in {"intake", "coverage"} and not mail.mailbox.configured(a):
+            continue
         if a.role not in t.roles:
             continue
         topics[key] = {

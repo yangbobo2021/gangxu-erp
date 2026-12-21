@@ -1,0 +1,318 @@
+# SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
+"""The same projections and previews serve the queue, detail page, and programmatic clients."""
+
+from core import jobs
+from core.contracts import (
+    Action,
+    Column,
+    FINANCE,
+    FOLLOW,
+    LEAD,
+    Plan,
+    Topic,
+    allowed,
+    found,
+    iso,
+    require,
+)
+from modules.inquiry import api as inquiry
+from modules.inquiry.api import adoption, demands
+from modules.mailroom import api as mail
+from modules.mailroom.api import mailbox
+from modules.parties.api import correspondent
+
+
+def materials(a, d):
+    docs = []
+    for item in d.materials:
+        doc = mailbox.evidence(a, item)
+        if not item["sealed"] and a.role in FOLLOW:
+            doc["party"] = correspondent(a, doc["sender"])
+            doc["issues"] = adoption.alerts(doc)
+        docs.append(doc)
+    return docs
+
+
+def _suggest(a, d):
+    if d.job.purpose != "inquiry":
+        return {}
+    owner = d.job.owner if d.inquiry_id else jobs.designated(a.team, "sales")
+    return dict(
+        id=owner.id,
+        name=owner.name,
+        reason="已有询价由本票主责跟进"
+        if d.inquiry_id
+        else "本班唯一在岗销售，负责空运普货询价"
+        if owner.role == "sales"
+        else "未找到唯一在岗销售，由当班主管分工",
+    )
+
+
+def _row(a, d):
+    docs = materials(a, d)
+    facts = demands.snapshot(d)
+    if d.job.purpose == "inquiry":
+        draft = adoption.assemble(docs, d.decisions)
+        party = next((x["party"] for x in docs if x.get("party")), {})
+    else:
+        draft = {}
+        party = {}
+    q = inquiry.read(a, d.inquiry_id) if d.inquiry_id else None
+    open_items = [x for x in docs if x["status"] == "pending"]
+    actionable = [x for x in open_items if not x["sealed"]]
+    return facts | dict(
+        materials=docs,
+        party=party,
+        current=q,
+        draft=draft,
+        recommend=_suggest(a, d),
+        subject=next((x["subject"] for x in reversed(docs) if not x["sealed"]), "待补证事项"),
+        issues=list(dict.fromkeys(issue for x in open_items for issue in x["issues"]))
+        + [
+            issue
+            for issue in draft.get("issues", [])
+            if issue not in {i for x in open_items for i in x["issues"]}
+        ],
+        pending_count=len(open_items),
+        available=[x["document"] for x in actionable],
+        latest=docs[-1]["received_at"],
+        next_step=(
+            "请财务核对受限原件"
+            if d.job.purpose == "finance"
+            else "查明签收单归属"
+            if d.job.purpose == "unmatched"
+            else "请有权人员核实归属与适用范围"
+            if any(x["issues"] for x in open_items) or draft.get("issues")
+            else "核对补充说明"
+            if open_items and q
+            else "核对询价草稿"
+            if open_items
+            else "等待明确接手"
+            if d.job.pending_id
+            else "从已关联询价继续"
+        ),
+    )
+
+
+def rows(a, pk):
+    allowed(mailbox.configured(a))
+    if pk:
+        return [_row(a, demands.one(a, pk))]
+    return [_row(a, d) for d in demands.visible(a).order_by("job__opened_at", "pk")]
+
+
+def coverage(a, pk):
+    allowed(a.role in FOLLOW and mailbox.configured(a))
+    require(pk is None, "清单按当前授权邮箱查看。")
+    return [mailbox.coverage(a)]
+
+
+def original(a, pk, position):
+    allowed(mailbox.configured(a))
+    record = (
+        demands.visible(a).filter(materials__contains=[{"document": str(pk), "sealed": False}]).first()
+    )
+    found(record)
+    return mailbox.original(a, pk, position)
+
+
+def _review(a, p, *, owner=True):
+    d = demands.one(a, p.id)
+    if owner:
+        allowed(d.job.owner_id == a.id or a.role == LEAD)
+    require(d.job.version == p.version)
+    docs = materials(a, d)
+    guard = dict(
+        id=str(d.pk),
+        version=d.job.version,
+        reference=d.reference,
+        owner=d.job.owner.name,
+        due_at=iso(d.job.due_at),
+        grant=mailbox.box(a).version,
+        inquiry_version=d.inquiry.version if d.inquiry_id else None,
+        evidence=[
+            dict(
+                id=x["document"],
+                sha=x.get("sha", ""),
+                current=x["status"],
+                version=x["reading"].get("version"),
+                contact=x.get("party", {}),
+            )
+            for x in docs
+        ],
+    )
+    return d, docs, guard
+
+
+def decide(a, p):
+    d, docs, guard = _review(a, p)
+    require(d.job.purpose == "inquiry", "本事项需先核对归属。")
+    decisions = adoption.decide(docs, d.decisions, p.choices, p.reason, a.id)
+    return Plan(
+        "保存人工核对",
+        guard
+        | {
+            "choices": [x.model_dump(mode="json") for x in p.choices],
+            "effect": "仅保存本需求的选择，保留未核字段，不登记或外发。",
+        },
+        lambda: demands.update(a, d, p.reason, decisions=decisions),
+    )
+
+
+def wait(a, p):
+    d, _, guard = _review(a, p)
+    require(p.next_check > a.at, "下次复查应在当前时间之后。")
+    return Plan(
+        "保留待核并约定复查",
+        guard | {"next_check": iso(p.next_check)},
+        lambda: demands.update(a, d, p.reason, next_check=p.next_check),
+    )
+
+
+def dispatch(a, p):
+    d, _, guard = _review(a, p, owner=False)
+    require(not d.inquiry_id, "已登记，请使用询价交接入口。")
+    from copy import copy
+
+    shadow = copy(d.job)
+    jobs.dispatch(a, shadow, p.decision, p.to)
+    return Plan(
+        "办理收件交接",
+        guard
+        | {
+            "next_owner": shadow.owner.name,
+            "pending": shadow.pending.name if shadow.pending_id else None,
+        },
+        lambda: demands.update(a, d, p.reason, transfer=p),
+    )
+
+
+def confirm(a, p):
+    d, docs, guard = _review(a, p)
+    selected = set(map(str, p.documents))
+    require(len(selected) == len(p.documents), "同一原件不能重复选择。")
+    require(all(str(c.document) in selected for c in p.choices), "选择涉及了本次范围以外的原件。")
+    decisions = adoption.decide(docs, d.decisions, p.choices, p.reason, a.id)
+    checked = {choice.field for choice in p.choices if choice.mode != "reject"}
+    accepted = adoption.verify(d, docs, decisions, selected, checked)
+    if "boxes" in accepted:
+        require(accepted["boxes"].isdigit(), "请核对箱数。")
+        accepted["boxes"] = int(accepted["boxes"])
+    sources = [x for x in docs if x["document"] in selected]
+    guard |= dict(
+        selected=sorted(selected),
+        retained=[
+            x["document"] for x in docs if x["status"] == "pending" and x["document"] not in selected
+        ],
+        values=accepted,
+        reason=p.reason,
+        effect="只处理本需求，不发信、不承接、不确认价格。",
+    )
+    registration = None
+    if not d.inquiry_id:
+        allowed(a.id == d.job.owner_id)
+        who = sources[0]["party"]
+        new = inquiry.Register.model_validate(
+            accepted
+            | dict(
+                customer_code=who["customer_code"],
+                customer=who["customer"],
+                contact=who["contact"],
+                reference=d.reference,
+                received_at=d.job.opened_at,
+                due_at=d.job.due_at,
+                source=sources[0]["sha"],
+                to=p.to or d.job.pending_id,
+            )
+        )
+        registration = inquiry.register(a, new)
+        guard["register"] = registration.impact
+    else:
+        require(p.to is None, "关联原件不转责。")
+        current = inquiry.read(a, d.inquiry_id)
+        require(current["customer_code"] == d.customer_code and current["reference"] == d.reference)
+        guard |= dict(target=current["id"], before={k: current[k] for k in accepted})
+        inquiry.Register.model_validate(
+            {k: current[k] for k in inquiry.Register.model_fields if k != "to"} | accepted
+        )
+
+    def apply():
+        changes = registration.apply() if registration else []
+        target = changes[0].object if changes else str(d.inquiry_id)
+        links = {}
+        for doc in sources:
+            linked = mail.bind(a, target, doc["document"], p.reason)
+            links[doc["document"]] = linked.object
+            changes.append(linked)
+        if not registration:
+            actual = [doc | {"link": links[doc["document"]]} for doc in sources]
+            changes += inquiry.revise_received(a, target, accepted, actual, p.reason)
+        changes.append(demands.handled(a, d, target, links, decisions, p.reason))
+        return changes
+
+    return Plan(
+        "新建一份询价并关联所选原件" if registration else "只关联本票所选补件并采用已核变更",
+        guard,
+        apply,
+    )
+
+
+ROLES = FOLLOW | {FINANCE}
+ACTIONS = (
+    Action(
+        "intake.decide", "保存核对", FOLLOW, adoption.Decide, decide, "未确认的字段保持待核，退回有据。"
+    ),
+    Action(
+        "intake.confirm",
+        "确认登记或关联",
+        FOLLOW,
+        adoption.Confirm,
+        confirm,
+        "按当前授权核实所选原件，只办理这一项。",
+    ),
+    Action(
+        "intake.transfer", "办理交接", FOLLOW, adoption.Transfer, dispatch, "接手前仍由原经办人负责。"
+    ),
+    Action("intake.wait", "约定复查", ROLES, adoption.Wait, wait, "保留未决、主责和原始回复期限。"),
+)
+
+
+def columns(keys, labels):
+    return {k: Column(label) for k, label in zip(keys.split(), labels.split(), strict=True)}
+
+
+TOPIC = Topic(
+    "intake",
+    "主动收件",
+    "一项业务需求或独立核实事项一行。转发不增加需求数。",
+    "inbox",
+    columns(
+        "id job purpose owner_id owner pending_id pending version received_at due_at next_check state outcome "
+        "customer_code reference inquiry materials decisions party current draft recommend subject issues "
+        "pending_count available latest next_step",
+        "标识 公司任务 类别 主责标识 主责 待接人标识 待接人 版本 原始到件 回复期限 下次检查 状态 结果 "
+        "客户编号 客户参考 询价标识 来件 人工决定 联系人 在办询价 草稿 建议 主题 待核 未决数 可处理原件 最近来件 下一步",
+    ),
+    ROLES,
+    rows,
+    tuple(act.name for act in ACTIONS) + ("intake.import",),
+)
+COVERAGE = Topic(
+    "coverage",
+    "邮箱清点",
+    "独立核当前清单和最后可信位置，手工来源不计入原邮箱分母。",
+    "inbox",
+    columns(
+        "enabled model duty folder version total received manual arrivals gaps epoch complete current "
+        "observed_at last_complete problem",
+        "渠道启用 模型启用 值班 文件夹 授权版本 观察数 取得数 人工数 到达数 缺口 代次 完整 当前有效 "
+        "清点时刻 最近完整时刻 异常",
+    ),
+    FOLLOW,
+    coverage,
+)
+
+
+def related(a, pk):
+    row = demands.visible(a).filter(inquiry_id=pk).first()
+    return str(row.pk) if row else None

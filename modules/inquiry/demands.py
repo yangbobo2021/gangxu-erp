@@ -173,7 +173,7 @@ def receive(a, source, party, duty, pause):
         )
         d.materials = [*d.materials, item]
         changes.append(save(d, prior, source["document"], "待核来件，未采信", instant))
-        if q and verified and not issues:
+        if q and verified:
             changes += pause(a, q, source["document"], excerpt, instant)
     return changes
 
@@ -218,3 +218,54 @@ def sync_inquiry(a, q, reason):
         d.job.pending = colleague(a, q["pending_id"]) if q["pending_id"] else None
         result.append(save(d, before, q["id"], reason))
     return result
+
+
+def handled(a, d, inquiry_id, linked, decisions, reason):
+    before = snapshot(d)
+    q = Inquiry.objects.select_related("owner", "pending").get(pk=inquiry_id, team_id=a.team)
+    d.inquiry = q
+    d.job.owner, d.job.pending = q.owner, q.pending
+    d.materials = [
+        item | {"status": "linked", "link": linked[item["document"]]}
+        if item["document"] in linked
+        else item
+        for item in d.materials
+    ]
+    d.decisions = decisions
+    d.job.state = "open" if any(item["status"] == "pending" for item in d.materials) else "linked"
+    d.job.outcome = str(q.pk)
+    return save(d, before, ",".join(linked), reason)
+
+
+def unbind(a, link, reason):
+    changes = []
+    for d in _pool(a).filter(materials__contains=[{"link": str(link), "status": "linked"}]):
+        before = snapshot(d)
+        d.materials = [
+            m | {"status": "detached"} if m.get("link") == str(link) else m for m in d.materials
+        ]
+        d.job.state = "open"
+        # A detached source cannot be silently promoted again.
+        d.decisions = d.decisions | {
+            "accepted": {
+                key: v
+                for key, v in d.decisions.get("accepted", {}).items()
+                if any(m["document"] == v["document"] and m["status"] != "detached" for m in d.materials)
+            }
+        }
+        changes.append(save(d, before, str(link), reason))
+    return changes
+
+
+def update(a, d, reason, *, decisions=None, transfer=None, next_check=None):
+    before = snapshot(d)
+    if decisions is not None:
+        d.decisions = decisions
+    if transfer is not None:
+        require(not d.inquiry_id, "已登记，请从询价的交接入口办理。")
+        jobs.dispatch(a, d.job, transfer.decision, transfer.to)
+    if next_check:
+        require(next_check > a.at, "下次复查应在当前时间之后。")
+        d.job.next_check = next_check
+        d.job.state = "waiting"
+    return [save(d, before, str(d.id), reason)]

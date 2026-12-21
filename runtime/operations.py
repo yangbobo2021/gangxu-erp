@@ -9,7 +9,7 @@ from uuid import UUID
 from pydantic import Field
 
 from core import access
-from . import intake, buying, assistance, changes, discovery, readmodels, verification
+from . import inbox, intake, buying, assistance, changes, discovery, readmodels, verification
 from modules.parties import api as parties
 from core.access import principal as principal
 from core.contracts import Action, Input, LEAD, Plan, READ, Text, Version, allowed, found, iso
@@ -91,6 +91,7 @@ ACTIONS = {
     for act in (
         *inquiry.ACTIONS,
         *intake.ACTIONS,
+        *inbox.ACTIONS,
         *MAIL,
         *buying.ACTIONS,
         *verification.ACTIONS,
@@ -148,6 +149,10 @@ class Trail(Input):
 
 def events(a, body):
     req = Trail.model_validate(body)
+    if req.kind == "demand":
+        allowed(mail.mailbox.configured(a))
+        inquiry.demands.one(a, req.object)
+        return access.history(a, "demand", str(req.object))
     if req.kind in {"selection", "rate_check"}:
         allowed(a.role in PROCURE or a.role == "sales")
         if req.kind == "selection":
@@ -180,6 +185,7 @@ def identity(a):
         "at": iso(a.at),
         "members": access.colleagues(a),
         "sources": mail.available(a),
+        "inbox": a.role in inbox.ROLES and mail.mailbox.configured(a),
         "skills": list(assistance.discover(a)),
         "actions": [op.name for op in ACTIONS.values() if discovery.available_to(a, op)],
     }
