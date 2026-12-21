@@ -133,6 +133,7 @@ def format_issue(error):
         "goals": "问题片段",
         "part": "原话",
         "tasks": "任务类型",
+        "limit": "办理限制",
         "items": "提取候选",
         "field": "候选字段",
         "source": "原件编号",
