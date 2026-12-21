@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 """A small typed vocabulary for the standard and temporary surfaces."""
 
+import json
 import re
 from datetime import datetime
 from decimal import Decimal
@@ -90,6 +91,26 @@ class InquiryReview(TableOptions):
     codes: list[str] = Field(
         default=[], max_length=10, description="仅标记行，不筛选。没有标记要求时留空。"
     )
+
+    @field_validator("scope", mode="before")
+    @classmethod
+    def unpack_restriction(cls, value):
+        # Some tool transports quote a nested object. Decode once, never coerce its fields.
+        if not isinstance(value, str) or not value.lstrip().startswith("{"):
+            return value
+        if len(value) > 2048:
+            raise ValueError("筛选对象过长。")
+
+        def unique_fields(pairs):
+            obj = dict(pairs)
+            if len(obj) != len(pairs):
+                raise ValueError("筛选字段重复。")
+            return obj
+
+        try:
+            return json.loads(value, object_pairs_hook=unique_fields)
+        except RecursionError:
+            raise ValueError("筛选对象嵌套过深。") from None
 
     @field_validator("scope")
     @classmethod
