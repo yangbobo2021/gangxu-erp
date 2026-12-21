@@ -80,27 +80,8 @@ def source_map(doc):
 
 def _amounts(doc):
     texts = source_map(doc)
-    values = first.observe(texts)
-    # A spreadsheet cell can inherit the unit from its own column in the same worksheet only.
-    columns = {}
-    for loc in doc["locations"] if not doc["multiple"] else []:
-        key, value, label = loc["key"], loc["text"], loc["label"]
-        match = re.fullmatch(r"(.+![A-Z]+)(\d+)", label)
-        if not match:
-            continue
-        col = match[1]
-        if re.search(r"(?:总?件数|箱数).{0,3}箱", value):
-            columns[col] = ("boxes", "箱")
-        elif re.search(r"毛重.{0,3}kg", value, re.I):
-            columns[col] = ("gross_kg", "kg")
-        elif re.search(r"体积.{0,3}(?:m³|cbm)", value, re.I):
-            columns[col] = ("volume_cbm", "m³")
-        elif col in columns and re.fullmatch(r"\d{1,12}(?:\.\d{1,4})?", value):
-            field, unit = columns[col]
-            values.append(
-                dict(field=field, source=key, quote=value, value=value, offset=0, unit=unit, prior=False)
-            )
-    return values
+    cells = {loc["key"]: loc["label"] for loc in doc["locations"] if "!" in loc["label"] and loc["part"]}
+    return first.observe(texts, cells, doc.get("reference", ""))
 
 
 def _stamp(text):
@@ -338,7 +319,12 @@ def verify(d, docs, decisions, selected, checked):
     if not d.inquiry_id:
         missing = [label for k, label in LABELS.items() if k not in chosen]
         require(not missing, "尚未确认" + "、".join(missing))
-    active_options = assemble(list(pending.values()), {})["options"]
+    active_options = [
+        option
+        for doc in docs
+        if doc["status"] in {"linked", "pending"} and not doc["sealed"]
+        for option in options(doc)
+    ]
     for field, decision in chosen.items():
         original = pending[decision["document"]]
         require(decision["sha"] == original["sha"], "原件已变化。")
@@ -349,4 +335,13 @@ def verify(d, docs, decisions, selected, checked):
                 if v["field"] == field and not v["prior"] and v["received_at"] > original["received_at"]
             ]
             require(not newer, "已有更新的" + LABELS[field] + "依据，请重新核对。")
+            simultaneous = [
+                o
+                for o in active_options
+                if o["field"] == field
+                and not o["prior"]
+                and o["received_at"] == original["received_at"]
+                and _equivalent(field, o["value"]) != _equivalent(field, decision["value"])
+            ]
+            require(not simultaneous, "同一时刻的依据有差异，请另核实。")
     return {k: v["value"] for k, v in chosen.items()}

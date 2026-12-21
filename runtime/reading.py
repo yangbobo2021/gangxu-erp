@@ -21,6 +21,7 @@ def _scope(a, r):
     return {
         "authorised": authorized,
         "party_sha": hashlib.sha256(json.dumps(party, sort_keys=True).encode()).hexdigest(),
+        "references": sorted({d.reference for d in records if d.reference}),
         "jobs": {str(d.pk): d.job.version for d in records},
     }
 
@@ -74,7 +75,7 @@ def step(team, engine, transport=None):
         try:
             answer = engine.propose(first.skill(), context)
             usage = answer.invocation
-            result = first.verify(answer.data, context["sources"])
+            result = first.verify(answer.data, context["sources"], ticket["cells"], ticket["reference"])
             if result["items"]:
                 state, detail = "ready", "已生成待核候选，未改变正式业务。"
             else:

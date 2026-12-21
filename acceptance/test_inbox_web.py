@@ -140,3 +140,21 @@ class InboxWeb(Browser):
         finance.locator(".in-ticket").click()
         expect(finance.locator(".in-mails")).to_contain_text("7971.20")
         self.assertEqual(self.db(Arrival.objects.count), 3)
+
+    def test_selecting_the_same_item_cannot_erase_work_with_a_delayed_response(self):
+        self.receive(pair())
+        self.login("su")
+        p = self.p
+        pending = []
+        p.route("**/api/inbox", lambda route: pending.append(route), times=1)
+        p.locator(".in-ticket.current").click()
+        # Reloading the same selection must not leave an outstanding replace-in-place request.
+        expected = "核实原文，暂未提交"
+        p.get_by_label("核对依据", exact=True).fill(expected)
+        p.get_by_label("采用毛重", exact=True).check()
+        if pending:
+            with p.expect_response("**/api/inbox"):
+                pending[0].continue_()
+            expect(p.locator(".in-ticket.current")).to_be_enabled()
+        expect(p.get_by_label("核对依据", exact=True)).to_have_value(expected, timeout=800)
+        expect(p.get_by_label("采用毛重", exact=True)).to_be_checked()

@@ -51,16 +51,32 @@ def audience(parts, evidence, gaps):
     return any(p["mime"] != "message/rfc822" and not SHIPPING.search(compact(p["text"])) for p in parts)
 
 
+_SEPARATOR = re.compile(
+    r"^[-—_]{2,}\s*(?:forwarded(?:\s+message)?|original message|转发(?:的邮件|邮件)?|原始邮件)\s*[-—_]{2,}$",
+    re.I,
+)
+_HEADER = re.compile(
+    r"^(?:from|sent|date|to|cc|subject|发件人|收件人|抄送|主题|发送时间|日期)\s*[:：]", re.I
+)
+
+
+def _quote(suffix):
+    """Remove only a transport separator and header block. Keep any changes after the quote."""
+    lines = suffix.splitlines()
+    if lines and _SEPARATOR.fullmatch(lines[0].strip()):
+        lines = lines[1:]
+        while lines and (not lines[0].strip() or _HEADER.match(lines[0].strip())):
+            lines = lines[1:]
+    return "\n".join(re.sub(r"^[\s>＞]+", "", s) for s in lines)
+
+
 def duplicated(doc, prior, current):
     """An inline copy needs positive provenance, equal content and no additional attachment."""
     parent, inconsistent = thread(bytes(doc.raw))
     if not parent or inconsistent or parent != prior.mime_id or parent == doc.mime_id:
         return None
-    if not current and not FORWARD_TITLE.match(doc.subject):
-        # An empty cover and a plain reply can be an implicit reference, not an instruction.
-        return "review"
     suffix = doc.body[len(current) :].strip()
-    quoted = "\n".join(re.sub(r"^[\s>＞]+", "", s) for s in suffix.splitlines())
+    quoted = _quote(suffix)
     clean_quote = re.sub(r"\s+", "", quoted)
     original = re.sub(r"\s+", "", prior.body)
     if not original or not clean_quote or clean_quote not in original:
@@ -70,7 +86,12 @@ def duplicated(doc, prior, current):
     if attachments - prior_parts:
         return None
     cover = compact(current)
-    if clean_quote == original and (not cover or len(cover) <= 96 and COVER.fullmatch(cover)):
+    same_title = compact(FORWARD_TITLE.sub("", doc.subject)) == compact(prior.subject)
+    if (
+        same_title
+        and clean_quote == original
+        and (not cover or len(cover) <= 96 and COVER.fullmatch(cover))
+    ):
         return "same"
     if FORWARD_TITLE.match(doc.subject) and not re.search(
         r"\d|更正|取消|暂停|改为|调整|改动|另请|新增.{0,8}(?:时间|费用)|instead|revise", current, re.I

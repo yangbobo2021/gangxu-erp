@@ -132,3 +132,23 @@ class Custody(TestCase):
         self.assertEqual(Arrival.objects.values("canonical").distinct().count(), 3)
         self.assertEqual(Reading.objects.count(), 3)
         self.assertTrue(all(r["pending_count"] for r in rows(self.su)))
+
+    def test_forward_separator_is_metadata_but_a_postscript_is_not(self):
+        same = forward(
+            self.first,
+            "原信转发。\n----- Forwarded message -----",
+            "Fwd: 询价 PN-308",
+            attachment=self.pack,
+        )
+        postscript = message_from_bytes(same, policy=policy.SMTP)
+        postscript.replace_header("Message-ID", "<postscript@relay.example>")
+        part = postscript.get_body(("plain",))
+        part.set_content(part.get_content() + "\n另外还有三箱，请另核。")
+        intake.collect("SHA-A", Timeline(self.first, same, postscript.as_bytes()))
+        self.assertEqual(
+            Arrival.objects.get(uid="2").canonical_id, Arrival.objects.get(uid="1").document_id
+        )
+        self.assertEqual(
+            Arrival.objects.get(uid="3").canonical_id, Arrival.objects.get(uid="3").document_id
+        )
+        self.assertEqual(Reading.objects.count(), 2)

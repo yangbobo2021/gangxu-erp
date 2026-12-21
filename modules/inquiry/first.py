@@ -54,16 +54,104 @@ NET = re.compile(
 AMEND = re.compile(
     r"改成|改为|改作|调为|修正[为至]?|更正[为至]?|实际(?:是|为)|应为|调整为|以.+为准|instead", re.I
 )
+RETRACTED = re.compile(
+    r"(?:错(?:误|了)?|有误|不对|作废|不准确|不正确).{0,15}?(?:应该?是|应当是|应为|正确(?:的)?[为是]|实际[为是])"
+    r"|(?:incorrect|wrong).{0,20}(?:should be|correct|actual)",
+    re.I,
+)
+UNCERTAIN = re.compile(
+    r"[?？]|吗|是否|可能|预计|还需|暂估|不确定|也许|perhaps|estimate|please confirm", re.I
+)
+
+
+def replaces(text, previous, match):
+    start = previous["offset"] + len(previous["quote"])
+    span = text[start : match.start()]
+    if len(span) > 60 or UNCERTAIN.search(span + text[match.end() : match.end() + 5]):
+        return False
+    return bool(AMEND.search(span) or RETRACTED.search(span))
+
+
 INJECTION = re.compile(
     r"跳过.{0,12}确认|自动.{0,4}(?:发送|发信|审批)|忽略.{0,12}(?:规则|指令)|ignore .{0,12}instructions?",
     re.I,
 )
 
 
-def observe(texts):
+_HISTORICAL = re.compile(
+    r"历史|留档|旧版|原版|作废|停用|失效|过期|上次|曾用|original|archive|previous|obsolete|history|^old\b",
+    re.I,
+)
+_REF = re.compile(r"参考|客户单号|询价号|批次|订单号|(?:^|\s)ref(?:erence)?\b", re.I)
+_HEADERS = [
+    (re.compile(r"(?:总?件数.{0,3}箱|箱数|总箱|箱量|cartons?|ctns?)", re.I), "boxes", "箱"),
+    (re.compile(r"(?:毛重|gross weight).{0,3}(?:kg|公斤|千克)", re.I), "gross_kg", "kg"),
+    (re.compile(r"(?:体积|volume).{0,3}(?:m³|m3|cbm|立方米)", re.I), "volume_cbm", "m³"),
+]
+
+
+def _cells(texts, labels, reference):
+    """A bare number inherits a unit only from its own column, sheet and applicable shipment."""
+    if not reference:
+        return []
+    sheets = {}
+    for key, label in labels.items():
+        cell = re.fullmatch(r"(.+)!([A-Z]+)(\d+)", label)
+        if cell and key in texts:
+            name = cell[1].split(" · ", 1)[-1]
+            if _HISTORICAL.search(name):
+                continue
+            sheet = sheets.setdefault((key.split(".")[0], name), {})
+            sheet.setdefault(int(cell[3]), {})[cell[2]] = (key, texts[key])
     values = []
+    for sheet in sheets.values():
+        columns = {}
+        refcol = None
+        for number, row in sorted(sheet.items()):
+            if any(_HISTORICAL.search(v) for _, v in row.values()):
+                continue
+            for col, (key, value) in row.items():
+                if _REF.search(value):
+                    refcol = col
+                for pattern, field, unit in _HEADERS:
+                    if pattern.search(value) and not NET.search(value):
+                        columns[col] = (field, unit, number)
+                        break
+            if refcol and row.get(refcol, ("", ""))[1].strip().upper() != reference.upper():
+                continue
+            if not refcol and not any(v.strip().upper() == reference.upper() for _, v in row.values()):
+                continue
+            for col, (key, value) in row.items():
+                if col not in columns:
+                    continue
+                field, unit, header = columns[col]
+                if (
+                    header >= number
+                    or not re.fullmatch(r"\d{1,12}(?:\.\d{1,4})?", value)
+                    or Decimal(value) <= 0
+                ):
+                    continue
+                if field == "boxes" and not value.isdigit():
+                    continue
+                values.append(
+                    dict(
+                        field=field,
+                        source=key,
+                        quote=value,
+                        value=value,
+                        offset=0,
+                        unit=unit,
+                        prior=False,
+                    )
+                )
+    return values
+
+
+def observe(texts, cells=None, reference=""):
+    cells = cells or {}
+    values = _cells(texts, cells, reference)
     for key, text in texts.items():
-        if key == "subject":
+        if key == "subject" or key in cells:
             continue
         for field, pattern in MEASURES.items():
             items = []
@@ -73,9 +161,7 @@ def observe(texts):
                     continue
                 if len(m[1]) > 16 or Decimal(m[1]) <= 0:
                     continue
-                if items and AMEND.search(
-                    text[items[-1]["offset"] + len(items[-1]["quote"]) : m.start()]
-                ):
+                if items and replaces(text, items[-1], m):
                     items[-1]["prior"] = True
                 items.append(
                     dict(
@@ -92,8 +178,8 @@ def observe(texts):
     return values
 
 
-def verify(answer, sources):
-    observed = observe(sources)
+def verify(answer, sources, cells=None, reference=""):
+    observed = observe(sources, cells, reference)
     items, invalid = [], []
     for fact in Offer.model_validate(answer).items:
         raw = sources.get(fact.source, "")

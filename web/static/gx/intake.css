@@ -118,7 +118,8 @@
 #in-edit :is(input,textarea,select){scroll-margin-block:72px 92px}
 .in-provenance small{overflow-wrap:anywhere}
 .in-zoom{overflow:auto;max-height:70dvh}
-.in-zoom img{display:block;max-width:none}
+.in-zoom img{display:block;max-width:100%;margin-inline:auto}
+.in-zoom.full img{max-width:none}
 #sheet:has(.in-zoom){width:min(1000px,96vw)}
 .in-preview p,.in-preview .facts,.in-log p{margin:12px 0}
 .in-log section{border-bottom:1px solid var(--line);padding:15px 0}

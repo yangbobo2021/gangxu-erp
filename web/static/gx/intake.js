@@ -30,7 +30,7 @@ export async function open(me,fail){
 }
 
 async function poll(){
-  if(!s||document.hidden||!$("#inbox")||s.polling)return;
+  if(!s||document.hidden||!$("#inbox")||s.polling||s.refreshing)return;
   const active=s;
   const guard=generation;
   active.polling=true;
@@ -59,7 +59,17 @@ async function poll(){
 
 async function refresh(id,receipt=null){
   const guard=++generation;
-  const data=await api("inbox",{item:id});
+  const current=$("#inbox #work");
+  s.refreshing=true;
+  if(current)current.inert=true;
+  let data;
+  try{data=await api("inbox",{item:id});}
+  finally{
+    if(s&&guard===generation){
+      s.refreshing=false;
+      if(current)current.inert=false;
+    }
+  }
   if(guard!==generation||!s)return;
   if(s.me.id!==data.me.id||s.me.role!==data.me.role){
     stop();
@@ -255,6 +265,11 @@ async function click(action,key){
       if(dirtyCheck())await refresh(d?.id);
       break;
     case "item":
+      if(key===d?.id&&!s.refreshing){
+        if(location.pathname!=="/inbox/"+key)history.replaceState({},"","/inbox/"+key);
+        switchMode("mail");
+        return;
+      }
       if(!dirtyCheck())return;
       history.pushState({},"","/inbox/"+key);
       s.mode="mail";
@@ -280,8 +295,13 @@ async function click(action,key){
     case "photo":{
       const image=Array.from(document.querySelectorAll(".in-mails .in-photo")).find(n=>n.dataset.path.endsWith("/"+key));
       if(!image?.src)return notify("暂未取得原图，请刷新核实。");
-      modal("核对附件原图",h`<div class="in-zoom"><img alt="附件原图"></div>`);
+      modal("核对附件原图",h`<div class="in-zoom"><img alt="附件原图"></div><footer>${cmd("zoom","原始尺寸")}</footer>`);
       $(".in-zoom img").src=image.src;
+      break;
+    }
+    case "zoom":{
+      const expanded=$(".in-zoom").classList.toggle("full");
+      $("#sheet [data-in=zoom]").textContent=expanded?"适应屏幕":"原始尺寸";
       break;
     }
     case "field":{

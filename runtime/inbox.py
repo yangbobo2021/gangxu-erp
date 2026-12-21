@@ -27,6 +27,7 @@ def materials(a, d):
     for item in d.materials:
         doc = mailbox.evidence(a, item)
         if not item["sealed"] and a.role in FOLLOW:
+            doc["reference"] = d.reference
             doc["party"] = correspondent(a, doc["sender"])
             doc["issues"] = adoption.alerts(doc)
         docs.append(doc)

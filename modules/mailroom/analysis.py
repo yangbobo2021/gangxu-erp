@@ -71,7 +71,11 @@ def lease(a, r, scope):
     if r.document.category != "client" or not intact(r):
         return end(r, "manual", "需复核原件和可用范围。"), None
     inputs = {x["key"]: x["text"] for x in r.locations if x["text"]}
-    if not inputs.get("body") or sum(len(x.encode()) for x in inputs.values()) > 9500:
+    cells = {x["key"]: x["label"] for x in r.locations if "!" in x["label"] and x["part"]}
+    if (
+        not inputs.get("body")
+        or sum(len(x.encode()) for x in [*inputs.values(), *cells.values()]) > 9500
+    ):
         return end(r, "manual", "材料长度或类型超出委托范围，请核对完整原件。"), None
     before = _state(r)
     r.state = "running"
@@ -82,7 +86,10 @@ def lease(a, r, scope):
         document=str(r.document_id),
         attempt=r.scope["attempt"],
         sha=r.document.sha,
+        cells=cells,
+        reference=scope["references"][0] if len(scope["references"]) == 1 else "",
         context={
+            **({"cells": cells} if cells else {}),
             "sources": inputs,
             "received_at": iso(r.document.received_at),
             "timezone": "Asia/Shanghai",

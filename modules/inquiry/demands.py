@@ -54,8 +54,26 @@ def save(d, prior, source, reason, at=None):
     return Change("demand", str(d.id), d.job.version, prior, snapshot(d), source, reason, at)
 
 
+OTHER_ID = re.compile(
+    r"(?:唛头|设备(?:号|编号)?|箱号|型号|序列号|航班(?:号)?|发票号|账单号|运单号|车牌|货号|"
+    r"mark|model|serial(?: number)?|flight|awb|sku)\s*(?:更正|修正|调整|改)?[为是至]?\s*[:：#]?\s*$",
+    re.I,
+)
+OTHER_BATCH = re.compile(
+    r"另(?:一|有一|外一)?(?:批|票)|新(?:批次|一票|一批)|借用.{0,8}(?:主题|标题)|separate (?:lot|shipment)",
+    re.I,
+)
+
+
 def _keys(text):
-    return list(dict.fromkeys(t.upper() for t in TOKEN.findall(text) if not IGNORE.fullmatch(t)))
+    keys = []
+    for match in TOKEN.finditer(text):
+        if IGNORE.fullmatch(match[0]) or OTHER_ID.search(
+            text[max(0, match.start() - 24) : match.start()]
+        ):
+            continue
+        keys.append(match[0].upper())
+    return list(dict.fromkeys(keys))
 
 
 def _address(a, source, party):
@@ -70,8 +88,12 @@ def _address(a, source, party):
     refs = _keys(body)
     header = _keys(subject)
     # Explicit clauses in the new message take precedence over an inherited subject.
-    names = [k for k in refs if k in known]
-    names = names or [k for k in header if k in known] or header or refs
+    # New references do not yet exist in the database. Never let the mere existence of
+    # yesterday's subject override an unquoted request for another shipment.
+    names = refs or ([] if OTHER_BATCH.search(body) else header)
+    if source["restricted"]:
+        # Billing and POD identifiers must never become a new sales reference.
+        names = [k for k in names if k in known] or [k for k in header if k in known]
     if not names:
         return [("", body)]
     if len(names) == 1:
