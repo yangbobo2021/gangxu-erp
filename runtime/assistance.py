@@ -145,6 +145,10 @@ def format_issue(error):
         name = next((p for p in reversed(item["loc"]) if p in labels), None)
         if item["type"] == "extra_forbidden":
             reason = "含未声明的参数"
+        elif name == "tasks" and item["type"] in {"missing", "too_short"}:
+            loc = item["loc"]
+            number = f"第 {loc[1] + 1} 段" if len(loc) > 1 and isinstance(loc[1], int) else "片段"
+            reason = number + "缺少查询、视图操作或办理限制"
         elif name == "columns" and item["type"] == "too_long":
             reason = f"比选最多 {item['ctx']['max_length']} 列"
         else:
