@@ -160,16 +160,48 @@ class Proposal(InquiryReview):
     )
 
 
-def skill(*, editable=False):
+class FullReview(InquiryReview):
+    # The SDK rebuilds tools from field annotations. Keep unexpected restrictions
+    # readable for independent verification, but never advertise them as a choice.
+    row_filter: Literal["all"] | SkipJsonSchema[RowRestriction | Literal["eligible", "blocked"]] = Field(
+        default="all",
+        validation_alias=AliasChoices("row_filter", "scope"),
+        description='本轮只可用字符串 "all"，建议省略该参数。',
+    )
+
+    @classmethod
+    def model_json_schema(cls, **kwargs):
+        # Clients read the same type catalogue for saved answers on every turn.
+        # Only the current properties are callable, and only those reach the SDK.
+        schema = super().model_json_schema(**kwargs)
+        catalogue = InquiryReview.model_json_schema(**kwargs)
+        schema.setdefault("$defs", {}).update(catalogue["$defs"])
+        return schema
+
+
+class FullProposal(FullReview, Proposal):
+    pass
+
+
+def skill(*, editable=False, can_filter=True):
     md = Path(__file__).parent / "skills/desk/SKILL.md"
     public, boundary, editing = md.read_text().partition("\n## 草稿参数\n")
     if not boundary:
         raise ValueError("缺少草稿参数边界。")
+    schema = Proposal if editable else InquiryReview
+    before, marker, rest = public.partition("\n## 限定行范围\n")
+    if not marker:
+        raise ValueError("缺少行筛选边界。")
+    if not can_filter:
+        schema = FullProposal if editable else FullReview
+        public = before + '\n本轮不缩小行范围。省略 row_filter 或填字符串 "all"，按当前权限核对全部回价。'
+    else:
+        public = before + "\n" + rest
     text = public + (
         "\n" + editing if editable else "\n当前只可查询。需要预填时只标明该诉求，不提供编辑参数。"
     )
     return Skill.from_markdown(
-        "organize_inquiry", "逐问查询并安排工作区", text, Proposal if editable else InquiryReview
+        "organize_inquiry", "逐问查询并安排工作区", text, schema
     )
 
 
@@ -306,28 +338,37 @@ def comparison_sources(facts, rates):
     return list(sources.values())
 
 
+def filter_evidence(parts):
+    """Conservative display operators only. Never infer a task or eligibility from text."""
+    permitted = set()
+    for part in parts.values():
+        clause = part.strip(" \r\n\t，、。！？?,!；;")
+        if re.fullmatch(
+            r"请?\s*(?:在?(?:比选)?表格?[中里内]?)?\s*(?:只|仅)\s*"
+            r"(?:保留|留|列出?|看|显示|展示|含)(?!.*[列栏]$).+",
+            clause,
+        ):
+            permitted.add(clause)
+    return permitted
+
+
 def comparison_scope(question, plan):
     restriction = plan.row_filter
     if not isinstance(restriction, RowRestriction):
         return restriction, False
     quote = restriction.instruction
     require(quote in question, "筛选未对应本次原话。")
-    # A verbatim span can still combine a question, a price and a prohibition.
-    clause = quote.strip(" ，、。！？?,!；;")
-    if clause and not re.search(r"[。！？?!；;\n]", clause):
-        # Some read-only comparisons carry a typed restriction without a layout task.
-        # Validate an explicit, standalone limiter in the original. Never derive
-        # eligibility, the filter direction or a new task from the user's words.
-        standalone = any(
-            part.strip().removeprefix("请").strip() == clause.removeprefix("请").strip()
-            for part in re.split(r"[，,。！？?!；;\n]", question)
-        )
-        limited = clause.removeprefix("请").strip().startswith(("只", "仅"))
+    # A copied question or an instruction to show all rows is not authority to hide rows.
+    clause = quote.strip(" \r\n\t，、。！？?,!；;")
+    read_only = not any("prefill" in goal.tasks for goal in plan.goals)
+    for authorized in filter_evidence(question_parts(question)):
+        if not clause or not authorized.endswith(clause):
+            continue
+        if not re.search(r"(?:只|仅)", clause):
+            continue
         for goal in plan.goals:
-            if clause not in goal.part or (limited and not standalone):
-                continue
-            if "arrange" in goal.tasks or (
-                "compare" in goal.tasks and limited and not any("prefill" in g.tasks for g in plan.goals)
+            if authorized in goal.part and (
+                "arrange" in goal.tasks or (read_only and "compare" in goal.tasks)
             ):
                 return restriction.only, False
     require(any("compare" in g.tasks for g in plan.goals), "请单独说明筛选范围。")

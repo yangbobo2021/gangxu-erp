@@ -198,7 +198,10 @@ def context(a, req, *, validate=True):
         "focus": [r["code"] for r in facts["rates"] if r["link"] == view.get("link")],
         "can_prefill": screen.can_edit(a, q),
     }
-    return scope, screen.skill(editable=data["can_prefill"]), data
+    skill = screen.skill(
+        editable=data["can_prefill"], can_filter=bool(screen.filter_evidence(data["parts"]))
+    )
+    return scope, skill, data
 
 
 def formulate(a, job, plan):
