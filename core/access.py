@@ -101,7 +101,35 @@ def record(a, name, key, digest, ticket, plan):
     except signing.BadSignature:
         require(False, "预览无效或已过期，请重新预览。")
     require(actual == _signature(a, name, digest, plan.impact), "预览依据变化，请重新预览。")
-    changes = plan.apply()
+    return _persist(a, name, key, digest, plan.apply())
+
+
+@contextmanager
+def receiver(team_code, *, install=False):
+    """A separate, non-login principal. Bound to one office, never a staff proxy."""
+    from django.contrib.auth import get_user_model
+
+    with transaction.atomic():
+        team = Team.objects.select_for_update().get(pk=team_code)
+        service = Member.objects.select_related("user").filter(team=team, role="receiver").first()
+        if install and service is None:
+            user = get_user_model().objects.create_user(f"gx-inbound-{team_code}", is_active=False)
+            service = Member.objects.create(team=team, user=user, name="收件服务", role="receiver")
+        allowed(service and service.enabled and not service.user.is_active)
+        yield Actor(team.pk, service.pk, service.role, service.name, team.exercise_at or timezone.now())
+
+
+def received(a, action, changes):
+    from hashlib import sha256
+    from uuid import uuid4
+
+    allowed(a.role == "receiver" and transaction.get_connection().in_atomic_block)
+    allowed(action in {"grant", "receive", "read", "inventory"})
+    digest = sha256(str([(c.kind, c.object, c.version, c.source) for c in changes]).encode()).hexdigest()
+    return _persist(a, "intake." + action, "worker-" + uuid4().hex, digest, changes)
+
+
+def _persist(a, name, key, digest, changes):
     require(changes, "操作没有产生可核实的结果。")
     entry = changes[0]
     receipt = Receipt(

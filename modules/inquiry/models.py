@@ -47,3 +47,18 @@ class Inquiry(models.Model):
             models.CheckConstraint(condition=~Q(pending=F("owner")), name="distinct_pending_owner"),
         ]
         indexes = [models.Index(fields=["team", "due_at"])]
+
+
+class Demand(models.Model):
+    """A bounded customer need. Each document has its own status within this scope."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4)
+    job = models.OneToOneField("core.Job", on_delete=models.PROTECT)
+    customer_code = models.CharField(max_length=48, blank=True)
+    reference = models.CharField(max_length=48, blank=True)
+    inquiry = models.ForeignKey(Inquiry, null=True, on_delete=models.PROTECT)
+    materials = models.JSONField(default=list)
+    decisions = models.JSONField(default=dict)
+
+    class Meta:
+        indexes = [models.Index(fields=["customer_code", "reference"])]

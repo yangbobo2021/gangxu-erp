@@ -9,7 +9,7 @@ from uuid import UUID
 from pydantic import Field
 
 from core import access
-from . import buying, assistance, changes, discovery, readmodels, verification
+from . import inbox, intake, buying, assistance, changes, discovery, readmodels, verification
 from modules.parties import api as parties
 from core.access import principal as principal
 from core.contracts import Action, Input, LEAD, Plan, READ, Text, Version, allowed, found, iso
@@ -28,7 +28,26 @@ class Suspend(Input):
 def suspend(a, p):
     member = access.suspension(a, p.member, p.substitute, p.reason)
     transfer = inquiry.replace_person(a, p.member, p.substitute, p.reason)
-    return Plan(member.title, member.impact | transfer.impact, lambda: transfer.apply() + member.apply())
+    if not mail.mailbox.configured(a):
+        return Plan(
+            member.title, member.impact | transfer.impact, lambda: transfer.apply() + member.apply()
+        )
+    versions, move = inquiry.demands.replace_plan(a, p.member, p.substitute)
+    duty = mail.mailbox.box(a)
+    sub = access.colleague(a, p.substitute)
+
+    def apply():
+        changes = transfer.apply() + move(p.reason)
+        changes += mail.mailbox.replace_duty(a, p.member, sub, p.reason)
+        return changes + member.apply()
+
+    return Plan(
+        member.title,
+        member.impact
+        | transfer.impact
+        | {"jobs": versions, "duty": duty.duty.name, "grant": duty.version},
+        apply,
+    )
 
 
 SUSPEND = Action(
@@ -69,7 +88,16 @@ PARTY = Action(
 )
 ACTIONS = {
     act.name: act
-    for act in (*inquiry.ACTIONS, *MAIL, *buying.ACTIONS, *verification.ACTIONS, SUSPEND, PARTY)
+    for act in (
+        *inquiry.ACTIONS,
+        *intake.ACTIONS,
+        *inbox.ACTIONS,
+        *MAIL,
+        *buying.ACTIONS,
+        *verification.ACTIONS,
+        SUSPEND,
+        PARTY,
+    )
 }
 
 
@@ -83,6 +111,8 @@ class Confirmation(Request):
 
 
 def execute(a, name, mode, body):
+    if name.startswith("intake."):
+        allowed(mail.mailbox.configured(a))
     action = found(ACTIONS.get(name))
     allowed(a.role in action.roles)
     envelope = (Request if mode == "preview" else Confirmation).model_validate(body)
@@ -94,6 +124,10 @@ def execute(a, name, mode, body):
         if result:
             return result
     plan = action.prepare(a, payload)
+    if name in {"inquiry.accept", "inquiry.decline", "inquiry.assign"}:
+        plan = intake.handover(a, plan, payload)
+    if name == "inquiry.register" and mail.mailbox.configured(a):
+        intake.check_manual(a, payload)
     if mode == "preview":
         return access.preview(a, action, digest, plan)
     return access.record(a, name, envelope.key, digest, envelope.ticket, plan)
@@ -115,6 +149,10 @@ class Trail(Input):
 
 def events(a, body):
     req = Trail.model_validate(body)
+    if req.kind == "demand":
+        allowed(mail.mailbox.configured(a))
+        inquiry.demands.one(a, req.object)
+        return access.history(a, "demand", str(req.object))
     if req.kind in {"selection", "rate_check"}:
         allowed(a.role in PROCURE or a.role == "sales")
         if req.kind == "selection":
@@ -147,8 +185,9 @@ def identity(a):
         "at": iso(a.at),
         "members": access.colleagues(a),
         "sources": mail.available(a),
+        "inbox": a.role in inbox.ROLES and mail.mailbox.configured(a),
         "skills": list(assistance.discover(a)),
-        "actions": [op.name for op in ACTIONS.values() if a.role in op.roles],
+        "actions": [op.name for op in ACTIONS.values() if discovery.available_to(a, op)],
     }
 
 

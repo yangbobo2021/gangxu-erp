@@ -1,0 +1,238 @@
+// SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
+import {h,avatar,brand,icon,roles,stamp} from "./ui.js";
+
+const statuses={queued:"等待分析",running:"正在分析",ready:"候选已就绪",manual:"请人工核对",off:"人工办理",isolated:"受限",unknown:"结果不明",stale:"迟到未采用",rejected:"未通过校验"};
+const fields={gross_kg:"毛重",volume_cbm:"体积",boxes:"件数",ready_at:"货好时间",preference:"客户要求",route:"航线",service:"服务范围",cargo:"品名",origin:"起运地",destination:"目的地",due_at:"回复要求",special:"特别说明",mark:"唛头",reference:"客户参考"};
+const units={gross_kg:"kg",boxes:"箱",volume_cbm:"m³"};
+const kinds={finance:"受限资料核对",unmatched:"签收待归属",escalation:"分派待办"};
+export const label=k=>fields[k]||k;
+export const text=(k,value)=>{
+  const v=String(value??"");
+  if((k==="ready_at"||k==="due_at")&&/^\d{4}-\d\d-\d\dT/.test(v))return v.slice(0,16).replace("T"," ");
+  return v&&units[k]?v.replace(/(\.\d*?)0+$/,"$1").replace(/\.$/,"")+" "+units[k]:v;
+};
+const number=i=>String(i+1).padStart(2,"0");
+export const cmd=(action,title,key="",cls="",symbol="")=>h`<button type="button" data-in="${action}" data-key="${key}" class="${cls}">${symbol?icon(symbol,16):null}${title}</button>`;
+const download=(doc,n=0)=>"/api/intake-original/"+doc+"/"+n;
+const position=(m,k)=>m.locations.find(l=>l.key===k)?.label||"原文";
+const roleName=d=>d.reference||kinds[d.purpose]||"归属待核";
+
+export function coverage(c){
+  if(!c)return h`<div class="in-status"><span class="in-dot"></span>仅显示分配给你的受限事项</div>`;
+  return h`<div class="in-status ${c.complete?"":"problem"}"><span class="in-dot"></span>
+    <b>${c.complete?"已同步":"覆盖待核"}</b>${c.total==null?"暂无清单":h`<span>${c.current?"":"上次 "}${c.received} / ${c.total} 封</span>`}
+    <span>${stamp(c.observed_at)}</span>${c.manual?h`<span>人工补入 ${c.manual}</span>`:null}
+    ${cmd("coverage","清点详情","","in-small")}</div>`;
+}
+
+export function queue(s){
+  const {records,me,item,filter,term}=s;
+  const list=records.filter(r=>(filter==="all"||(filter==="mine"?r.owner_id===me.id:
+    filter==="pending"?r.pending_id===me.id:r.pending_count>0))&&
+    [r.reference,r.customer,r.subject,r.owner].join(" ").toLowerCase().includes(term.toLowerCase()));
+  return list.length?list.map(r=>{
+    const isMe=r.pending_id===me.id;
+    const warn=r.attention;
+    return h`<button type="button" class="in-ticket ${r.id===item?.id?"current":""}" data-in="item" data-key="${r.id}" aria-pressed="${String(r.id===item?.id)}">
+      <span class="in-flex"><strong>${roleName(r)}</strong><time>${stamp(r.latest)}</time></span>
+      <span class="in-subject">${r.subject}</span>
+      <span class="in-flex"><span class="in-pill ${warn?"warn":r.pending_count?"":"neutral"}">${isMe?"待我接手":warn?"待核实":r.pending_count?r.inquiry?"有补件":"待核对":r.pending?"待接手":"已关联"}</span><span>${r.owner} · ${r.count} 份</span></span>
+    </button>`;
+  }):h`<p class="in-no">${records.length?"没有符合条件的事项":"正在等候新来件"}</p>`;
+}
+
+export function layout(s){
+  const {me,item:d}=s;
+  return h`<div id="inbox" data-mode="${s.mode}">
+    <header class="in-bar">${brand()}
+      <nav><a class="here" href="/inbox/">${icon("mail")} 主动收件</a>${me.role!=="finance"?h`<a href="/inquiries/">客户询价</a>`:null}</nav>
+      <div class="in-spacer"></div><span class="in-training">隔离演练</span><div class="profile">${avatar(me.name)}<div>${me.name}<small>${roles[me.role]} · ${me.team}</small></div>
+      <button data-act="logout" class="icon-button" aria-label="退出登录">${icon("exit")}</button></div>
+    </header>
+    <div class="in-toolbar"><div class="in-heading"><h1>收件工作台</h1><span class="in-caption">上海时间</span></div><div id="mail-status">${coverage(s.coverage)}</div>
+      <div class="in-tools">${cmd("refresh","刷新","","","sync")}${me.actions.includes("intake.import")?cmd("import","补入原信","","","plus"):null}</div>
+    </div>
+    <section id="in-new" role="status" hidden>有新来件或依据变化，当前输入已保留。${cmd("refresh","重新核对")}</section>
+    <div class="in-switch">${[["queue","事项"],["mail","原件"],["draft","核对"],["log","记录"]].map(([key,title])=>cmd("mode",title,key,key===s.mode?"current":""))}</div>
+    <div class="in-shell">
+      <aside class="in-side" aria-label="收件事项">
+        <label class="in-search">${icon("search",16)}<input id="in-search" type="search" value="${s.term}" aria-label="查找来件" placeholder="查找参考号、客户或主题"></label>
+        <div class="in-filters">${[["all","全部"],["mine","我负责"],["pending","待我接手"],["open","未决"]].map(([k,t])=>cmd("filter",t,k,k===s.filter?"current":""))}</div>
+        <div id="in-list">${queue(s)}</div>
+      </aside>
+      ${d?detail(s):h`<section class="in-blank">${icon("mail",48)}<h2>暂无待核来件</h2>
+        <p>新来件到达后，这里会显示原件和下一步。</p></section>`}
+    </div>
+  </div>`;
+}
+
+function detail(s){
+  const {item:d,me}=s;
+  const canOffer=d.owner_id===me.id||me.role==="lead";
+  return h`<main class="in-main" id="work" data-item="${d.id}" data-version="${d.version}">
+    <header class="in-case">
+      <div><div class="in-heading"><h2>${roleName(d)}</h2>${d.party.customer?h`<span>${d.party.customer} · ${d.party.contact}</span>`:null}
+        <span class="in-tag">${d.inquiry?"已登记":"待办理"}</span></div>
+        <div class="in-times"><span>主责 <b>${d.owner}</b></span>${d.pending?h`<span>待接 <b>${d.pending}</b></span>`:null}
+          <span>到件 ${stamp(d.received_at,true)}</span><span class="${d.due_at<me.at?"in-amber":""}">${d.purpose==="inquiry"?"回复":"办理"}期限 ${stamp(d.due_at,true)}</span>
+          <span class="${d.next_check<me.at?"in-amber":""}">${d.next_check<me.at?"待复查":"复查"} ${stamp(d.next_check,true)}</span></div>
+      </div><div class="in-actions">
+        ${d.inquiry?h`<a class="in-button" href="/inquiries/${d.inquiry}">打开询价 ${icon("chevron",15)}</a>`:null}
+        ${d.pending_id===me.id?[cmd("handover","退回","decline"),cmd("handover","接手","accept","primary")]:null}
+        ${canOffer&&me.role!=="finance"?cmd("handover","派发","offer","","people"):null}
+        ${canOffer?cmd("wait","约定复查","","","time"):null}
+        ${cmd("history","记录","","wide-only","stack")}
+      </div>
+    </header>
+    <div id="in-receipt" role="status">${s.receipt?h`<div class="in-done">${icon("check")} ${s.receipt.title} · 回执 ${s.receipt.id.slice(0,8)} ${cmd("history","查看记录","","in-small")}</div>`:null}</div>
+    <div class="in-panels">
+      <section class="in-mails" aria-label="原件核对">${letters(s)}</section>
+      <section class="in-review" aria-label="业务核对">${review(s)}</section>
+    </div>
+    <div class="in-mobile-log">${log(s)}</div>
+  </main>`;
+}
+
+function mark(text,focus){
+  const at=focus?text.indexOf(focus):-1;
+  return at<0?text:h`${text.slice(0,at)}<mark id="in-highlight">${focus}</mark>${text.slice(at+focus.length)}`;
+}
+
+export function letters(s){
+  const d=s.item, docs=d.materials, i=s.letter, doc=docs[i]||docs.at(-1);
+  const focus=s.focus;
+  return h`<div class="in-panel-head"><h3>${icon("mail",17)} 原始来件 <small>${docs.length} 份</small></h3>
+    ${!doc.sealed?h`<a href="${download(doc.document)}" download>下载原信</a>`:null}</div>
+    <div class="in-docs">${docs.map((m,j)=>cmd("letter",number(j)+" "+(m.sealed?"待补证":m.status==="filed"?"仅留档":m.status==="copy"?"已核转发":m.status==="possible_copy"?"疑似转发":j===0?"首封":m.status==="linked"?"已关联":"补件"),j,j===i?"current":""))}</div>
+    ${doc.sealed?h`<div class="in-pad"><h3>原件已隔离</h3><p>${doc.issues.join("。")}</p>
+    <p>本事项由 ${d.owner} 继续跟进。</p></div>`:h`
+    <article class="in-pad"><h3>${doc.subject}</h3>
+    <div class="in-meta">${doc.sender||"发件人待核"} · ${stamp(doc.received_at,true)}</div>
+    ${doc.party?.contact?h`<div class="in-identity">${icon("people",15)} ${doc.party.contact} · ${!doc.party.roles.includes("inquire")?"待核实询价权限":doc.party.roles.includes("amend")?"可询价、可更改":"可询价，需核实更改权"}</div>`:null}
+    ${doc.status==="possible_copy"?h`<section class="in-scope"><b>请核实转发是否有新要求</b><p>仅在原文一致、没有新的业务要求时归并。</p>
+      ${cmd("letter","对照原信",docs.findIndex(m=>m.document===doc.prior))}
+      ${s.me.id===d.owner_id||s.me.role==="lead"?[cmd("copy","同一来件","same"),cmd("copy","保留为补件","separate")]:null}</section>`:null}
+    ${doc.status==="copy"?h`<p class="in-scope">已核为同一来件。到达轨迹在原信中，转交原件仍可查。</p>`:null}
+    ${doc.status==="detached"?h`<p class="in-amber">此关联已解除，原始证据保留。</p>`:null}
+    <div class="in-original" id="loc-body">${mark(doc.original_body,focus?.source==="body"?focus.quote:"")}</div>
+    ${doc.multiple?h`<div class="in-scope"><b>仅核对 ${d.reference}</b><div>${doc.excerpt||"需先澄清适用范围"}</div></div>`:null}
+    ${doc.parts.map(p=>h`<div class="in-part"><div class="in-flex"><strong>${icon("file",16)} ${p.name}${doc.historical_parts?.includes(p.number)?" · 旧附件，仅供核对":""}</strong>
+      <a href="${download(doc.document,p.number)}" download>下载附件</a></div>
+      ${doc.locations.filter(x=>x.part===p.number).map(l=>h`<div class="in-fragment" id="loc-${l.key}">
+        <small>${l.label.split(" · ").slice(1).join(" · ")}</small>
+        ${l.text?h`<div>${mark(l.text,focus?.source===l.key?focus.quote:"")}</div>`:h`
+          <img class="in-photo" alt="附件原图，待人工核对" data-path="${download(doc.document,p.number)}" data-mime="${p.mime}">
+          <small>${cmd("photo","查看大图",p.number,"in-small")} 尚未自动识读，请对照原图。</small>`}</div>`)}
+      ${!doc.locations.some(l=>l.part===p.number)?h`<p class="in-amber">${doc.issues.join("。")||"无法读取附件"}</p>`:null}
+    </div>`)}
+    <details class="in-provenance"><summary>到达轨迹 ${doc.arrivals.length} 次 · 原件指纹</summary>
+      ${doc.arrivals.map(x=>h`<div><b>${x.channel==="imap"?"邮箱 · UID "+x.uid:"人工补入"}</b>　${stamp(x.received_at,true)}
+        <small>${x.reason} · ${x.owner} · ${x.sha.slice(0,14)}</small></div>`)}
+      <small>SHA-256 · ${doc.sha}</small></details>
+    ${analysis(doc)}
+    </article>`}`;
+}
+
+function analysis(doc){
+  const r=doc.reading,usage=r.usage||{};
+  return h`<details class="in-provenance"><summary>${statuses[r.state]} · ${usage.model||"处理记录"}</summary>
+    <p>${r.detail}</p>${usage.tokens?h`<small>${usage.tokens} tokens · ${(usage.elapsed_ms/1000).toFixed(1)} 秒 · ${usage.core}</small>`:null}
+    ${usage.request?h`<small>调用 ${usage.request}</small>`:null}
+    ${r.result?.items?.map(o=>h`<div class="in-fact">${label(o.field)} · ${o.value}${o.prior?"（已更正或否定，不采用）":""}
+      <small>${position(doc,o.source)} · ${o.quote}</small></div>`)}
+    ${r.result?.invalid?.map(o=>h`<small>${label(o.field)} · ${o.reason}，未采用</small>`)}
+  </details>`;
+}
+
+function differences(d,editable){
+  return Object.entries(d.draft.differences||{}).map(([k,group])=>h`<section class="in-diff">
+    <div class="in-flex"><b>${label(k)}有差异</b><small>${group.unresolved?"等客户澄清":"已有补件，请核对"}</small></div>
+    ${group.candidates.map(c=>{
+      const idx=d.materials.findIndex(x=>x.document===c.document), m=d.materials[idx];
+      const key=d.draft.options.indexOf(c);
+      const code=key>=0?key:d.draft.options.findIndex(o=>o.document===c.document&&o.source===c.source&&o.field===c.field&&o.value===c.value);
+      return h`<div class="in-diffrow">
+        ${cmd("locate",h`<strong>${text(k,c.value)}</strong><span>${number(idx)} · ${position(m,c.source)}</span>`,code,"in-quote")}
+        ${c.rejected?h`<small>已退回</small>`:editable?cmd("reject","退回 "+text(k,c.value),code,"in-small"):null}</div>`;
+    })}</section>`);
+}
+
+function fieldRow(d,k){
+  const picked=d.draft.suggestions[k],value=picked?.value||"", review=picked?.reviewed;
+  const locations=d.materials.flatMap((m,index)=>m.sealed||m.status!=="pending"?[]:
+    m.locations.filter(l=>l.text&&l.key!=="subject"&&(!m.multiple||l.key==="body")).map(l=>({
+      value:m.document+":"+l.key,title:number(index)+(l.key==="body"?" 正文":" · "+l.label),full:m.subject+" · "+l.label
+    })));
+  const selected=picked?picked.document+":"+picked.source:locations[0]?.value;
+  return h`<div class="in-field" data-field="${k}">
+    <label class="in-check"><input type="checkbox" name="use_${k}" aria-label="采用${label(k)}" ${review?"checked":""}>${label(k)}</label>
+    <div class="in-value"><input name="${k}" aria-label="${label(k)}" type="${k==="ready_at"?"datetime-local":"text"}" value="${k==="ready_at"?value.slice(0,16):value}" placeholder="待核实" autocomplete="off" maxlength="240">
+      ${units[k]?h`<span>${units[k]}</span>`:null}</div>
+    <div class="in-reference">
+      <select name="src_${k}" aria-label="${label(k)}依据">${locations.map(l=>h`<option value="${l.value}" title="${l.full}" ${selected===l.value?"selected":""}>${l.title}</option>`)}</select>
+      ${cmd("field",review?"已核":"定位",k,"in-small")}</div>
+    ${d.current?h`<small>原值　${text(k,String(d.current[k]??""))}</small>`:null}
+  </div>`;
+}
+
+function review(s){
+  const d=s.item, mine=s.me.id===d.owner_id;
+  const states=d.materials.filter(m=>!m.sealed&&m.status==="pending").map(x=>x.reading);
+  const running=states.some(r=>r.state==="running"||r.state==="queued");
+  const used=states.find(r=>r.state==="ready"&&r.usage?.model);
+  const editable=d.available.length&&d.purpose==="inquiry"&&(mine||s.me.role==="lead");
+  const attention=d.issues;
+  const notices=Array.from(new Set(states.filter(r=>!["ready","running","queued"].includes(r.state)).map(r=>r.detail)));
+  return h`<div class="in-panel-head"><h3>${icon("spark",17)} ${d.purpose!=="inquiry"?"待核事项":d.inquiry?"补件与变更":"询价草稿"}</h3>
+    <span class="in-pill">${running?"提取中":used?used.usage.model:d.inquiry&&!d.pending_count?"已关联":"人工核对"}</span></div>
+    <div class="in-pad in-review-body">
+      ${running?h`<p class="in-progress" role="status">已保存原件，后台正在提取。可以先手办。</p>`:null}
+      ${notices.map(message=>h`<div class="in-warning">${message}</div>`)}
+      ${d.recommend.name?h`<div class="in-route">${avatar(d.recommend.name)}<div><b>${d.inquiry?"当前主责":"建议接手"}　${d.recommend.name}</b><small>${d.recommend.reason}${!d.inquiry?"，接手前仍由 "+d.owner+" 负责":""}</small></div></div>`:null}
+      ${differences(d,editable)}
+      ${attention.length?h`<ul class="in-issues">${attention.map(t=>h`<li>${t}</li>`)}</ul>`:null}
+      ${!editable?h`<h3>${d.next_step}</h3>${summary(d)}`:editor(s)}
+    </div>`;
+}
+
+function summary(d){
+  const record=d.current||d.draft.suggestions||{};
+  return h`<div class="in-summary">${Object.keys(fields).filter(k=>record[k]).map(k=>h`<div><span>${label(k)}</span><b>${text(k,record[k].value||record[k])}</b></div>`)}</div>
+    ${d.inquiry?h`<a class="in-link" href="/inquiries/${d.inquiry}#sources">打开已关联原件 ${icon("chevron")}</a>`:null}`;
+}
+
+function editor(s){
+  const d=s.item;
+  return h`<form id="in-edit" data-inbox="review">
+    ${d.inquiry?h`<section class="in-scope"><strong>本次关联</strong>
+      ${d.materials.map((doc,i)=>doc.status==="pending"&&!doc.sealed?h`<label class="in-check"><input type="checkbox" name="original" value="${doc.document}" ${d.available.length===1?"checked":""}>${number(i)} · ${doc.subject}</label>`:null)}
+      <small>只修改勾选的字段。仅关联原件时，询价原值保留。</small></section>`:null}
+    <div class="in-flex in-note"><span>${d.inquiry?"逐项选择要修改的值":"勾选已核实的字段"}</span>
+      ${cmd("check-all","选用有值项","","in-small")}</div>
+    ${Object.keys(d.draft.labels).map(k=>fieldRow(d,k))}
+    ${!d.inquiry?h`<label>确认登记后派给<select name="assignee">
+      <option value="">由当前主责继续跟进</option>
+      ${people(s,d.pending_id||d.recommend.id)}</select></label>`:null}
+    <label>核对依据<textarea name="reason" rows="2" maxlength="240" placeholder="说明核对过程，以及手改或退回的原因" required></textarea></label>
+    <div class="in-inline" role="alert"></div>
+    <div class="in-bottom"><button type="submit" name="method" value="partial">保存部分核对</button>
+      <button class="primary" type="submit" name="method" value="confirm">${d.inquiry?"预览关联":"预览登记"} ${icon("chevron",15)}</button></div>
+  </form>`;
+}
+
+export function people(s,selected){
+  return s.me.members.filter(p=>["lead","sales","duty"].includes(p.role)&&p.id!==s.item.owner_id)
+    .map(p=>h`<option value="${p.id}" ${selected===p.id?"selected":""}>${p.name} · ${roles[p.role]}</option>`);
+}
+
+export function log(s){
+  return h`<div class="in-log">${[...s.events].reverse().map(e=>{
+    const rows=Object.values(e.after.decisions?.accepted||{}).filter(c=>c.reason===e.reason);
+    const refused=(e.after.decisions?.rejected||[]).filter(c=>c.reason===e.reason);
+    return h`<section><div class="in-flex"><b>${e.actor} · ${e.reason}</b><small>${stamp(e.at,true)}</small></div>
+      <p>主责 ${e.after.owner}　${e.after.pending?"待接 "+e.after.pending:""}　${e.after.materials.length} 份原件</p>
+      ${rows.map(x=>h`<div>${label(x.field)} · ${x.mode==="manual"?"手工核实":"已采用"} ${text(x.field,x.value)} <small>${x.quote}</small></div>`)}
+      ${refused.map(x=>h`<div>退回 ${label(x.field)} · ${text(x.field,x.value)}　${x.quote}</div>`)}
+      <small>版本 ${e.version} · 回执 ${e.receipt}</small></section>`;
+  })}</div>`;
+}

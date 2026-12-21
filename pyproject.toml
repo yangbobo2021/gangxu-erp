@@ -4,7 +4,10 @@ version = "0.1.0"
 description = "港序 · 货代询价工作台"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "defusedxml>=0.7.1,<0.8",
     "Django==5.2.20",
+    "openpyxl>=3.1.5,<3.2",
+    "pillow>=12.0,<13",
     "psycopg[binary]==3.3.10",
     "pydantic>=2.12,<3",
     "pypdf==7.3.1",

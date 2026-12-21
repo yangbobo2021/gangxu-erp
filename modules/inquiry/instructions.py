@@ -45,6 +45,27 @@ _SERVICE = re.compile(
 )
 
 
+# "Date unchanged, weight revised" still includes a positive instruction.
+_CHANGE = re.compile(
+    r"改[成为到至]|修[订改]|更[改正新]|调整|增加|减少|变更|取消|暂停|撤回|要求|恢复|"
+    r"\d\s*(?:kg|公斤|千克|箱|件|方|m³|cbm)|\d{1,2}:\d{2}|\b(?:change|revise|update)\b",
+    re.I,
+)
+_ARCHIVE = re.compile(
+    r"(?:仅|只|供|作|用于)?(?:留档|存档|备查)|旧附件|老附件|for (?:your )?records?", re.I
+)
+
+
+def unchanged(text):
+    if not _UNTOUCHED.search(text):
+        return False
+    return not _CHANGE.search(_UNTOUCHED.sub("", text))
+
+
+def for_records(title, body):
+    return bool(_ARCHIVE.search(title + "\n" + body) and unchanged(body))
+
+
 def scope(reference, doc):
     """Return active, unrelated or ambiguous. An attachment alone cannot assign a change."""
     exact = re.escape(reference)
@@ -67,8 +88,8 @@ def scope(reference, doc):
     active = set()
     for i, m in enumerate(matches):
         stop = matches[i + 1].start() if i + 1 < len(matches) else len(text)
-        clause = re.split(r"[，。；;,\n]", text[m.end() : stop].strip(" ：:"))[0]
-        if not _UNTOUCHED.search(clause):
+        clause = re.split(r"[。；;\n]", text[m.end() : stop].strip(" ：:"))[0]
+        if not unchanged(clause):
             active.add(m[0].casefold())
     if expected not in active:
         return "unrelated"

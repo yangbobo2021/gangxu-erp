@@ -25,6 +25,7 @@ from core.contracts import (
     iso,
     require,
 )
+from . import mailbox as mailbox, analysis as analysis
 from .message import digest, extract, headers, thread
 from .models import Document, Link, Part
 
@@ -48,12 +49,16 @@ def _permitted_slots(a):
     # Files in the training inbox are individually authorized by checksum, team and clock.
     if a.team != settings.GX_BATCH_TEAM:
         return
+    active = mailbox.configured(a)
+    history = getattr(settings, "GX_HISTORICAL_REPLIES", ())
     for name, sha in settings.GX_MAIL_BATCH.items():
-        if name in settings.GX_HIDDEN:
+        if name in settings.GX_HIDDEN or (active and name not in history):
             continue
         raw = (settings.GX_SOURCE_DIR / name).read_bytes()
         require(digest(raw) == sha, "演练原件指纹不符。")
         msg, info = _parse(raw, settings.GX_DOMAIN, settings.GX_BUY_MAILBOX)
+        if active and info["category"] != "reply":
+            continue
         if info["received_at"] > a.at:
             continue
         if a.role not in (PROCURE if info["category"] == "supplier" else FOLLOW):
@@ -75,7 +80,11 @@ def available(a):
 
 def _visible(a):
     allowed(a.role in READ)
-    links = Link.objects.filter(document__team_id=a.team).select_related("document")
+    links = (
+        Link.objects.filter(document__team_id=a.team)
+        .exclude(document__category="restricted")
+        .select_related("document")
+    )
     if a.role not in COST:
         links = links.exclude(document__category="supplier")
     return links
@@ -250,4 +259,22 @@ def topic(project):
         READ,
         project,
         ("mail.link", "mail.unlink"),
+    )
+
+
+def bind(a, inquiry, document, reason):
+    previous = Link.objects.filter(
+        document_id=document, inquiry=inquiry, document__team_id=a.team
+    ).first()
+    before = _record(previous) if previous else {}
+    relation = mailbox.attach(a, inquiry, document)
+    return Change(
+        "link",
+        str(relation.pk),
+        relation.version,
+        before,
+        _record(relation),
+        relation.document.sha,
+        reason,
+        relation.document.received_at,
     )

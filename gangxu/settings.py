@@ -46,12 +46,16 @@ MIDDLEWARE = [
 ]
 TEMPLATES = [{"BACKEND": "django.template.backends.django.DjangoTemplates", "APP_DIRS": True}]
 STATIC_URL = "/assets/"
+# JSON carries at most one 2 MB synthetic RFC822 original as base64.
+DATA_UPLOAD_MAX_MEMORY_SIZE = 3_000_000
 SESSION_COOKIE_NAME = "gx_r0_sid"
 CSRF_COOKIE_NAME = "gx_r0_csrf"
 SESSION_COOKIE_SAMESITE = CSRF_COOKIE_SAMESITE = "Strict"
 
 GX_SOURCE_DIR = ROOT / "acceptance" / "fixtures"
 GX_BATCH_TEAM = "SHA-A"
+GX_INBOX_CONFIGURED = bool(os.environ.get("GX_INBOX"))
+GX_HISTORICAL_REPLIES = frozenset()
 GX_DOMAIN = "cypress-forwarding.example"
 GX_BUY_MAILBOX = "rates@cypress-forwarding.example"
 GX_HIDDEN = {"13-alternative-input.eml", "14-alternative-A.eml", "15-preference.eml", "16-wording.eml"}

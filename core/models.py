@@ -129,3 +129,27 @@ class Workspace(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["actor", "role", "team", "inquiry"], name="private_desk")
         ]
+
+
+class Job(models.Model):
+    """A company obligation, independent of an employee session or a model attempt."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4)
+    team = models.ForeignKey(Team, on_delete=models.PROTECT)
+    version = models.PositiveIntegerField(default=1)
+    purpose = models.CharField(max_length=40)
+    owner = models.ForeignKey(Member, on_delete=models.PROTECT, related_name="+")
+    pending = models.ForeignKey(Member, on_delete=models.PROTECT, related_name="+", null=True)
+    opened_at = models.DateTimeField()
+    due_at = models.DateTimeField()
+    next_check = models.DateTimeField()
+    state = models.CharField(max_length=24, default="open")
+    outcome = models.CharField(max_length=120, blank=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["team", "owner", "state", "next_check"])]
+        constraints = [
+            models.CheckConstraint(
+                condition=~models.Q(pending=models.F("owner")), name="job_distinct_assignee"
+            )
+        ]

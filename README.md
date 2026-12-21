@@ -1,9 +1,11 @@
 <!-- SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com> -->
 # 港序 · Gangxu
 
-一个面向小货代团队的 AI 原生货代系统。本仓库止于阶段 1 的 R0 参考询价，只供隔离演练，不能接管真实业务。
+一个面向小货代团队的 AI 原生货代系统。当前范围为阶段 2 的 M1 主动接单和阶段 1 的 R0 参考询价，只供隔离演练，不能接管真实业务。
 
-想先看效果，用下方环境运行 `./practice 8136 restricted`。以采购 `zhou` 登录，打开 LC-184 的「采购比选」，核对甲为什么不符合、乙还差哪份证据。再以 `proven` 时点重启并使用新口令，核对乙的补证和实际可办动作。两个时点都保留原稿，均未发给客户。
+**体验主动收件**　请先看 [M1 同一工作区的启动与复验](reference/inbound.md)。没有预建询价也可先收件。值班从原件核实冲突、退回或手改、登记并派发，销售明确接手才转责。只授权隔离测试来件，真实模型另行启用。进展和验收边界见 [Q03](changes/Q03.md)。
+
+**回看 R0 既有询价**　用下方环境运行 `./practice 8136 restricted`。以采购 `zhou` 登录，打开 LC-184 的「采购比选」，核对甲为什么不符合、乙还差哪份证据。再以 `proven` 时点重启并使用新口令，核对乙的补证和实际可办动作。两个时点都保留原稿，均未发给客户。
 
 ## 从干净检出验证
 
@@ -21,13 +23,13 @@ uv sync --locked
 
 打开 [本机入口](http://127.0.0.1:8136/)。每次命令都用独立的临时数据库，不读工作站数据库设置。按 Ctrl+C 后等终端显示 `PostgreSQL · removed`，确认这次临时库已回收。重新启动会生成新的演练数据与口令。若进程被强杀，仅按启动记录核实本次临时目录和进程，仍在运行时用 `pg_ctl -D <本次目录>/data -m fast -w stop` 停下该实例再清理。本项目没有生产部署配置。
 
-[已确认的范围](specs/decisions/001-reference-scope.md) · [当前意图](specs/intents/001-reference.md) · [规约索引](specs/map.md)
+[已确认的范围](specs/decisions/001-reference-scope.md) · [R0 意图](specs/intents/001-reference.md) · [M1 意图](specs/intents/002-inbound.md) · [规约索引](specs/map.md)
 
 `third_party/sublang/LICENSE` 仅适用于带上游声明的 SPEX 模板。仓库未另行为本项目代码指定开源许可证。
 
 ## 研发和演练
 
-交互演练统一用 `./practice`，在更新项目后先执行 `uv sync --locked`。较早的 `./gx serve` 在终端中断时可能提前停止回收，后续检查继续用 `./gx check`。
+R0 离线演练使用 `./practice`，在更新项目后先执行 `uv sync --locked`。较早的 `./gx serve` 在终端中断时可能提前停止回收，后续检查继续用 `./gx check`。
 
 运行 `./gx status` 查看现场和[变更台账](changes/README.md)。`./gx check` 完整复验本地工程和浏览器。如本机没有 macOS 版 Google Chrome，先用 `uv run playwright install chromium --only-shell` 安装锁定版本的浏览器。CI 在 Linux 独立安装。
 
