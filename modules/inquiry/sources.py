@@ -26,9 +26,11 @@ class Candidate(Input):
         "due_at",
         "contact",
     ]
-    value: Text
+    value: Text = Field(description="逐字取自引文。起讫机场填原文三字代码，数量只填该指标的数字。")
     source: Text
-    quote: Text
+    quote: Text = Field(
+        description="同一来源唯一的连续原文，必须包含完整 value。机场只引地名不含代码无效。"
+    )
 
 
 class Proposals(Input):
@@ -123,6 +125,14 @@ def verify(proposals, texts):
         source = texts.get(item.source, "")
         span = locate(source, item.quote)
         aligned = span is not None and item.value in span.group()
+        if (
+            aligned
+            and item.field in {"origin", "destination"}
+            and re.fullmatch("[a-zA-Z]{3}", item.value)
+        ):
+            # Boundaries must be checked against the original, even if the quote is only the code.
+            code = re.compile(r"(?<![a-zA-Z0-9])" + re.escape(item.value) + r"(?![a-zA-Z0-9])")
+            aligned = any(m.end() <= span.end() for m in code.finditer(source, span.start()))
         if aligned and item.field in PATTERNS:
             # A matching number on another line cannot vouch for these digits.
             aligned = amount_at(item, source, span, values)

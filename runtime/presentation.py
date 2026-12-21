@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field, StringConstraints, model_validator
+from pydantic import AliasChoices, Field, StringConstraints, model_validator
 
 from core.agent import Skill
 from core.contracts import SELL, LEAD, Input, Text, allowed, found, require
@@ -29,6 +29,8 @@ Task = Literal[
 ]
 Panel = Literal["offers", "costs", "terms"]
 Sale = Annotated[str, StringConstraints(pattern=r"^\d{1,10}(\.\d{1,2})?$")]
+IntegerPrice = Annotated[int, Field(strict=True, gt=0, le=9999999999)]
+RowFilter = Literal["all", "eligible", "blocked"]
 
 
 class Goal(Input):
@@ -44,13 +46,21 @@ class Layout(Input):
     panels: list[Panel] = Field(default=["offers", "costs", "terms"], max_length=3)
     columns: list[str] = Field(default=["code", "cost", "days", "status"], max_length=6)
     sort: Literal["days", "cost"] = "cost"
-    scope: Literal["all", "eligible", "blocked"] = "all"
+    scope: RowFilter = "all"
 
 
 class InquiryReview(Layout):
+    # 'scope' in an offer is freight coverage. Old plans and saved layouts keep their wire key.
+    scope: RowFilter = Field(
+        default="all",
+        validation_alias=AliasChoices("row_filter", "scope"),
+        description="决定表格保留哪些行。eligible 只列可核价，blocked 只列不可核价，all 全部。与标记、预填无关。",
+    )
     goals: list[Goal] = Field(min_length=1, max_length=12)
     tab: Tab = "summary"
-    codes: list[str] = Field(default=[], max_length=10, description="比选中要标出的方案，可多选")
+    codes: list[str] = Field(
+        default=[], max_length=10, description="仅标记行，不筛选。没有标记要求时留空。"
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -69,7 +79,10 @@ class InquiryReview(Layout):
 
 class Proposal(InquiryReview):
     prefill_code: str | None = Field(default=None, description="仅预填时，给出唯一目标方案编号")
-    sale: Sale | None = None
+    sale: Sale | IntegerPrice | None = Field(
+        default=None,
+        description="预填售价，原话中的纯数字。不带币种、千位分隔符或单位。没有指定时省略。",
+    )
 
 
 def skill(*, editable=False):
@@ -203,6 +216,7 @@ def decide(a, facts, request, plan, prior):
     q = facts["q"]
     held = prior.get("working") if prior else None
     rows = facts["rates"]
+    matching = [r for r in rows if plan.scope == "all" or r["eligible"] == (plan.scope == "eligible")]
     focus = []
     for code in dict.fromkeys(plan.codes):
         matches = [r for r in rows if r["code"] == code]
@@ -229,7 +243,7 @@ def decide(a, facts, request, plan, prior):
             "sort": plan.sort,
             "panels": list(dict.fromkeys(["offers", *plan.panels])),
         }
-        shown = [r for r in rows if plan.scope == "all" or r["eligible"] == (plan.scope == "eligible")]
+        shown = matching
         require(all(r in shown for r in focus), "所选方案不在本次范围内。")
         if shown:
             old_link = held["link"] if held else (prior or {}).get("link")
@@ -302,9 +316,9 @@ def decide(a, facts, request, plan, prior):
             subjects = focus
             if task in {"compare", "owner"}:
                 named = [r for r in rows if code_token(r["code"]).search(intent.part)]
-                subjects = named or (shown if task == "compare" else rows)
+                subjects = named or (matching if task == "compare" else rows)
             if task == "compare":
-                for rate in subjects or rows:
+                for rate in subjects:
                     compared[rate["link"]] = rate
             lines, destination = explain(task, a, facts, subjects, work)
             if task == "open":
@@ -400,7 +414,7 @@ def explain(task, a, facts, focus, work):
     if task == "compare":
         rows = facts["rates"]
         lines = [f"{condition}。共 {len(rows)} 份，{sum(r['eligible'] for r in rows)} 份可核价。"]
-        for r in focus or rows:
+        for r in focus:
             verdict = (
                 ("已选用" if r["selected"] else "已核价" if r["checked"] else "可核价")
                 if r["eligible"]
