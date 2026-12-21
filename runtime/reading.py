@@ -15,11 +15,20 @@ from modules.parties.api import correspondent
 def _scope(a, r):
     party = correspondent(a, r.document.sender)
     records = list(demands.for_document(a, r.document_id))
-    authorized = bool(party and "inquire" in party.get("roles", []) and records)
+    active = any(
+        item["document"] == str(r.document_id) and item["status"] == "pending"
+        for d in records
+        for item in d.materials
+    )
+    authorized = bool(party and "inquire" in party.get("roles", []) and active)
     if any(m["amendment"] for d in records for m in d.materials if m["document"] == str(r.document_id)):
         authorized &= "amend" in party.get("roles", [])
     return {
         "authorised": authorized,
+        "filed": any(
+            m["document"] == str(r.document_id) and m["status"] == "filed"
+            for d in records for m in d.materials
+        ),
         "party_sha": hashlib.sha256(json.dumps(party, sort_keys=True).encode()).hexdigest(),
         "references": sorted({d.reference for d in records if d.reference}),
         "jobs": {str(d.pk): d.job.version for d in records},

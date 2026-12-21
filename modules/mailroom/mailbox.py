@@ -163,6 +163,24 @@ def _quoted_copy(doc, parsed):
     return custody.duplicated(doc, prior, text), prior
 
 
+def _prior_parts(doc):
+    """Transient provenance for the current inquiry, never a cross-customer merger."""
+    if doc.category != "client":
+        return {}
+    earlier = Part.objects.filter(
+        document__team_id=doc.team_id,
+        document__category="client",
+        document__sender=doc.sender,
+        document__reading__isnull=False,
+        document__received_at__lt=doc.received_at,
+        sha__in=doc.parts.values("sha"),
+    )
+    seen = {}
+    for sha, key in earlier.values_list("sha", "document_id"):
+        seen.setdefault(sha, set()).add(str(key))
+    return {p.position: seen.get(p.sha, set()) for p in doc.parts.all()}
+
+
 def accept(a, b, raw, arrived, *, uid=None, reason=""):
     require(0 < len(raw) <= MAX_MESSAGE and arrived <= a.at, "原件大小或到件时间不符合约定。")
     if uid:
@@ -240,6 +258,7 @@ def accept(a, b, raw, arrived, *, uid=None, reason=""):
         document=str(doc.id),
         sender=doc.sender,
         possible=possible,
+        earlier_parts=_prior_parts(doc),
         sha=sha,
         subject=doc.subject,
         text=next((loc["text"] for loc in reading.locations if loc["key"] == "body"), ""),

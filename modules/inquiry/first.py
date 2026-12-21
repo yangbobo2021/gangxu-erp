@@ -51,6 +51,39 @@ MEASURES = {
 NET = re.compile(
     r"净重|计费重|体积重|每件|每箱|单件|净含量|net(?: weight| wt)?|chargeable|n\.?w\.?", re.I
 )
+_WEIGHT_LABEL = re.compile(
+    r"(?P<net>净重|净含量|\bnet(?:\s*(?:weight|wt))?\b|\bn\.?w\.?(?![a-z]))"
+    r"|(?P<gross>毛重|\bgross(?:\s*(?:weight|wt))?\b|\bg\.?w\.?(?![a-z]))"
+    r"|(?P<other>计费重|体积重|每件|每箱|单件|chargeable|volumetric|per\s+(?:box|carton|piece))",
+    re.I,
+)
+_NEGATIVE = re.compile(
+    r"(?:不是|并非|而非|不要采用|非为|不应为|[^\w]not)\s*(?:毛重|总重)?\s*[:：]?\s*$", re.I
+)
+
+
+def weight_kind(text, start):
+    # Printed lists can put several labelled quantities on a single line.
+    before = re.split(r"[。！、，,;；]", text[max(0, start - 75) : start])[-1]
+    before = re.split(r"\d\s*(?:kgs?|千克|公斤|lbs?)\b", before, flags=re.I)[-1]
+    marks = list(_WEIGHT_LABEL.finditer(before))
+    return marks[-1].lastgroup if marks else "gross"
+
+
+def net_weights(texts):
+    for source, text in texts.items():
+        if source == "subject":
+            continue
+        for m in re.finditer(MEASURES["gross_kg"], text, re.I):
+            if (
+                weight_kind(text, m.start()) == "net"
+                and len(m[1]) <= 16
+                and not _NEGATIVE.search(text[: m.start()])
+                and Decimal(m[1]) > 0
+            ):
+                yield Decimal(m[1]), source
+
+
 AMEND = re.compile(
     r"改成|改为|改作|调为|修正[为至]?|更正[为至]?|实际(?:是|为)|应为|调整为|以.+为准|instead", re.I
 )
@@ -156,12 +189,12 @@ def observe(texts, cells=None, reference=""):
         for field, pattern in MEASURES.items():
             items = []
             for m in re.finditer(pattern, text, re.I):
-                context = re.split(r"[。！、，,;；\n]", text[: m.start()])[-1]
-                if field == "gross_kg" and NET.search(context[-18:]):
+                if field == "gross_kg" and weight_kind(text, m.start()) != "gross":
                     continue
                 if len(m[1]) > 16 or Decimal(m[1]) <= 0:
                     continue
-                if items and replaces(text, items[-1], m):
+                negated = bool(_NEGATIVE.search(text[max(0, m.start() - 28) : m.start()]))
+                if not negated and items and replaces(text, items[-1], m):
                     items[-1]["prior"] = True
                 items.append(
                     dict(
@@ -171,7 +204,7 @@ def observe(texts, cells=None, reference=""):
                         quote=m[0],
                         offset=m.start(1),
                         unit=m[2],
-                        prior=False,
+                        prior=negated,
                     )
                 )
             values.extend(items)

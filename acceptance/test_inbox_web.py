@@ -158,3 +158,30 @@ class InboxWeb(Browser):
             expect(p.locator(".in-ticket.current")).to_be_enabled()
         expect(p.get_by_label("核对依据", exact=True)).to_have_value(expected, timeout=800)
         expect(p.get_by_label("采用毛重", exact=True)).to_be_checked()
+
+    def test_weight_contradiction_shows_both_sources_and_keeps_the_form_unregistered(self):
+        from .test_custody import pdf
+        from .test_adopt import FIRST
+
+        body = FIRST.replace("120 kg", "102 kg").replace("下周二", "2026-12-29 09:00 ")
+        self.receive(
+            Timeline(message("收件 TS-251", body, parts=[pdf("PACKING LIST | NET WEIGHT 110 kg")]))
+        )
+        self.login("su")
+        p = self.p
+        expect(p.locator(".in-issues")).to_contain_text("净重 110 kg")
+        expect(p.locator(".in-issues")).to_contain_text("大于毛重 102 kg")
+        expect(p.locator(".in-issues")).to_contain_text("第 1 页")
+        expect(p.get_by_label("毛重", exact=True)).to_have_value("")
+        for name, value in [
+            ("毛重", "102"),
+            ("品名", "纸质笔记本"),
+            ("客户要求", "直达优先"),
+            ("核对依据", "尝试用有矛盾的正文登记"),
+        ]:
+            p.get_by_label(name, exact=True).fill(value)
+        self.button("选用有值项")
+        self.button("预览登记")
+        expect(p.locator(".in-inline")).to_contain_text("净重 110 kg")
+        self.shot("inbox-inconsistent-weights")
+        self.assertFalse(self.db(lambda: Inquiry.objects.filter(team_id="SHA-A").exists()))

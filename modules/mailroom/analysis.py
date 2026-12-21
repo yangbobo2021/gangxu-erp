@@ -66,6 +66,8 @@ def intact(r):
 def lease(a, r, scope):
     b = box(a)
     require(r.state == "queued")
+    if scope.get("filed"):
+        return end(r, "manual", "旧附件仅留档，未发起重复分析。"), None
     if not b.model or r.grant != b.version or not scope["authorised"]:
         return end(r, "off", "委托失效或发件身份不明确，请从原件手办。"), None
     if r.document.category != "client" or not intact(r):

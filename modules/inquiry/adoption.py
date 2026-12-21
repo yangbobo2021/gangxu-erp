@@ -72,7 +72,8 @@ ROUTE = re.compile(
 def source_map(doc):
     if doc["sealed"]:
         return {}
-    texts = {x["key"]: x["text"] for x in doc["locations"]}
+    old = doc.get("historical_parts", [])
+    texts = {x["key"]: x["text"] for x in doc["locations"] if x["part"] not in old}
     if doc["multiple"]:
         return {"body": doc["excerpt"]}
     return texts
@@ -172,6 +173,23 @@ def _equivalent(field, value):
     return value
 
 
+def weight_warning(docs, gross):
+    if gross is None:
+        return ""
+    evidence = []
+    for position, doc in enumerate(docs, 1):
+        if doc["sealed"] or doc["status"] not in ("linked", "pending"):
+            continue
+        labels = {v["key"]: v["label"] for v in doc["locations"]}
+        for net, key in first.net_weights(source_map(doc)):
+            evidence.append((doc["received_at"], net, position, labels[key]))
+    if evidence:
+        _, net, position, label = max(evidence)
+        if net > Decimal(gross):
+            return f"净重 {net} kg（{position:02} · {label}）大于毛重 {gross} kg，请核实同批货物的重量。"
+    return ""
+
+
 def assemble(docs, decisions):
     rejected = {identity(x) for x in decisions.get("rejected", [])}
     candidates, blocked, differences = [], [], {}
@@ -200,6 +218,9 @@ def assemble(docs, decisions):
     for field, choice in decisions.get("accepted", {}).items():
         if choice["document"] in {doc["document"] for doc in available}:
             suggestions[field] = choice | {"reviewed": True}
+    if issue := weight_warning(docs, suggestions.get("gross_kg", {}).get("value")):
+        blocked.append(issue)
+        suggestions.pop("gross_kg", None)
     return dict(
         options=candidates,
         suggestions=suggestions,
@@ -328,6 +349,9 @@ def verify(d, docs, decisions, selected, checked):
     for field, decision in chosen.items():
         original = pending[decision["document"]]
         require(decision["sha"] == original["sha"], "原件已变化。")
+        if field == "gross_kg":
+            issue = weight_warning(docs, decision["value"])
+            require(not issue, issue)
         if field in first.MEASURES or field == "ready_at":
             newer = [
                 v

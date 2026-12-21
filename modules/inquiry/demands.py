@@ -9,6 +9,7 @@ from django.db.models import Q
 from core import jobs
 from core.access import colleague
 from core.contracts import Change, FOLLOW, FINANCE, allowed, found, iso, require
+from . import instructions
 from .models import Demand, Inquiry
 
 TOKEN = re.compile(
@@ -65,6 +66,14 @@ OTHER_BATCH = re.compile(
 )
 
 
+UNRESOLVED = re.compile(
+    r"(?:其中一|某一?|哪)[批票单]|(?:两|几|多|那)[批票单].{0,12}一[批票单]|"
+    r"(?:单号|编号|参考号?|哪[批票单]).{0,10}(?:不清|不确定|待核|待确认|再找|在找|稍后|再查|回头)|"
+    r"(?:再|暂|等我|回头).{0,9}(?:单号|参考号|编号)|one of (?:the|those) (?:orders|shipments)",
+    re.I,
+)
+
+
 def _keys(text):
     keys = []
     for match in TOKEN.finditer(text):
@@ -90,7 +99,7 @@ def _address(a, source, party):
     # Explicit clauses in the new message take precedence over an inherited subject.
     # New references do not yet exist in the database. Never let the mere existence of
     # yesterday's subject override an unquoted request for another shipment.
-    names = refs or ([] if OTHER_BATCH.search(body) else header)
+    names = refs or ([] if OTHER_BATCH.search(body) or UNRESOLVED.search(body) else header)
     if source["restricted"]:
         # Billing and POD identifiers must never become a new sales reference.
         names = [k for k in names if k in known] or [k for k in header if k in known]
@@ -100,8 +109,12 @@ def _address(a, source, party):
         return [(names[0], body)]
     scoped = []
     for name in names:
-        lines = [s.strip() for s in re.split(r"[。\n；;]", body) if name in _keys(s)]
-        related = [s for s in lines if not re.search(r"无需更改|不变|保持原样|照旧|不调整", s)]
+        lines = [
+            s.strip()
+            for s in re.split(r"[。\n；;]|[，,](?=\s*(?:只|仅)(?:改|调整|变更|更新|处理))", body)
+            if name in _keys(s)
+        ]
+        related = [s for s in lines if not instructions.unchanged(s)]
         if lines and not related:
             continue
         scoped.append((name, "。".join(related)))
@@ -139,6 +152,7 @@ def receive(a, source, party, duty, pause):
                 changes += pause(a, d.inquiry, source["document"], source["text"], source["received"])
             return changes
     refs = _address(a, source, party)
+    multiple = len(refs) > 1 or len(_keys(source["text"])) > 1
     cases = [("inquiry", ref, text) for ref, text in refs]
     if source["restricted"]:
         cases = [
@@ -171,7 +185,7 @@ def receive(a, source, party, duty, pause):
         verified = bool(contact and (not (q or existing) or "amend" in party.get("roles", [])))
         if not verified and business:
             issues.append("需核实本票客户参考、发件联系人及询价或更改权限")
-        if business and len(refs) > 1 and (not excerpt or len(_keys(excerpt)) > 1):
+        if business and multiple and (not excerpt or len(_keys(excerpt)) > 1):
             issues.append("多票范围待澄清，不能将共用内容归给任一票")
         sealed = source["restricted"] and purpose != "finance"
         if sealed:
@@ -179,12 +193,31 @@ def receive(a, source, party, duty, pause):
         else:
             issues += source["limits"]
         instant = source["received"]
+        earlier = source.get("earlier_parts", {})
+        history = (
+            {
+                m["document"]
+                for m in existing.materials
+                if not m["sealed"] and m["status"] in ("linked", "pending")
+            }
+            if existing and verified
+            else set()
+        )
+        reused = [n for n, ids in earlier.items() if history.intersection(ids)]
+        record = bool(
+            reused
+            and len(reused) == len(earlier)
+            and not multiple
+            and not issues
+            and instructions.for_records(source["subject"], excerpt)
+        )
         if existing and verified:
             d = existing
             prior = snapshot(d)
-            d.job.state = "open"
-            d.job.outcome = ""
-            d.job.next_check = min(d.job.next_check, instant + timedelta(minutes=30))
+            if not record:
+                d.job.state = "open"
+                d.job.outcome = ""
+                d.job.next_check = min(d.job.next_check, instant + timedelta(minutes=30))
             if instant < d.job.opened_at and not d.inquiry_id:
                 d.job.opened_at = instant
                 d.job.due_at = min(d.job.due_at, instant + timedelta(hours=2))
@@ -213,16 +246,18 @@ def receive(a, source, party, duty, pause):
         item = dict(
             document=source["document"],
             received_at=iso(instant),
-            status="pending",
+            status="filed" if record else "pending",
+            historical_parts=reused,
             excerpt=excerpt if not sealed else "",
             issues=issues,
             sealed=sealed,
             amendment=bool(prior or q),
-            multiple=len(refs) > 1,
+            multiple=multiple,
         )
         d.materials = [*d.materials, item]
-        changes.append(save(d, prior, source["document"], "待核来件，未采信", instant))
-        if q and verified:
+        reason = "旧附件仅留档，无业务更改" if record else "待核来件，未采信"
+        changes.append(save(d, prior, source["document"], reason, instant))
+        if q and verified and not record:
             changes += pause(a, q, source["document"], excerpt, instant)
     return changes
 

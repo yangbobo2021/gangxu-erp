@@ -103,7 +103,7 @@ export function letters(s){
   const focus=s.focus;
   return h`<div class="in-panel-head"><h3>${icon("mail",17)} 原始来件 <small>${docs.length} 份</small></h3>
     ${!doc.sealed?h`<a href="${download(doc.document)}" download>下载原信</a>`:null}</div>
-    <div class="in-docs">${docs.map((m,j)=>cmd("letter",number(j)+" "+(m.sealed?"待补证":m.status==="copy"?"已核转发":m.status==="possible_copy"?"疑似转发":j===0?"首封":m.status==="linked"?"已关联":"补件"),j,j===i?"current":""))}</div>
+    <div class="in-docs">${docs.map((m,j)=>cmd("letter",number(j)+" "+(m.sealed?"待补证":m.status==="filed"?"仅留档":m.status==="copy"?"已核转发":m.status==="possible_copy"?"疑似转发":j===0?"首封":m.status==="linked"?"已关联":"补件"),j,j===i?"current":""))}</div>
     ${doc.sealed?h`<div class="in-pad"><h3>原件已隔离</h3><p>${doc.issues.join("。")}</p>
     <p>本事项由 ${d.owner} 继续跟进。</p></div>`:h`
     <article class="in-pad"><h3>${doc.subject}</h3>
@@ -116,7 +116,7 @@ export function letters(s){
     ${doc.status==="detached"?h`<p class="in-amber">此关联已解除，原始证据保留。</p>`:null}
     <div class="in-original" id="loc-body">${mark(doc.original_body,focus?.source==="body"?focus.quote:"")}</div>
     ${doc.multiple?h`<div class="in-scope"><b>仅核对 ${d.reference}</b><div>${doc.excerpt||"需先澄清适用范围"}</div></div>`:null}
-    ${doc.parts.map(p=>h`<div class="in-part"><div class="in-flex"><strong>${icon("file",16)} ${p.name}</strong>
+    ${doc.parts.map(p=>h`<div class="in-part"><div class="in-flex"><strong>${icon("file",16)} ${p.name}${doc.historical_parts?.includes(p.number)?" · 旧附件，仅供核对":""}</strong>
       <a href="${download(doc.document,p.number)}" download>下载附件</a></div>
       ${doc.locations.filter(x=>x.part===p.number).map(l=>h`<div class="in-fragment" id="loc-${l.key}">
         <small>${l.label.split(" · ").slice(1).join(" · ")}</small>
@@ -138,7 +138,7 @@ function analysis(doc){
   return h`<details class="in-provenance"><summary>${statuses[r.state]} · ${usage.model||"处理记录"}</summary>
     <p>${r.detail}</p>${usage.tokens?h`<small>${usage.tokens} tokens · ${(usage.elapsed_ms/1000).toFixed(1)} 秒 · ${usage.core}</small>`:null}
     ${usage.request?h`<small>调用 ${usage.request}</small>`:null}
-    ${r.result?.items?.map(o=>h`<div class="in-fact">${label(o.field)} · ${o.value}
+    ${r.result?.items?.map(o=>h`<div class="in-fact">${label(o.field)} · ${o.value}${o.prior?"（已更正或否定，不采用）":""}
       <small>${position(doc,o.source)} · ${o.quote}</small></div>`)}
     ${r.result?.invalid?.map(o=>h`<small>${label(o.field)} · ${o.reason}，未采用</small>`)}
   </details>`;
