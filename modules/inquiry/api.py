@@ -28,6 +28,7 @@ from core.contracts import (
 )
 from core.contracts import Column, Topic, READ
 from .models import Inquiry
+from . import demands as demands
 from . import instructions, review, sources as _sources
 from .review import Verify as Verify, Reply as Reply
 from datetime import datetime
@@ -312,6 +313,7 @@ def verify(a, p, doc, docs, *, amendment):
     data = {k: getattr(q, k) for k in Register.model_fields if k != "to"}
     projected = Register.model_validate(data | p.patch).model_dump()
     patch = {k: projected[k] for k in p.patch}
+    require(not any(h.get("intake") for h in q.holds), "先在主动收件中核清补件归属。")
     checked = review.decisions(a, q, p, doc, patch, docs, amendment=amendment)
     holds = []
     clarification = p.transfer_policy == "clarify"
@@ -469,3 +471,24 @@ def remove_basis(a, uid, link, reason):
     if checks != q.checks or holds != q.holds:
         fields.update(checks=checks, holds=holds, basis=q.basis + 1)
     return _update(q, reason, link, **fields)() if fields else []
+
+
+def pause_for_mail(a, q, document, text, arrived):
+    """A potentially material change may suspend a decision. It cannot replace it."""
+    if instructions.scope(q.reference, {"body": text, "subject": q.reference}) != "active":
+        return []
+    issue = dict(
+        link=document,
+        source=document,
+        filename="待核补件",
+        intake=True,
+        at=iso(a.at),
+        received_at=iso(arrived),
+        observations=[],
+        fields=["pricing"],
+        notes={"pricing": "请在主动收件中核对本票补件。"},
+        clarification="新来件待核，旧依据暂停。",
+    )
+    return _update(
+        q, "收到可能影响当前依据的补件", document, holds=[*q.holds, issue], basis=q.basis + 1
+    )()

@@ -46,6 +46,8 @@ MIDDLEWARE = [
 ]
 TEMPLATES = [{"BACKEND": "django.template.backends.django.DjangoTemplates", "APP_DIRS": True}]
 STATIC_URL = "/assets/"
+# JSON carries at most one 2 MB synthetic RFC822 original as base64.
+DATA_UPLOAD_MAX_MEMORY_SIZE = 3_000_000
 SESSION_COOKIE_NAME = "gx_r0_sid"
 CSRF_COOKIE_NAME = "gx_r0_csrf"
 SESSION_COOKIE_SAMESITE = CSRF_COOKIE_SAMESITE = "Strict"

@@ -12,6 +12,31 @@ class Confirm(Input):
     reason: Text
 
 
+def correspondent(a, sender):
+    """Only a unique, active enterprise address can nominate a customer."""
+    matches = (
+        list(
+            Contact.objects.select_related("account").filter(
+                account__team_id=a.team,
+                address__iexact=sender,
+                enabled=True,
+            )[:2]
+        )
+        if sender
+        else []
+    )
+    if len(matches) != 1:
+        return {}
+    c = matches[0]
+    return dict(
+        customer_code=c.account.code,
+        customer=c.account.name,
+        contact=c.name,
+        sender=c.address,
+        roles=c.roles,
+    )
+
+
 def inspect(a, q, docs, link_id=None):
     account = Account.objects.filter(team_id=a.team, code=q["customer_code"], name=q["customer"]).first()
     issues = []
@@ -20,7 +45,9 @@ def inspect(a, q, docs, link_id=None):
         for m in docs
         if m["category"] == "client"
         and re.search(
-            r"(?<![\w-])" + re.escape(q["reference"]) + r"(?![A-Za-z0-9_-])", m["body"], re.ASCII
+            r"(?<![\w-])" + re.escape(q["reference"]) + r"(?![A-Za-z0-9_-])",
+            m["body"] + "\n" + m.get("subject", ""),
+            re.ASCII | re.I,
         )
     ]
     chosen = (

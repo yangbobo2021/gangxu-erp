@@ -50,6 +50,10 @@ def fields(a, t):
     return {key: f for key, f in t.fields.items() if f.roles is None or a.role in f.roles}
 
 
+def available_to(a, op):
+    return a.role in op.roles and (not op.name.startswith("intake.") or mail.mailbox.configured(a))
+
+
 def catalog(a, actions):
     available = {
         code: {
@@ -60,7 +64,7 @@ def catalog(a, actions):
             "requires_confirmation": True,
         }
         for code, op in actions.items()
-        if a.role in op.roles
+        if available_to(a, op)
     }
     topics = {}
     for key, t in TOPICS.items():

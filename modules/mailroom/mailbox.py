@@ -1,0 +1,257 @@
+# SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
+"""The channel book. A receipt of bytes never constitutes acceptance of a customer instruction."""
+
+from datetime import timedelta
+from uuid import uuid4
+
+from django.utils import timezone
+
+from core import jobs
+from core.contracts import Change, FINANCE, FOLLOW, allowed, found, iso, require
+from .decode import MAX_MESSAGE, decode
+from .message import digest
+from .models import Arrival, Document, Mailbox, Part, Reading
+
+
+def configured(a):
+    return Mailbox.objects.filter(team_id=a.team).exists()
+
+
+def box(a):
+    return found(Mailbox.objects.filter(team_id=a.team).select_related("duty").first())
+
+
+def _grant(b):
+    return dict(enabled=b.enabled, model=b.model, duty=b.duty.name, folder=b.folder, version=b.version)
+
+
+def grant(a, enabled, model, reason):
+    allowed(a.role == "receiver")
+    b = Mailbox.objects.filter(team_id=a.team).first()
+    prior = _grant(b) if b else {}
+    if not b:
+        b = Mailbox(team_id=a.team, duty=jobs.designated(a.team, "duty"))
+    else:
+        b.version += 1
+    b.enabled, b.model = enabled, model
+    if not enabled:
+        b.problem = "渠道已暂停，重新授权后再核对"
+    elif not prior.get("enabled"):
+        b.problem = "等待重新清点邮箱"
+    b.save()
+    return [Change("mailbox", a.team, b.version, prior, _grant(b), "企业委托", reason)]
+
+
+def _arrivals(a):
+    return Arrival.objects.filter(team_id=a.team)
+
+
+def coverage(a):
+    b = box(a)
+    known = _arrivals(a).filter(channel="imap")
+    received = set(known.filter(epoch=b.epoch, document__isnull=False).values_list("uid", flat=True))
+    gaps = list(known.filter(document=None).order_by("observed_at").values_list("epoch", "uid"))
+    pending = [uid if epoch == b.epoch else f"{epoch}/{uid}" for epoch, uid in gaps]
+    fresh = bool(
+        b.enabled and not b.problem and b.observed_at and a.at < b.observed_at + timedelta(seconds=60)
+    )
+    return _grant(b) | dict(
+        total=len(b.inventory) if b.observed_at else None,
+        received=len(received.intersection(b.inventory)),
+        manual=_arrivals(a).filter(channel="manual").count(),
+        arrivals=_arrivals(a).filter(document__isnull=False).count(),
+        gaps=pending,
+        epoch=b.epoch,
+        complete=bool(fresh and not gaps),
+        current=fresh,
+        observed_at=iso(b.observed_at),
+        last_complete=iso(b.complete_at),
+        problem=b.problem or ("" if fresh else "清单已过期，覆盖待核"),
+    )
+
+
+def _stamp(row):
+    return dict(
+        channel=row.channel,
+        epoch=row.epoch,
+        uid=row.uid,
+        received_at=iso(row.received_at),
+        observed_at=iso(row.observed_at),
+        acquired_at=iso(row.acquired_at),
+        owner=row.owner.name,
+        expected_at=iso(row.expected_at),
+        document=str(row.document_id or ""),
+        canonical=str(row.canonical_id or ""),
+        sha=row.document.sha if row.document_id else "",
+        reason=row.reason,
+    )
+
+
+def inventory(a, b, epoch, uids):
+    allowed(a.role == "receiver" and b.enabled)
+    require(epoch and len(epoch) <= 40 and len(uids) == len(set(uids)), "收件清单异常。")
+    previous = set(_arrivals(a).filter(channel="imap", epoch=epoch).values_list("uid", flat=True))
+    changes = []
+    for uid in uids:
+        if uid in previous:
+            continue
+        row = Arrival.objects.create(
+            team_id=a.team,
+            channel="imap",
+            epoch=epoch,
+            uid=uid,
+            observed_at=a.at,
+            expected_at=a.at + timedelta(minutes=2),
+            owner=b.duty,
+            reason="已发现，等待获取原件",
+        )
+        changes.append(Change("arrival", str(row.id), 1, {}, _stamp(row), epoch, row.reason))
+    if not b.epoch or b.epoch == epoch:
+        b.problem = "" if previous <= set(uids) else "原渠道清单缩减，历史缺口请复核"
+    else:
+        b.problem = "邮箱标识改变，需按来源清单复核前后覆盖"
+    b.epoch, b.inventory, b.observed_at = epoch, uids, a.at
+    b.save(update_fields=["epoch", "inventory", "observed_at", "problem"])
+    retrieved = set(
+        _arrivals(a)
+        .filter(channel="imap", epoch=epoch, document__isnull=False)
+        .values_list("uid", flat=True)
+    )
+    return changes, [uid for uid in uids if uid not in retrieved]
+
+
+def failed(a, problem):
+    b = box(a)
+    b.problem = problem
+    b.save(update_fields=["problem"])
+
+
+def completed(a):
+    result = coverage(a)
+    if result["complete"]:
+        Mailbox.objects.filter(team_id=a.team).update(complete_at=a.at)
+        result["last_complete"] = iso(a.at)
+    return result
+
+
+def _queue(a, b, doc, parsed):
+    if doc.category == "restricted":
+        return "isolated", "含受限内容或无法安全拆分，原件单交有权人员。"
+    if parsed["limits"] or doc.category != "client":
+        return "manual", "材料不完整或转发归属待核，请手工核对。"
+    if not b.model:
+        return "off", "企业模型已关闭，请从原件手办。"
+    return "queued", "已收件，等待后台分析。"
+
+
+def accept(a, b, raw, arrived, *, uid=None, reason=""):
+    require(0 < len(raw) <= MAX_MESSAGE and arrived <= a.at, "原件大小或到件时间不符合约定。")
+    if uid:
+        allowed(a.role == "receiver" and b.enabled)
+        row = found(_arrivals(a).filter(channel="imap", epoch=b.epoch, uid=uid).first())
+        if row.document_id:
+            return [], None
+        prior = _stamp(row)
+        row.version += 1
+    else:
+        allowed(a.role in {"duty", "lead"})
+        row = Arrival(
+            team_id=a.team,
+            channel="manual",
+            epoch="local",
+            uid=uuid4().hex,
+            owner=b.duty,
+            observed_at=a.at,
+            expected_at=arrived + timedelta(minutes=30),
+        )
+        prior = {}
+    sha = digest(raw)
+    doc = Document.objects.filter(team_id=a.team, sha=sha).first()
+    canonical = doc
+    if doc:
+        previous = _arrivals(a).filter(document=doc, canonical__isnull=False).first()
+        if previous:
+            canonical = previous.canonical
+    parsed = None
+    if not doc or not canonical or not Reading.objects.filter(document=canonical).exists():
+        parsed = decode(raw)
+        if doc is None:
+            doc = Document.objects.create(
+                team_id=a.team,
+                raw=raw,
+                received_at=arrived,
+                filename=f"{sha[:12]}.eml",
+                sha=sha,
+                **parsed["info"],
+            )
+            Part.objects.bulk_create([Part(document=doc, **part) for part in parsed["parts"]])
+        canonical = doc
+        if parsed["forward"]:
+            match = Document.objects.filter(
+                team_id=a.team, sha=parsed["forward"], reading__isnull=False
+            ).first()
+            if match and match.category != "restricted":
+                canonical = match
+    is_new = doc == canonical and parsed is not None
+    row.document, row.canonical = doc, canonical
+    row.received_at, row.acquired_at = arrived, timezone.now()
+    row.reason = reason or ("只读渠道取得" if is_new else "原件或内嵌转发已取得，保留本次到达")
+    row.save()
+    events = [Change("arrival", str(row.pk), row.version, prior, _stamp(row), sha, row.reason, arrived)]
+    if not is_new:
+        return events, None
+    state, detail = _queue(a, b, doc, parsed)
+    reading = Reading.objects.create(
+        document=doc,
+        grant=b.version,
+        state=state,
+        detail=detail,
+        locations=parsed["locations"],
+        limits=parsed["limits"],
+    )
+    return events, dict(
+        document=str(doc.id),
+        sender=doc.sender,
+        sha=sha,
+        subject=doc.subject,
+        text=next((loc["text"] for loc in reading.locations if loc["key"] == "body"), ""),
+        restricted=doc.category == "restricted",
+        unmatched=parsed["unmatched"],
+        limits=parsed["limits"],
+        category=doc.category,
+        received=arrived,
+    )
+
+
+def authorised_doc(a, pk):
+    doc = found(Document.objects.filter(pk=pk, team_id=a.team, reading__isnull=False).first())
+    allowed(a.role == FINANCE if doc.category == "restricted" else a.role in FOLLOW)
+    return doc
+
+
+def original(a, pk, position):
+    doc = authorised_doc(a, pk)
+    obj = doc if not position else found(doc.parts.filter(position=position).first())
+    raw = bytes(obj.raw)
+    require(digest(raw) == obj.sha, "原件指纹不符，暂停核实。")
+    return raw, obj.filename, obj.sha
+
+
+def replace_duty(a, member, new, reason):
+    b = box(a)
+    if b.duty_id != member:
+        return []
+    prior = _grant(b)
+    b.duty = new
+    b.version += 1
+    b.save(update_fields=["duty", "version"])
+    events = [Change("mailbox", a.team, b.version, prior, _grant(b), "值班转交", reason)]
+    for row in _arrivals(a).filter(document=None, owner_id=member):
+        before = _stamp(row)
+        row.version += 1
+        row.owner = new
+        row.save(update_fields=["version", "owner"])
+        events.append(
+            Change("arrival", str(row.pk), row.version, before, _stamp(row), "缺件转交", reason)
+        )
+    return events

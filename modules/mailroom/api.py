@@ -25,6 +25,7 @@ from core.contracts import (
     iso,
     require,
 )
+from . import mailbox as mailbox
 from .message import digest, extract, headers, thread
 from .models import Document, Link, Part
 
@@ -46,7 +47,7 @@ def _parse(raw, internal, rate_mailbox):
 
 def _permitted_slots(a):
     # Files in the training inbox are individually authorized by checksum, team and clock.
-    if a.team != settings.GX_BATCH_TEAM:
+    if a.team != settings.GX_BATCH_TEAM or mailbox.configured(a):
         return
     for name, sha in settings.GX_MAIL_BATCH.items():
         if name in settings.GX_HIDDEN:
@@ -75,7 +76,11 @@ def available(a):
 
 def _visible(a):
     allowed(a.role in READ)
-    links = Link.objects.filter(document__team_id=a.team).select_related("document")
+    links = (
+        Link.objects.filter(document__team_id=a.team)
+        .exclude(document__category="restricted")
+        .select_related("document")
+    )
     if a.role not in COST:
         links = links.exclude(document__category="supplier")
     return links

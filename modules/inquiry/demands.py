@@ -1,0 +1,220 @@
+# SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
+"""Route active clauses, not quoted history. No routing suggestion can create an inquiry."""
+
+from datetime import timedelta
+import re
+
+from django.db.models import Q
+
+from core import jobs
+from core.access import colleague
+from core.contracts import Change, FOLLOW, FINANCE, allowed, found, iso, require
+from .models import Demand, Inquiry
+
+TOKEN = re.compile(
+    r"(?<![A-Za-z0-9_-])(?=[a-z0-9_-]{2,48}(?![a-z0-9_-]))[a-z][a-z0-9]*[-_]?\d+[a-z0-9_-]*(?![a-z0-9_-])",
+    re.I,
+)
+IGNORE = re.compile(r"^(?:CTN|A|B|KG|CBM|PVG|FRA|M|EUR|USD|CNY|JPY)\d+$", re.I)
+
+
+def _pool(a):
+    return Demand.objects.filter(job__team_id=a.team).select_related(
+        "job", "job__owner", "job__pending", "inquiry", "inquiry__owner", "inquiry__pending"
+    )
+
+
+def visible(a):
+    allowed(a.role in FOLLOW or a.role == FINANCE)
+    if a.role == FINANCE:
+        return _pool(a).filter(job__purpose="finance", job__owner_id=a.id)
+    return _pool(a).exclude(job__purpose="finance")
+
+
+def one(a, pk):
+    return found(visible(a).filter(pk=pk).first())
+
+
+def snapshot(d):
+    return jobs.details(d.job) | dict(
+        id=str(d.pk),
+        customer_code=d.customer_code,
+        reference=d.reference,
+        inquiry=str(d.inquiry_id or ""),
+        materials=d.materials,
+        decisions=d.decisions,
+    )
+
+
+def save(d, prior, source, reason, at=None):
+    if prior:
+        d.job.version += 1
+    d.job.save()
+    d.save()
+    return Change("demand", str(d.id), d.job.version, prior, snapshot(d), source, reason, at)
+
+
+def _keys(text):
+    return list(dict.fromkeys(t.upper() for t in TOKEN.findall(text) if not IGNORE.fullmatch(t)))
+
+
+def _address(a, source, party):
+    subject, body = source["subject"], source["text"]
+    code = party.get("customer_code", "")
+    known = set(
+        _pool(a).filter(customer_code=code, job__purpose="inquiry").values_list("reference", flat=True)
+    )
+    known.update(
+        Inquiry.objects.filter(team_id=a.team, customer_code=code).values_list("reference", flat=True)
+    )
+    refs = _keys(body)
+    header = _keys(subject)
+    # Explicit clauses in the new message take precedence over an inherited subject.
+    names = [k for k in refs if k in known]
+    names = names or [k for k in header if k in known] or header or refs
+    if not names:
+        return [("", body)]
+    if len(names) == 1:
+        return [(names[0], body)]
+    scoped = []
+    for name in names:
+        lines = [s.strip() for s in re.split(r"[。\n；;]", body) if name in _keys(s)]
+        related = [s for s in lines if not re.search(r"无需更改|不变|保持原样|照旧|不调整", s)]
+        if lines and not related:
+            continue
+        scoped.append((name, "。".join(related)))
+    return scoped or [("", body)]
+
+
+def receive(a, source, party, duty, pause):
+    """Save independent effects, including a sealed source with only a neutral pointer for staff."""
+    customer = party.get("customer_code", "")
+    refs = _address(a, source, party)
+    cases = [("inquiry", ref, text) for ref, text in refs]
+    if source["restricted"]:
+        cases = [
+            (kind, ref, "")
+            for kind, ref, _ in cases
+            if ref
+            and customer
+            and _pool(a).filter(reference=ref, customer_code=customer, job__purpose="inquiry").exists()
+        ]
+        cases.append(("finance", "", ""))
+    if source["unmatched"]:
+        cases.append(("unmatched", "", ""))
+    changes = []
+    for purpose, ref, excerpt in cases:
+        business = purpose == "inquiry"
+        contact = business and ref and customer and "inquire" in party.get("roles", [])
+        existing = (
+            _pool(a).filter(customer_code=customer, reference=ref, job__purpose="inquiry").first()
+            if contact
+            else None
+        )
+        q = (
+            Inquiry.objects.select_related("owner", "pending")
+            .filter(team_id=a.team, customer_code=customer, reference=ref)
+            .first()
+            if contact
+            else None
+        )
+        issues = []
+        verified = bool(contact and (not (q or existing) or "amend" in party.get("roles", [])))
+        if not verified and business:
+            issues.append("需核实本票客户参考、发件联系人及询价或更改权限")
+        if business and len(refs) > 1 and (not excerpt or len(_keys(excerpt)) > 1):
+            issues.append("多票范围待澄清，不能将共用内容归给任一票")
+        sealed = source["restricted"] and purpose != "finance"
+        if sealed:
+            issues = ["混合原件已隔离，请有权人员拆分后补证"]
+        else:
+            issues += source["limits"]
+        instant = source["received"]
+        if existing and verified:
+            d = existing
+            prior = snapshot(d)
+            d.job.state = "open"
+            d.job.outcome = ""
+            d.job.next_check = min(d.job.next_check, instant + timedelta(minutes=30))
+            if instant < d.job.opened_at and not d.inquiry_id:
+                d.job.opened_at = instant
+                d.job.due_at = min(d.job.due_at, instant + timedelta(hours=2))
+        else:
+            owner = (
+                q.owner
+                if q and verified
+                else jobs.designated(a.team, FINANCE)
+                if purpose == "finance"
+                else duty
+            )
+            # When no qualified finance colleague exists a lead holds only a neutral escalation.
+            if purpose == "finance" and owner.role != FINANCE:
+                purpose, sealed = "escalation", True
+                issues = ["请主管安排具备财务权限的接手人"]
+            job = jobs.open_job(a, purpose, owner, instant, q.due_at if q and verified else None)
+            if q and verified:
+                job.pending = q.pending
+            d = Demand(
+                job=job,
+                customer_code=customer if business else "",
+                reference=ref,
+                inquiry=q if verified else None,
+            )
+            prior = {}
+        item = dict(
+            document=source["document"],
+            received_at=iso(instant),
+            status="pending",
+            excerpt=excerpt if not sealed else "",
+            issues=issues,
+            sealed=sealed,
+            amendment=bool(prior or q),
+            multiple=len(refs) > 1,
+        )
+        d.materials = [*d.materials, item]
+        changes.append(save(d, prior, source["document"], "待核来件，未采信", instant))
+        if q and verified and not issues:
+            changes += pause(a, q, source["document"], excerpt, instant)
+    return changes
+
+
+def check_manual(a, p):
+    require(
+        not _pool(a).filter(reference=p.reference, customer_code=p.customer_code).exists(),
+        "这份客户参考已有来件，请从收件事项核实，不能绕开未决依据。",
+    )
+
+
+def for_document(a, document):
+    return _pool(a).filter(materials__contains=[{"document": str(document)}]).order_by("id")
+
+
+def replace_plan(a, member, substitute):
+    new = colleague(a, substitute)
+    rows = list(_pool(a).filter(Q(job__owner_id=member) | Q(job__pending_id=member)).order_by("pk"))
+    versions = {str(d.pk): d.job.version for d in rows}
+
+    def apply(reason):
+        changes = []
+        for d in rows:
+            before = snapshot(d)
+            if d.job.owner_id == member:
+                d.job.owner = new
+            if d.job.pending_id in (member, d.job.owner_id):
+                d.job.pending = None
+            changes.append(save(d, before, "主管停权同步交接", reason))
+        return changes
+
+    return versions, apply
+
+
+def sync_inquiry(a, q, reason):
+    result = []
+    for d in _pool(a).filter(inquiry=q["id"]):
+        if (d.job.owner_id, d.job.pending_id) == (q["owner_id"], q["pending_id"]):
+            continue
+        before = snapshot(d)
+        d.job.owner = colleague(a, q["owner_id"])
+        d.job.pending = colleague(a, q["pending_id"]) if q["pending_id"] else None
+        result.append(save(d, before, q["id"], reason))
+    return result
