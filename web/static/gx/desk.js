@@ -9,9 +9,19 @@ const names={summary:"询价",compare:"比选",history:"责任履历",sources:"�
 export function launcher(s){
   return s.q?button("询价助手","assistant","launch","","spark"):null;
 }
+function groupedCards(cards){
+  const groups=new Map();
+  for(const card of cards){
+    const key=JSON.stringify([card.kind,card.tab,card.origin,card.lines]);
+    if(!groups.has(key))groups.set(key,{...card,parts:[]});
+    groups.get(key).parts.push(card.part);
+  }
+  return [...groups.values()];
+}
 function receipt(run){
   const inv=run.invocation;
   const errors=run.result?.unanswered||[];
+  const refs=run.result?.references||[];
   return h`<article class="turn" data-state="${run.state}" data-id="${run.id}">
     <div class="question">${run.question}</div>
     <small>${inv?inv.model==="fixture"?"受控替身":inv.model:"任务"} · ${run.id.slice(0,8)}
@@ -19,11 +29,16 @@ function receipt(run){
     <p role="status" class="stage">${busy(run)?icon("sync",15):icon("spark",15)}
       ${run.detail}</p>
     ${run.result?h`<div class="cards">
-      ${run.result.cards.map(card=>h`<section>
-        <div class="between"><b>${card.part}</b>
+      ${groupedCards(run.result.cards).map(card=>h`<section>
+        <div class="between"><b>${card.parts.join("　")}</b>
         ${card.tab?button("看"+names[card.tab],card.origin?"source-go":"jump","text",card.origin||card.tab):null}</div>
         ${card.lines.map(line=>h`<p>${line}</p>`)}
       </section>`)}
+      ${refs.length?h`<section class="proof-links"><b>核对比选依据</b>
+        ${refs.map(ref=>h`<div class="between">
+          ${button(ref.label,"source-go","text",ref.origin,"file")}
+          <small>${ref.filename}</small></div>`)}
+      </section>`:null}
       ${errors.map(t=>h`<p class="late">还待核对 · ${t}</p>`)}
       </div>
       <small class="view-result">${run.landing?"页面已核对 · "+names[run.landing.tab]:"尚未确认页面落点"}</small>

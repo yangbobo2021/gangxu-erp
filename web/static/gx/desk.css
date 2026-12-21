@@ -17,6 +17,9 @@ body{--desk-size:clamp(340px,27vw,440px)}
 .stage{font-size:13px;margin:8px 0 10px;color:var(--sea)}
 .cards section{padding:9px 0;border-top:1px solid var(--line)}
 .cards section p{color:var(--ink);margin-top:4px}
+.proof-links .between{flex-wrap:wrap;gap:0 8px;margin-top:4px}
+.proof-links .text{min-height:32px}
+.proof-links small{color:var(--muted);overflow-wrap:anywhere}
 #ask{padding:14px 18px calc(14px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
 #ask textarea{margin:0 0 9px;resize:vertical;max-height:120px;min-height:54px;line-height:1.6}
 #ask .primary{font-size:13px;min-height:32px;padding:7px 13px}
