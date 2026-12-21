@@ -1,7 +1,11 @@
 <!-- SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com> -->
-# R0 · 当前工作
+# 港序当前工作
 
-阶段 1 止于 **J01**。集成负责人 R0-01 在 `~/work/gangxu-erp` 对照主线提交及库外同版报告复核。缺证就停，未授权阶段 2。
+当前授权止于阶段 2 的 [Q03 · 主动接单](Q03.md)，沿 [IR-002](../specs/intents/002-inbound.md) 和 [DR-003](../specs/decisions/003-inbound.md) 复核。真实渠道与模型用受控库外报告，缺证不得签认。
+
+## R0 历史基线
+
+阶段 1 止于 **J01**。集成负责人 R0-01 在 `~/work/gangxu-erp` 对照主线提交及库外同版报告复核。缺证就停，当时只授权到 J01。
 先查 `./gx status` 核实提交及未提交现场。阶段 0 的演练基线为 GX-P0-01，四项选择以 [DR-001](../specs/decisions/001-reference-scope.md) 为准。
 
 | 承诺 | 依据 | 进展和接续 |

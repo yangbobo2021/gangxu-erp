@@ -29,6 +29,7 @@ meta.md       规约的规约
 | [DR-000](decisions/000-spec-structure-format.md) | 000-spec-structure-format.md | 规约结构、格式和命名约定 |
 | [DR-001](decisions/001-reference-scope.md) | 001-reference-scope.md | 首线、责任、政策及 R0 边界 |
 | [DR-002](decisions/002-structure.md) | 002-structure.md | R0 技术基线 |
+| [DR-003](decisions/003-inbound.md) | 003-inbound.md | 未登记来件的授权、归属与接续 |
 
 ## 规约包
 
@@ -47,3 +48,4 @@ meta.md       规约的规约
 | [cowork.md](packages/cowork.md) | 协作任务、临时比选与接续 |
 | [verification.md](packages/verification.md) | 选验、证据有效性与基线保护 |
 | [reference.md](packages/reference.md) | 首票时点、原件边界和办理记录 |
+| [intake.md](packages/intake.md) | 主动收件、证据、候选、人工确认与接手 |
