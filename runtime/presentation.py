@@ -24,7 +24,6 @@ Task = Literal[
     "prefill",
     "readback",
     "source",
-    "hold",
     "unsupported",
 ]
 Panel = Literal["offers", "costs", "terms"]
@@ -35,11 +34,33 @@ RowFilter = Literal["all", "eligible", "blocked"]
 
 class Goal(Input):
     part: Text
-    tasks: list[Task] = Field(
-        min_length=1,
-        max_length=10,
-        description="按原话选择可查任务。不能核实的片段单列，只填 unsupported。",
+    limit: Literal["no_execution", "keep_draft"] | None = Field(
+        default=None,
+        description="用户禁止代办或保留最终决定用 no_execution。连预填也不允许用 keep_draft。单独的限制无需 tasks。",
     )
+    tasks: list[Task] = Field(
+        default_factory=list,
+        max_length=10,
+        description="要做的事。仅在主动要求的能力不可用时填 unsupported。禁止办理的要求只填 limit。",
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def legacy_boundary(cls, raw):
+        """Read previously issued hold instructions without advertising a second spelling."""
+        if isinstance(raw, dict) and isinstance(raw.get("tasks"), list) and "hold" in raw["tasks"]:
+            return {
+                **raw,
+                "tasks": [task for task in raw["tasks"] if task != "hold"],
+                "limit": "no_execution" if raw.get("limit") is None else raw["limit"],
+            }
+        return raw
+
+    @model_validator(mode="after")
+    def nonempty(self):
+        if not self.tasks and not self.limit:
+            raise ValueError("每段需包含任务或办理限制。")
+        return self
 
 
 class Layout(Input):
@@ -69,10 +90,18 @@ class InquiryReview(Layout):
         if not isinstance(data, dict):
             return data
         if "sale" in cls.model_fields and isinstance(data.get("goals"), list):
+            wants_edit = keep_draft = False
             for goal in data["goals"]:
-                tasks = goal.get("tasks") if isinstance(goal, dict) else getattr(goal, "tasks", None)
+                values = goal.model_dump() if isinstance(goal, Goal) else goal
+                if not isinstance(values, dict):
+                    continue
+                if values.get("limit") == "keep_draft":
+                    keep_draft = True
+                tasks = values.get("tasks")
                 if isinstance(tasks, list) and "prefill" in tasks:
-                    return data
+                    wants_edit = True
+            if wants_edit and not keep_draft:
+                return data
         # Some providers send optional parameters even when unused. All other keys remain strict.
         return {k: v for k, v in data.items() if k not in {"sale", "prefill_code"}}
 
@@ -222,7 +251,8 @@ def decide(a, facts, request, plan, prior):
         matches = [r for r in rows if r["code"] == code]
         require(len(matches) == 1, "回价编号不存在或有歧义。")
         focus.extend(matches)
-    wants_draft = "prefill" in tasks
+    keep_draft = any(goal.limit == "keep_draft" for goal in plan.goals)
+    wants_draft = "prefill" in tasks and not keep_draft
     draft = plan if wants_draft and isinstance(plan, Proposal) else None
     target = draft_target(draft, request["question"], rows, focus) if draft else None
     tab = "compare" if wants_draft and "compare" in facts["tabs"] else plan.tab
@@ -309,7 +339,10 @@ def decide(a, facts, request, plan, prior):
     cards = []
     compared = {}
     for intent in plan.goals:
-        for task in dict.fromkeys(intent.tasks):
+        entries = ["keep_draft" if keep_draft and t == "prefill" else t for t in intent.tasks]
+        if intent.limit:
+            entries.append(intent.limit)
+        for task in dict.fromkeys(entries):
             if task == "unsupported" and len(set(intent.tasks)) > 1:
                 continue
             # A highlight or a draft must not silently narrow another question.
@@ -386,8 +419,10 @@ def explain(task, a, facts, focus, work):
             "此阶段只支持已有回价。要向供应商询价，交采购通过获准渠道另行联系，收到后在原件页关联。",
         ]
         return lines, "compare" if can_compare else "sources"
-    if task == "hold":
-        return ["本次不会对外发送、正式报价或选用方案。"], None
+    if task == "no_execution":
+        return ["本次未选用、未派办、未正式报价或外发。决定由你保留。"], None
+    if task == "keep_draft":
+        return ["本次未改动编辑内容，未选用、未派办、未正式报价或外发。"], None
     if task == "source":
         matches = [
             m
