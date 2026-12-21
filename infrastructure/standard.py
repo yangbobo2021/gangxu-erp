@@ -31,13 +31,18 @@ def ensure(value):
 
 
 def tool_fields(schema):
-    """The SDK can expand references, but cannot rename, add or omit tool inputs."""
+    """The SDK may expand references. Top-level inputs and fixed values cannot change."""
     ensure(isinstance(schema, dict) and schema.get("type") == "object")
     properties = schema.get("properties")
     required = schema.get("required", [])
     ensure(isinstance(properties, dict) and isinstance(required, list))
     ensure(all(isinstance(name, str) and name in properties for name in required))
-    return {"properties": sorted(properties), "required": sorted(required)}
+    ensure(all(isinstance(field, dict) for field in properties.values()))
+    contract = {"properties": sorted(properties), "required": sorted(required)}
+    fixed = {name: field["const"] for name, field in properties.items() if "const" in field}
+    if fixed:
+        contract["constants"] = fixed
+    return contract
 
 
 class Ledger:
