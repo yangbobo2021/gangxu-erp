@@ -1,0 +1,94 @@
+# SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
+"""The server can propose and explain. Only a staff action can adopt the result."""
+
+import hashlib
+import json
+import time
+
+from core import access
+from core.agent import RejectedProposal
+from modules.inquiry.api import demands, first
+from modules.mailroom.api import analysis
+from modules.parties.api import correspondent
+
+
+def _scope(a, r):
+    party = correspondent(a, r.document.sender)
+    records = list(demands.for_document(a, r.document_id))
+    authorized = bool(party and "inquire" in party.get("roles", []) and records)
+    if any(m["amendment"] for d in records for m in d.materials if m["document"] == str(r.document_id)):
+        authorized &= "amend" in party.get("roles", [])
+    return {
+        "authorised": authorized,
+        "party_sha": hashlib.sha256(json.dumps(party, sort_keys=True).encode()).hexdigest(),
+        "jobs": {str(d.pk): d.job.version for d in records},
+    }
+
+
+def claim(team):
+    with access.receiver(team) as a:
+        events = analysis.expired(a)
+        ticket = None
+        while (r := analysis.pending(a)) is not None:
+            change, ticket = analysis.lease(a, r, _scope(a, r))
+            events.append(change)
+            if ticket:
+                break
+        if events:
+            access.received(a, "read", events)
+        return ticket
+
+
+def _finish(team, ticket, state, detail, result, usage):
+    with access.receiver(team) as a:
+        r = analysis.current(a, ticket)
+        if not r:
+            return
+        if not analysis.live(a, r, _scope(a, r)):
+            state, detail, result = "stale", "原件、人工决定或委托已变化，未采用迟到结果。", {}
+        change = analysis.end(r, state, detail, result, usage)
+        access.received(a, "read", [change])
+
+
+def _permitted(team, ticket):
+    with access.receiver(team) as a:
+        r = analysis.current(a, ticket)
+        return bool(r and analysis.live(a, r, _scope(a, r)))
+
+
+def step(team, engine, transport=None):
+    ticket = claim(team)
+    if not ticket:
+        return False
+    context = ticket["context"]
+    result, usage = {}, {}
+    started = time.monotonic()
+    state, detail = "off", "这份原件不在外部模型授权范围内，可继续手工办理。"
+    try:
+        allowed = transport is None or transport.permit(
+            ticket["sha"], context, lambda: _permitted(team, ticket)
+        )
+    except Exception:
+        allowed = False
+    if allowed:
+        try:
+            answer = engine.propose(first.skill(), context)
+            usage = answer.invocation
+            result = first.verify(answer.data, context["sources"])
+            if result["items"]:
+                state, detail = "ready", "已生成待核候选，未改变正式业务。"
+            else:
+                state, detail = "manual", "模型没有返回可核实的候选，请从原件手办。"
+        except RejectedProposal as error:
+            usage = error.invocation
+            state, detail = "rejected", "工具提议格式未通过检查，未采用。请从原件手办。"
+        except Exception:
+            # Never disclose vendor output. A network or validation fault may follow a paid request.
+            state, detail = "unknown", "没有可用答复，可能已计费，不会自动重试。请从原件手办。"
+    if transport is not None:
+        usage = transport.ledger.usage | usage
+        if not usage.get("request") and state == "unknown":
+            state, detail = "off", "外部请求未发出，请检查模型配置及授权额度，或直接手办。"
+    usage = dict(usage, elapsed_ms=round(1000 * (time.monotonic() - started)))
+    _finish(team, ticket, state, detail, result, usage)
+    return True

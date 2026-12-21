@@ -25,7 +25,7 @@ from core.contracts import (
     iso,
     require,
 )
-from . import mailbox as mailbox
+from . import mailbox as mailbox, analysis as analysis
 from .message import digest, extract, headers, thread
 from .models import Document, Link, Part
 

@@ -28,7 +28,7 @@ from core.contracts import (
 )
 from core.contracts import Column, Topic, READ
 from .models import Inquiry
-from . import demands as demands
+from . import demands as demands, first as first
 from . import instructions, review, sources as _sources
 from .review import Verify as Verify, Reply as Reply
 from datetime import datetime
