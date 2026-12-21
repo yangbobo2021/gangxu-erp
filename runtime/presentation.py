@@ -338,17 +338,28 @@ def comparison_sources(facts, rates):
     return list(sources.values())
 
 
+# A display qualifier must describe rows, not just a restriction on taking action.
+# Keep this small grammar separate from deciding the actual eligibility of an offer.
+_DISPLAY_SUBSET = re.compile(
+    r"请?\s*(?:在?(?:比选)?表格?[中里内]?)?\s*(?:只|仅)\s*"
+    r"(?:保留|留|列出?|看|显示|展示|含)\s*"
+    r"(?P<condition>[^，、。！？?,!；;\n]+?)"
+    r"(?P<target>的(?:[一二两三四五六七八九十\d]+(?:家|份|条|行|个))?|的?(?:行|方案|回价|报价|供应商))"
+)
+
+
 def filter_evidence(parts):
     """Conservative display operators only. Never infer a task or eligibility from text."""
     permitted = set()
     for part in parts.values():
         clause = part.strip(" \r\n\t，、。！？?,!；;")
-        if re.fullmatch(
-            r"请?\s*(?:在?(?:比选)?表格?[中里内]?)?\s*(?:只|仅)\s*"
-            r"(?:保留|留|列出?|看|显示|展示|含)(?!.*[列栏]$).+",
-            clause,
-        ):
-            permitted.add(clause)
+        display = _DISPLAY_SUBSET.fullmatch(clause)
+        if not display:
+            continue
+        condition = display["condition"].strip()
+        if not condition or re.search(r"全部|所有|每一?|全体", condition):
+            continue
+        permitted.add(clause)
     return permitted
 
 
