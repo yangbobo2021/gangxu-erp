@@ -1,0 +1,356 @@
+// SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
+import {h,$,api,icon,modal,notify,stamp,facts} from "./ui.js";
+import {cmd,layout,coverage,queue,letters,people,label,text,log} from "./intake-view.js";
+
+let s, timer, generation=0, staged;
+const objectURLs=[];
+const mobile=()=>window.matchMedia("(max-width: 920px)").matches;
+const fields=["route","cargo","boxes","gross_kg","volume_cbm","ready_at","service","preference"];
+const pathId=()=>location.pathname.split("/")[2]||null;
+const cleanup=()=>{while(objectURLs.length)URL.revokeObjectURL(objectURLs.pop());};
+
+export function stop(){
+  generation++;
+  clearInterval(timer);
+  cleanup();
+  s=staged=null;
+}
+
+function snapshot(data){
+  return JSON.stringify([data.me.id,data.me.role,data.me.members,data.coverage?.version,
+    data.records,data.item?.party,data.item?.issues,data.item?.materials.map(m=>m.party)]);
+}
+
+export async function open(me,fail){
+  stop();
+  s={me,fail,mode:mobile()&&!pathId()?"queue":"mail",term:"",filter:"all",dirty:false};
+  const active=s;
+  await refresh(pathId());
+  if(s===active)timer=setInterval(()=>poll().catch(error=>{if(s===active)fail(error);}),8000);
+}
+
+async function poll(){
+  if(!s||document.hidden||!$("#inbox")||s.polling)return;
+  const active=s;
+  const guard=generation;
+  active.polling=true;
+  try{
+    const data=await api("inbox",{item:active.item?.id});
+    if(s!==active||guard!==generation)return;
+    if(data.me.id!==active.me.id||data.me.role!==active.me.role){
+      stop();
+      $("#app").replaceChildren();$("#sheet").close();location.reload();return;
+    }
+    $("#mail-status").innerHTML=coverage(data.coverage);
+    s.coverage=data.coverage;
+    if(snapshot(data)!==s.signature){
+      if(s.dirty||$("#sheet").open||document.activeElement?.closest("#in-edit,#in-search")){
+        $("#in-new").hidden=false;
+      }else{
+        const position=$(".in-review")?.scrollTop;
+        apply(data,false);
+        if(position&&$(".in-review"))$(".in-review").scrollTop=position;
+      }
+    }else if(!s.coverage?.complete&&s.coverage){
+      $("#mail-status").innerHTML=coverage(s.coverage);
+    }
+  }finally{active.polling=false;}
+}
+
+async function refresh(id,receipt=null){
+  const guard=++generation;
+  const data=await api("inbox",{item:id});
+  if(guard!==generation||!s)return;
+  if(s.me.id!==data.me.id||s.me.role!==data.me.role){
+    stop();
+    $("#app").replaceChildren();$("#sheet").close();location.reload();return;
+  }
+  if(id&&data.item?.id!==id){
+    notify("原事项已不可用，请核实当前权限。");
+    history.replaceState({},"","/inbox/");
+  }
+  s.receipt=receipt;
+  apply(data,true);
+}
+
+function apply(data,reset){
+  s.signature=snapshot(data);
+  const previous=s.item?.id;
+  Object.assign(s,data);
+  s.dirty=false;
+  if(reset||previous!==data.item?.id){
+    s.focus=null;
+    s.letter=Math.max(0,(s.item?.materials.length||1)-1);
+    if(s.item?.materials[s.letter]?.sealed){
+      const idx=s.item.materials.findIndex(m=>!m.sealed);
+      if(idx>=0)s.letter=idx;
+    }
+  }
+  document.title=(s.item?.reference||"主动收件")+" · 港序";
+  cleanup();
+  $("#app").innerHTML=layout(s);
+  loadImages();
+}
+
+function loadImages(){
+  for(const node of document.querySelectorAll(".in-photo")){
+    if(!["image/jpeg","image/png"].includes(node.dataset.mime))continue;
+    fetch(node.dataset.path,{cache:"no-store"}).then(async r=>{
+      if(!r.ok)throw new Error();
+      const data=await r.arrayBuffer();
+      if(!node.isConnected)return;
+      node.src=URL.createObjectURL(new Blob([data],{type:node.dataset.mime}));
+      objectURLs.push(node.src);
+    }).catch(()=>{node.alt="无法访问原图，请刷新核对权限。";});
+  }
+}
+
+function switchMode(key){
+  s.mode=key;$("#inbox").dataset.mode=key;
+  for(const btn of document.querySelectorAll("[data-in=mode]"))btn.classList.toggle("current",btn.dataset.key===key);
+  if(mobile())window.scrollTo(0,0);
+}
+
+function showLetter(index,focus){
+  if(index<0)return;
+  s.letter=index;
+  s.focus=focus;
+  cleanup();
+  $(".in-mails").innerHTML=letters(s);
+  loadImages();
+  switchMode("mail");
+  $(".in-mails").scrollTop=0;
+  const highlight=$("#in-highlight")||document.getElementById("loc-"+focus?.source);
+  if(focus&&highlight)highlight.scrollIntoView({block:"center",behavior:"smooth"});
+}
+
+const dirtyCheck=()=>!s.dirty||window.confirm("有尚未保存的修改，继续将放弃这些输入。");
+const split=k=>$("#in-edit").elements["src_"+k].value.split(":");
+const take=(c,mode)=>({field:c.field,mode,value:c.value,document:c.document,source:c.source});
+const formData=f=>Object.fromEntries(new FormData(f));
+const when=x=>x+(x.length===16?":00":"")+"+08:00";
+
+function decide(f,final){
+  const d=s.item, form=formData(f);
+  const choices=[];
+  for(const k of fields){
+    if(!form["use_"+k])continue;
+    const [document,source]=split(k);
+    const value=form[k].trim();
+    if(!value||!document||!source)throw new Error("请检查"+label(k)+"及原文位置。");
+    const raw=k==="ready_at"?when(value):value;
+    const suggested=d.draft.options.some(o=>o.field===k&&o.document===document&&o.source===source&&o.value===raw&&!o.prior);
+    choices.push({field:k,document,source,value:raw,mode:suggested?"accept":"manual"});
+  }
+  if(!final&&!choices.length)throw new Error("请至少勾选一项已核实的字段。");
+  const data={id:d.id,version:d.version,reason:form.reason,choices};
+  if(final){
+    data.documents=d.inquiry?new FormData(f).getAll("original"):d.available;
+    if(!data.documents.length)throw new Error("请选择本次要关联的原件。");
+    if(form.assignee)data.to=Number(form.assignee);
+  }
+  return data;
+}
+
+function showInput(title,mode,extra,key=""){
+  modal(title,h`<form class="in-form" data-inbox="${mode}" data-key="${key}">
+    ${extra}<label>办理依据<textarea name="reason" rows="3" required maxlength="240" placeholder="说明原因或凭据"></textarea></label>
+    <footer>${cmd("cancel","取消")}<button class="primary">预览变化 ${icon("chevron")}</button></footer>
+  </form>`);
+}
+
+async function preview(name,data,back){
+  const guard=generation;
+  const result=await api("actions/"+name+"/preview",{data});
+  if(!s||guard!==generation)return;
+  const p=result.impact;
+  const detail=p.register||p;
+  const choices=data.choices||[];
+  const scope=(p.selected||[]).map(id=>s.item.materials.find(x=>x.document===id)?.subject).filter(Boolean);
+  const changes=choices.length?choices:Object.entries(p.values||{}).map(([field,value])=>({field,value,mode:"accept"}));
+  const next=p.pending||p.next_owner||detail.pending;
+  staged={name,data,ticket:result.ticket,back,key:crypto.randomUUID(),title:result.title};
+  modal(result.title,h`<div class="in-preview">
+    <p>${result.rule}</p>
+    ${facts([...(p.reference?[["客户参考",p.reference]]:[]),["当前主责",p.owner||p.duty],["原始到件",stamp(detail.received_at||s.item?.received_at,true)],
+       ...(p.due_at?[["回复期限",stamp(p.due_at,true)]]:[]),
+       ...(next?[[p.pending||detail.pending?"待接手人":"确认后主责",next]]:[]),
+       ...(p.next_check?[["复查时间",stamp(p.next_check,true)]]:[])])}
+    ${scope.length?h`<p>本次原件 · ${scope.join("、")}</p>`:null}
+    ${p.retained?.length?h`<p>另有 ${p.retained.length} 份原件保持待核。</p>`:null}
+    ${p.sha?h`<small>原件指纹 ${p.sha}</small>`:null}
+    <div class="in-summary">${changes.map(x=>h`<div><span>${label(x.field)}</span><b>${x.mode==="reject"?"退回 ":""}${p.before?.[x.field]!=null?text(x.field,p.before[x.field])+" → ":""}${text(x.field,x.value)}</b></div>`)}</div>
+    <p>${data.reason}</p><small>${p.effect||"只变更所选事项，未确认前不会生效。"}</small>
+    <footer>${cmd("return","返回编辑")}${cmd("confirm","确认办理","","primary","check")}</footer>
+  </div>`);
+}
+
+function commitButton(actionId){
+  return actionId.startsWith("inquiry.")?"交接已记录":"本次办理已保存";
+}
+
+async function commit(){
+  if(!staged)return;
+  const proposal=staged;
+  const {name,data,key,ticket,title}=proposal;
+  const result=await api("actions/"+name+"/commit",{data,key,ticket});
+  if(staged!==proposal||!s)return;
+  staged=null;
+  $("#sheet").close();
+  let id=s.item?.id;
+  if(name==="intake.import"){
+    id=result.effects.find(x=>x.kind==="demand")?.object||null;
+    if(id)history.replaceState({},"","/inbox/"+id);
+  }
+  s.mode=mobile()?"draft":s.mode;
+  await refresh(id,{id:result.receipt,title});
+  notify(commitButton(name));
+}
+
+export async function submit(f,submitter){
+  const mode=f.dataset.inbox, key=f.dataset.key, d=s.item;
+  const data=formData(f);
+  const proposal={id:d?.id,version:d?.version,reason:data.reason};
+  if(mode==="review"){
+    const final=submitter?.value==="confirm";
+    $(".in-inline",f).textContent="";
+    try{
+      return await preview(final?"intake.confirm":"intake.decide",decide(f,final));
+    }catch(error){
+      if(error.status===401||error.status===403)throw error;
+      $(".in-inline",f).textContent=error.message;
+      $(".in-inline",f).scrollIntoView({block:"nearest"});
+      return;
+    }
+  }
+  if(mode==="import"){
+    if(data.letter.size>2000000||!data.letter.size)throw new Error("请上传小于 2 MB 的原始信件。");
+    const file=await new Promise((resolve,reject)=>{
+      const reader=new FileReader();
+      reader.onload=()=>resolve(reader.result.split(",")[1]);reader.onerror=()=>reject(new Error("读取原信失败"));
+      reader.readAsDataURL(data.letter);
+    });
+    return preview("intake.import",{message:file,received_at:when(data.received),reason:data.reason},f);
+  }
+  if(mode==="reject"){
+    proposal.choices=[take(d.draft.options[Number(key)],"reject")];
+    return preview("intake.decide",proposal,f);
+  }
+  if(mode==="handover"){
+    if(data.to)proposal.to=Number(data.to);
+    if(d.inquiry)return preview("inquiry."+(key==="offer"?"assign":key),{...proposal,id:d.inquiry,version:d.current.version},f);
+    return preview("intake.transfer",{...proposal,decision:key},f);
+  }
+  if(mode==="wait")return preview("intake.wait",{...proposal,next_check:when(data.next_check)},f);
+}
+
+async function click(action,key){
+  const d=s.item,c=s.coverage;
+  switch(action){
+    case "refresh":
+      if(dirtyCheck())await refresh(d?.id);
+      break;
+    case "item":
+      if(!dirtyCheck())return;
+      history.pushState({},"","/inbox/"+key);
+      s.mode="mail";
+      await refresh(key);
+      window.scrollTo(0,0);
+      break;
+    case "filter":
+      s.filter=key;
+      for(const el of document.querySelectorAll("[data-in=filter]"))el.classList.toggle("current",el.dataset.key===key);
+      $("#in-list").innerHTML=queue(s);
+      break;
+    case "mode":
+      switchMode(key);
+      break;
+    case "letter":
+      showLetter(Number(key),null);
+      break;
+    case "locate":{
+      const o=d.draft.options[key];
+      showLetter(d.materials.findIndex(m=>m.document===o.document),o);
+      break;
+    }
+    case "photo":{
+      const image=Array.from(document.querySelectorAll(".in-mails .in-photo")).find(n=>n.dataset.path.endsWith("/"+key));
+      if(!image?.src)return notify("暂未取得原图，请刷新核实。");
+      modal("核对附件原图",h`<div class="in-zoom"><img alt="附件原图"></div>`);
+      $(".in-zoom img").src=image.src;
+      break;
+    }
+    case "field":{
+      const [id,src]=split(key);
+      const same=o=>o.document===id&&o.source===src&&o.field===key&&!o.prior;
+      const opt=d.draft.options.find(o=>same(o)&&o.value===$("#in-edit").elements[key].value)||d.draft.options.find(same);
+      showLetter(d.materials.findIndex(m=>m.document===id),opt||{source:src});
+      break;
+    }
+    case "check-all":{
+      const f=$("#in-edit");
+      for(const k of fields)f.elements["use_"+k].checked=Boolean(f.elements[k].value);
+      s.dirty=true;
+      break;
+    }
+    case "reject":{
+      if(!dirtyCheck())return;
+      const row=d.draft.options[key];
+      showInput("退回候选","reject",h`<p>${label(row.field)} · ${row.quote}</p><small>只退回这个候选，其他值仍须核实。</small>`,key);
+      break;
+    }
+    case "handover":
+      if(!dirtyCheck())return;
+      showInput({offer:"派发待接",accept:"确认接手",decline:"退回待接"}[key],"handover",
+        key==="offer"?h`<label>待接手人<select name="to" required>${people(s,d.recommend.id)}</select></label>`:
+          h`<p>${d.reference} · ${d.owner} → ${d.pending}</p><p>${key==="accept"?"确认后由你负责，原回复期限不变。":"退回后原经办人继续负责。"}</p>`,key);
+      break;
+    case "wait":
+      if(dirtyCheck())showInput("保留待核","wait",h`<label>下次复查（上海时间）<input name="next_check" type="datetime-local" required></label>`);
+      break;
+    case "import":
+      if(dirtyCheck())showInput("补入原始来件","import",h`<p>仅限本次虚构材料，补入不改变邮箱清单。</p>
+        <label>原始邮件<input type="file" name="letter" accept=".eml,message/rfc822" required></label>
+        <label>原始到件（上海时间）<input type="datetime-local" step="1" name="received" required></label>`);
+      break;
+    case "coverage":
+      modal("收件清点",h`<div class="in-preview"><p>${c.problem||"按当前邮箱清单核对。人工补入单列，原件按指纹核重。"}</p>
+        ${facts([["原邮箱已取",c.received+" / "+(c.total??"未知")],["人工补入",c.manual],["取得记录",c.arrivals],["缺件编号",c.gaps.join("、")||"暂无已知缺口"],
+          ["上次清点",stamp(c.observed_at,true)],["最近完整",stamp(c.last_complete,true)],["值班",c.duty],["渠道",c.enabled?"只读":"已停用"],["模型委托",c.model?"按授权原件处理":"已关闭"]])}
+        <small>${c.folder} · ${c.epoch||"待清点"} · 授权版本 ${c.version}</small></div>`);
+      break;
+    case "history":modal("核对与交接记录",log(s));break;
+    case "confirm":await commit();break;
+    case "return":{
+      const back=staged?.back;
+      staged=null;
+      if(back){modal("返回核对",h`<div id="in-back"></div>`);$("#in-back").replaceWith(back);}
+      else $("#sheet").close();
+      break;
+    }
+    case "cancel":$("#sheet").close();staged=null;break;
+  }
+}
+
+document.addEventListener("click",async e=>{
+  const btn=e.target.closest("button[data-in]");
+  if(!btn||!s||btn.disabled)return;
+  btn.disabled=true;
+  try{await click(btn.dataset.in,btn.dataset.key);}
+  catch(error){s?.fail(error);}
+  finally{btn.disabled=false;}
+});
+document.addEventListener("input",e=>{
+  if(!s)return;
+  if(e.target.id==="in-search"){
+    s.term=e.target.value;
+    $("#in-list").innerHTML=queue(s);
+  }else if(e.target.closest("#in-edit")){
+    s.dirty=true;
+    const row=e.target.closest(".in-field");
+    if(row&&e.target.type!=="checkbox")$(".in-check input",row).checked=true;
+  }
+});
+document.addEventListener("visibilitychange",()=>{
+  if(!document.hidden&&s)poll().catch(error=>s?.fail(error));
+});

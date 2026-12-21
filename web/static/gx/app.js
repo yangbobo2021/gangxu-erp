@@ -9,6 +9,7 @@ import {reviewForm,reviewData,markAll} from "./verify.js";
 import {compare,standard,shown,buyForm} from "./comparison.js";
 import * as desk from "./desk.js";
 import * as pricing from "./pricing.js";
+import * as incoming from "./intake.js";
 const initial=()=>({me:null,q:null,rows:[],docs:[],events:[],term:"",scope:"all",tab:"summary"});
 const s=initial();
 let staged,epoch=0;
@@ -23,6 +24,7 @@ function loading(active){
   }
 }
 function signIn() {
+  incoming.stop();
   epoch++;
   loading(false);
   for(const key of Object.keys(s))delete s[key];
@@ -30,7 +32,7 @@ function signIn() {
   staged=null;
   $("#sheet").close();
   $("#app").innerHTML=h`<div class="login"><section class="intro">${brand()}
-    <div><div class="tag">R0 · 空运出口</div><h1>从客户的第一封询价，<br>到有据可查的报价草稿。</h1>
+    <div><div class="tag">上海 · 空运出口</div><h1>从客户的第一封询价，<br>到有据可查的报价草稿。</h1>
       <svg aria-hidden="true" viewBox="0 0 460 118" fill="none">
         <path d="M16 94Q205 -48 438 84" stroke="#9cd5bd" stroke-dasharray="6 6" stroke-width="1.4"/>
         <path d="M201 20l31 6-23 14 1-11z" fill="#c9ef8c" transform="rotate(-9 212 25)"/>
@@ -56,7 +58,7 @@ function render(){
   const {me,q}=s;
   document.title=(q?q.reference:"客户询价")+" · 港序";
   $("#app").innerHTML=h`<div class="workspace"><aside class="rail">${brand()}
-     <div class="rail-menu"><small>业务协同</small>${button("客户询价","list","selected","","mail")}
+     <div class="rail-menu"><small>业务协同</small>${me.inbox?h`<a class="in-nav" href="/inbox/">${icon("stack")} 主动收件</a>`:null}${button("客户询价","list","selected","","mail")}
      ${me.actions.includes("team.suspend")?button("离岗与替补","op","","team.suspend","people"):null}</div>
      <div class="profile">${avatar(me.name)}<div><b>${me.name}</b><small>${roles[me.role]} · ${me.team}</small></div>
      <button type="button" class="icon-button" data-act="logout" title="退出登录" aria-label="退出登录">${icon("exit")}</button></div>
@@ -64,7 +66,7 @@ function render(){
     <div class="surface"><div class="top"><div><span>${me.team==="SHA-A"?"澄原货运":"旁观组"}</span><span class="dot">/</span>${q?q.reference:"客户询价"}</div>
     <div><span class="flag ghost">隔离演练</span><span class="top-clock">${stamp(me.at,true)} 上海</span>
     ${desk.launcher(s)}<button class="icon-button" type="button" data-act="refresh" aria-label="刷新">${icon("sync")}</button></div></div>
-    <main id="work" data-inquiry="${q?.id}" data-version="${q?.version}">${page()}</main></div></div>`;
+    <main id="work" data-inquiry="${q?.id}" data-version="${q?.version}">${me.inbox?h`<a class="in-link" href="/inbox/${q&&s.intake_id?s.intake_id:""}">${icon("back",15)} ${q&&s.intake_id?"查看收件与人工核对":"返回主动收件"}</a>`:null}${page()}</main></div></div>`;
   desk.tray(s);
 }
 // Reloading a ticket and resuming a desk replace the same state. Only the newest read may win.
@@ -83,6 +85,16 @@ async function snapshot(request,onFailure){
   }
 }
 async function refresh(){
+  if(location.pathname==="/"||location.pathname.startsWith("/inbox")){
+    const me=await api("me");
+    if(me.inbox){
+      if(location.pathname==="/")history.replaceState({},"","/inbox/");
+      s.me=me;
+      return incoming.open(me,fail);
+    }
+    if(location.pathname.startsWith("/inbox"))history.replaceState({},"","/inquiries/");
+  }
+  incoming.stop();
   const id=idFromPath();
   const data=await snapshot(()=>api("page",id?{inquiry:id}:{}),()=>{
     if(s.me)history.replaceState({},"","/inquiries/"+(s.q?.id||"")+(s.q?"#"+s.tab:""));
@@ -183,6 +195,7 @@ document.addEventListener("submit",async e=>{
   if(submit?.disabled)return;
   if(submit)submit.disabled=true;
   try{
+    if(f.dataset.inbox){await incoming.submit(f,e.submitter);return;}
     if(f.id==="login"){await api("login",Object.fromEntries(new FormData(f)));await refresh();}
     else if(f.id==="ask")await onClick.ask(f);
     else if(f.dataset.draft)await preview(f.dataset.draft,pricing.params(s,f),f);

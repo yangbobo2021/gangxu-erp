@@ -1,0 +1,112 @@
+# SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
+"""Actual idle inbox → human review → mobile handoff, without a model or a second database."""
+
+from playwright.sync_api import expect
+
+from dev.scenario import act
+from modules.inquiry.models import Inquiry
+from modules.mailroom.models import Arrival
+from runtime import intake
+from .browser import Browser
+from .test_adopt import pair, Timeline
+from .test_channel import message
+
+
+class InboxWeb(Browser):
+    def receive(self, folder):
+        def import_letters():
+            intake.configure("SHA-A", enabled=True, model=False)
+            intake.collect("SHA-A", folder)
+
+        self.db(import_letters)
+        self.assertFalse(self.db(lambda: Inquiry.objects.filter(team_id="SHA-A").exists()))
+
+    def approve(self, page=None):
+        p = page or self.p
+        before = p.locator("#work").get_attribute("data-version")
+        self.button("确认办理", p)
+        expect(p.locator("#sheet")).not_to_be_visible()
+        expect(p.locator("#work")).not_to_have_attribute("data-version", before)
+
+    def test_offline_human_review_replay_and_mobile_handover(self):
+        folder = pair()
+        self.receive(Timeline(folder.items[0]))
+        self.login("su")
+        p = self.p
+        expect(p.locator(".in-diff")).to_contain_text("等客户澄清")
+        expect(p.locator(".in-warning")).to_contain_text("模型已关闭")
+        expect(p.locator(".in-route")).to_contain_text("林悦")
+        for i, quote in enumerate(("120 kg", "125 kg")):
+            p.locator(".in-quote").nth(i).click()
+            expect(p.locator("#in-highlight")).to_have_text(quote)
+        self.shot("inbox-conflict")
+        self.button("退回 120 kg")
+        p.get_by_label("办理依据", exact=True).fill("装箱单与原文冲突，向客户核对")
+        self.button("预览变化")
+        self.approve()
+        p.get_by_label("品名", exact=True).fill("纸质笔记本（纸品）")
+        p.get_by_label("核对依据", exact=True).fill("核实品名，等待重量更正")
+        self.button("保存部分核对")
+        self.approve()
+        self.db(lambda: intake.collect("SHA-A", folder))
+        p.reload()
+        expect(p.get_by_label("品名", exact=True)).to_have_value("纸质笔记本（纸品）")
+        expect(p.locator(".in-diff")).to_contain_text("已有补件")
+        p.get_by_label("客户要求", exact=True).fill("直达优先")
+        p.get_by_label("核对依据", exact=True).fill("核对补件和货好时刻")
+        self.button("预览登记")
+        expect(p.locator(".in-inline")).to_contain_text("尚未确认")
+        self.button("选用有值项")
+        self.button("预览登记")
+        expect(p.locator(".in-preview")).to_contain_text("125 kg")
+        self.button("返回编辑")
+        expect(p.get_by_label("核对依据", exact=True)).to_have_value("核对补件和货好时刻")
+        self.button("预览登记")
+        self.assertFalse(self.db(lambda: Inquiry.objects.filter(team_id="SHA-A").exists()))
+        expect(p.locator(".in-preview")).to_be_visible()
+        self.shot("inbox-before-registration")
+        self.approve()
+        expect(p.locator(".in-times")).to_contain_text("待接 林悦")
+        phone = self.new_page(390, 844)
+        self.login("lin", phone)
+        self.button("待我接手", phone)
+        phone.locator(".in-ticket").click()
+        self.button("接手", phone)
+        phone.get_by_label("办理依据", exact=True).fill("同事已完成核对，按原期限办理")
+        self.button("预览变化", phone)
+        self.approve(phone)
+        self.button("记录", phone)
+        expect(phone.locator(".in-times")).to_contain_text("主责 林悦")
+        expect(phone.locator(".in-mobile-log")).to_contain_text("纸质笔记本（纸品）")
+        self.shot("inbox-handoff", phone)
+        phone.get_by_role("link", name="打开询价", exact=True).click()
+        expect(phone.locator("#work")).to_contain_text("125 kg")
+        phone.get_by_role("link", name="查看收件与人工核对").click()
+        expect(phone.locator("#work")).to_contain_text("LC-184")
+        q = self.db(lambda: Inquiry.objects.get(team_id="SHA-A"))
+        self.assertEqual((q.owner_id, q.pending_id, q.gross_kg), (self.people["lin"].pk, None, 125))
+        self.assertEqual(self.db(Arrival.objects.count), 2)
+
+    def test_mixed_mail_and_old_login_after_suspension(self):
+        restricted = message("混合账单", "跟单及账单 USD 19951，签收单待确认。")
+        self.receive(Timeline(pair().items[0], restricted))
+        self.login("su")
+        p = self.p
+        expect(p.locator("#inbox")).not_to_contain_text("19951")
+        old_url = p.get_by_role("link", name="下载原信").get_attribute("href")
+        self.assertEqual(p.request.get(self.live_server_url + old_url).status, 200)
+        finance = self.new_page(360, 800)
+        self.login("xu", finance)
+        finance.locator(".in-ticket").click()
+        expect(finance.locator(".in-original")).to_contain_text("19951")
+        self.shot("inbox-restricted", finance)
+        bill = finance.get_by_role("link", name="下载原信").get_attribute("href")
+        self.assertNotEqual(p.request.get(self.live_server_url + bill).status, 200)
+        owner, lead = self.people["su"], self.people["chen"]
+        self.db(
+            lambda: act(lead, "team.suspend", dict(member=owner.id, substitute=lead.id, reason="离岗"))
+        )
+        self.button("刷新")
+        expect(p.locator("#login")).to_be_visible()
+        self.assertNotEqual(p.request.get(self.live_server_url + old_url).status, 200)
+        expect(p.locator("body")).not_to_contain_text("LC-184")

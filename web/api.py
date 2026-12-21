@@ -11,7 +11,7 @@ from pydantic import ValidationError
 
 from runtime.operations import principal
 from core.contracts import Problem, found
-from runtime import operations, assistance, cowork, workspace
+from runtime import operations, assistance, cowork, workspace, inbox
 
 
 def error(problem):
@@ -20,10 +20,11 @@ def error(problem):
 
 @never_cache
 @require_GET
-def download(request, pk, position):
+def download(request, pk, position, incoming=False):
     try:
         with principal(request.user) as actor:
-            raw, name, sha = operations.original(actor, pk, position)
+            fetch = inbox.original if incoming else operations.original
+            raw, name, sha = fetch(actor, pk, position)
         response = HttpResponse(raw, content_type="application/octet-stream")
         response["Content-Disposition"] = content_disposition_header(True, name)
         response["X-Content-SHA256"] = sha
@@ -60,6 +61,7 @@ def call(request, endpoint=None, name=None, mode=None):
                 "assist": assistance.start,
                 "workspace": cowork.resume,
                 "page": workspace.page,
+                "inbox": workspace.intake,
                 "sync": cowork.sync,
                 "land": cowork.land,
                 "extractions": assistance.extractions,
