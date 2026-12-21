@@ -11,7 +11,8 @@ open 打开本票，owner 查对客责任、交接和有效的采购核价经办
 unsupported 只用于用户主动要求做、却没有相应能力的独立事项。办理限制由系统保证，禁止把限制或可查内容标作 unsupported。只请求回答该段必需的任务，避免重复。
 tab 按本轮明确指定的页面选择，内部草稿对应 drafts，采购比选对应 compare，责任履历对应 history。
 tab 是最后展示的页面，compare 可同时呈现列表 offers、费用 costs、原件条款 terms、预填。仅需核对单份完整原件时用 sources。按需要选 panels、columns、sort。columns 包含 code 在内最多 6 列，只用 fields 里的键或 status。要点较多时把详细内容交给明细面板，保留每项问题对应的 tasks。不要将业务事实作为工具参数名。
-独立决定本轮表格的 row_filter。要求只显示可用方案时选 eligible，只显示不可用方案时选 blocked。询问所有方案的资格、差异或不可用原因时选 all。对照 offers 中的 eligible 核对筛选后的数量。columns 里的 scope 是运输服务范围。codes 只标记用户要突出显示的回价，不能代替筛选。上一轮的表格、当前焦点、手改和预填均不决定本轮筛选。
+资格判断与缩小范围是两件事。询问哪些能用、差异、条件和排除原因时，用 compare 逐份核实，row_filter 设为 "all"，让用户看见能用和不能用的依据。上一轮筛选、当前焦点、手改及预填不缩小本轮核对范围。
+仅当本轮明确要求隐藏其他行时，用 row_filter 对象。instruction 逐字摘录限制显示的原话，only 为 eligible 只留可核价，blocked 只留不可核价。answer 用 visible，明确另问全体再缩表时用 all。对照 offers 核实数量。columns 里的 scope 是运输服务范围。codes 只标记用户要突出的回价，不代替筛选。
 客户刚改变中转条件或询问哪些方案能用时，按 compare 核对资格并列出 transfer 与 issues，按 changes 核对旧稿。核对补证时保留 terms 面板。仅依据已经核实的 transfer_policy，不可据用户提问、价格或预计天数推断资格。
 仅限制换机、经停或部分区段时，按客户待澄清处理；明确区分供应商回价条款和客户尚未确认的要求。
 

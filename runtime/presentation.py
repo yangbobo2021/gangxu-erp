@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 """A small typed vocabulary for the standard and temporary surfaces."""
 
+import json
 import re
 from datetime import datetime
 from decimal import Decimal
@@ -8,7 +9,8 @@ from pathlib import Path
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AliasChoices, Field, StringConstraints, model_validator
+from pydantic import AliasChoices, Field, StringConstraints, field_validator, model_validator
+from pydantic.json_schema import SkipJsonSchema
 
 from core.agent import Skill
 from core.contracts import SELL, LEAD, Input, Text, allowed, found, require
@@ -59,25 +61,67 @@ class Goal(Input):
         return item | {"tasks": entries}
 
 
-class Layout(Input):
+class TableOptions(Input):
     panels: list[Panel] = Field(default=["offers", "costs", "terms"], max_length=3)
     columns: list[str] = Field(default=["code", "cost", "days", "status"], max_length=6)
     sort: Literal["days", "cost"] = "cost"
+
+
+class Layout(TableOptions):
     scope: RowFilter = "all"
 
 
-class InquiryReview(Layout):
+class RowRestriction(Input):
+    only: Literal["eligible", "blocked"] = Field(description="仅留可核价或仅留不可核价的行。")
+    instruction: Text = Field(description="本轮明确限制显示范围的连续原话。询问资格不算筛选。")
+    answer: Literal["visible", "all"] = Field(
+        default="visible", description="通常只答所留行。另要求解释全部时才用 all。"
+    )
+
+
+class InquiryReview(TableOptions):
     # 'scope' in an offer is freight coverage. Old plans and saved layouts keep their wire key.
-    scope: RowFilter = Field(
+    row_filter: Literal["all"] | RowRestriction | SkipJsonSchema[Literal["eligible", "blocked"]] = Field(
         default="all",
         validation_alias=AliasChoices("row_filter", "scope"),
-        description="决定表格保留哪些行。eligible 只列可核价，blocked 只列不可核价，all 全部。与标记、预填无关。",
+        description="资格核对用 all，含不可用原因。仅当用户明确要求排除其他行时，提供筛选对象和原话。",
     )
     goals: list[Goal] = Field(min_length=1, max_length=12)
     tab: Tab = "summary"
     codes: list[str] = Field(
         default=[], max_length=10, description="仅标记行，不筛选。没有标记要求时留空。"
     )
+
+    @field_validator("row_filter", mode="before")
+    @classmethod
+    def unpack_restriction(cls, value):
+        # A transport may encode this union as a single JSON value. Never decode twice.
+        if not isinstance(value, str) or not value.lstrip().startswith(("{", '"')):
+            return value
+        if len(value) > 2048:
+            raise ValueError("筛选对象过长。")
+
+        def unique_fields(pairs):
+            obj = dict(pairs)
+            if len(obj) != len(pairs):
+                raise ValueError("筛选字段重复。")
+            return obj
+
+        try:
+            decoded = json.loads(value, object_pairs_hook=unique_fields)
+        except RecursionError:
+            raise ValueError("筛选对象嵌套过深。") from None
+        if not isinstance(decoded, dict) and decoded != "all":
+            raise ValueError("仅接受完整筛选对象或全部。")
+        return decoded
+
+    @field_validator("row_filter")
+    @classmethod
+    def require_restriction(cls, value, info):
+        # Only the application can read older serialized answers. Fresh tool calls need evidence.
+        if isinstance(value, str) and value != "all" and not (info.context or {}).get("read_answer"):
+            raise ValueError("筛选缺少原话。")
+        return value
 
     @model_validator(mode="before")
     @classmethod
@@ -241,7 +285,15 @@ def decide(a, facts, request, plan, prior):
     q = facts["q"]
     held = prior.get("working") if prior else None
     rows = facts["rates"]
-    matching = [r for r in rows if plan.scope == "all" or r["eligible"] == (plan.scope == "eligible")]
+    restriction = plan.row_filter
+    if isinstance(restriction, RowRestriction):
+        require(restriction.instruction in request["question"], "筛选未对应本次原话。")
+        scope = restriction.only
+    else:
+        scope = restriction
+    matching = [r for r in rows if scope == "all" or r["eligible"] == (scope == "eligible")]
+    answer_all = isinstance(restriction, RowRestriction) and restriction.answer == "all"
+    comparison = rows if answer_all else matching
     focus = []
     for code in dict.fromkeys(plan.codes):
         matches = [r for r in rows if r["code"] == code]
@@ -265,7 +317,7 @@ def decide(a, facts, request, plan, prior):
         require(len(cols) <= 6)
         layout = {
             "columns": cols,
-            "scope": plan.scope,
+            "scope": scope,
             "sort": plan.sort,
             "panels": list(dict.fromkeys(["offers", *plan.panels])),
         }
@@ -343,7 +395,7 @@ def decide(a, facts, request, plan, prior):
             subjects = focus
             if task in {"compare", "owner"}:
                 named = [r for r in rows if code_token(r["code"]).search(intent.part)]
-                subjects = named or (matching if task == "compare" else rows)
+                subjects = named or (comparison if task == "compare" else rows)
             if task == "compare":
                 for rate in subjects:
                     compared[rate["link"]] = rate

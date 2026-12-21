@@ -187,7 +187,7 @@ def work_once(core: AgentCore):
             record(invalid.invocation)
             raise invalid.error from None
         record(answer.invocation)
-        proposals = skill.schema.model_validate(answer.data)
+        proposals = skill.schema.model_validate(answer.data, context={"read_answer": True})
         with access.principal(user) as a:
             check(a, job)
             try:

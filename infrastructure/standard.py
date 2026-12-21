@@ -30,6 +30,16 @@ def ensure(value):
         raise Unavailable("外部调用被范围或预算检查阻止。")
 
 
+def tool_fields(schema):
+    """The SDK can expand references, but cannot rename, add or omit tool inputs."""
+    ensure(isinstance(schema, dict) and schema.get("type") == "object")
+    properties = schema.get("properties")
+    required = schema.get("required", [])
+    ensure(isinstance(properties, dict) and isinstance(required, list))
+    ensure(all(isinstance(name, str) and name in properties for name in required))
+    return {"properties": sorted(properties), "required": sorted(required)}
+
+
 class Ledger:
     """Append and fsync a reservation before every network attempt, including failures."""
 
@@ -98,6 +108,10 @@ class Standard:
             ensure(request.method == "POST" and body.get("model") == MODEL and not body.get("stream"))
             ensure(0 < body.get("max_completion_tokens", body.get("max_tokens", 100000)) <= LIMIT)
             ensure([t["function"]["name"] for t in body.get("tools", [])] == [skill.tool])
+            actual = tool_fields(body["tools"][0]["function"].get("parameters"))
+            if actual != tool_fields(skill.schema.model_json_schema()):
+                raise Unavailable("模型请求中的工具字段与当前授权不符，已在发送前停止。")
+            stats["tool_fields_sha256"] = fingerprint(actual)
             messages = body["messages"]
             ensure(
                 len(messages) == 2 and messages[0]["role"] == "system" and messages[1]["role"] == "user"
