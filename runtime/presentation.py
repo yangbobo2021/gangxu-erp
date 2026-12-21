@@ -274,6 +274,34 @@ def comparison_sources(facts, rates):
     return list(sources.values())
 
 
+def comparison_scope(question, plan):
+    restriction = plan.row_filter
+    if not isinstance(restriction, RowRestriction):
+        return restriction, False
+    quote = restriction.instruction
+    require(quote in question, "筛选未对应本次原话。")
+    # A verbatim span can still combine a question, a price and a prohibition.
+    clause = quote.strip(" ，、。！？?,!；;")
+    if clause and not re.search(r"[。！？?!；;\n]", clause):
+        # Some read-only comparisons carry a typed restriction without a layout task.
+        # Validate an explicit, standalone limiter in the original. Never derive
+        # eligibility, the filter direction or a new task from the user's words.
+        standalone = any(
+            part.strip().removeprefix("请").strip() == clause.removeprefix("请").strip()
+            for part in re.split(r"[，,。！？?!；;\n]", question)
+        )
+        limited = clause.removeprefix("请").strip().startswith(("只", "仅"))
+        for goal in plan.goals:
+            if clause not in goal.part or (limited and not standalone):
+                continue
+            if "arrange" in goal.tasks or (
+                "compare" in goal.tasks and limited and not any("prefill" in g.tasks for g in plan.goals)
+            ):
+                return restriction.only, False
+    require(any("compare" in g.tasks for g in plan.goals), "请单独说明筛选范围。")
+    return "all", True
+
+
 def decide(a, facts, request, plan, prior):
     tasks = {task for item in plan.goals for task in item.tasks}
     gaps = coverage(request["question"], plan.goals)
@@ -286,11 +314,7 @@ def decide(a, facts, request, plan, prior):
     held = prior.get("working") if prior else None
     rows = facts["rates"]
     restriction = plan.row_filter
-    if isinstance(restriction, RowRestriction):
-        require(restriction.instruction in request["question"], "筛选未对应本次原话。")
-        scope = restriction.only
-    else:
-        scope = restriction
+    scope, ignored_filter = comparison_scope(request["question"], plan)
     matching = [r for r in rows if scope == "all" or r["eligible"] == (scope == "eligible")]
     answer_all = isinstance(restriction, RowRestriction) and restriction.answer == "all"
     comparison = rows if answer_all else matching
@@ -301,6 +325,8 @@ def decide(a, facts, request, plan, prior):
         focus.extend(matches)
     keep_draft = "keep_draft" in tasks
     wants_draft = "prefill" in tasks and not keep_draft
+    if ignored_filter and wants_draft:
+        gaps.append("无法单独核实筛选范围，未预填。请明确筛选后再核对目标。")
     draft = plan if wants_draft and isinstance(plan, Proposal) else None
     target = draft_target(draft, request["question"], rows, focus) if draft else None
     tab = "compare" if wants_draft and "compare" in facts["tabs"] else plan.tab
@@ -386,8 +412,14 @@ def decide(a, facts, request, plan, prior):
     checked = validate(a, facts, view.model_dump(mode="json"))
     cards = []
     compared = {}
+    operations = {}
+    if keep_draft:
+        operations["prefill"] = "keep_draft"
+    if tab != "compare":
+        # Only the comparison has a customizable table. Other tabs use their own return link.
+        operations["arrange"] = "open"
     for intent in plan.goals:
-        entries = ["keep_draft" if keep_draft and t == "prefill" else t for t in intent.tasks]
+        entries = [operations.get(t, t) for t in intent.tasks]
         for task in dict.fromkeys(entries):
             if task == "unsupported" and len(set(intent.tasks)) > 1:
                 continue
@@ -397,6 +429,8 @@ def decide(a, facts, request, plan, prior):
                 named = [r for r in rows if code_token(r["code"]).search(intent.part)]
                 subjects = named or (comparison if task == "compare" else rows)
             if task == "compare":
+                if ignored_filter:
+                    subjects = rows
                 for rate in subjects:
                     compared[rate["link"]] = rate
             if task == "arrange":
@@ -409,6 +443,8 @@ def decide(a, facts, request, plan, prior):
                 destination = "compare" if "compare" in facts["tabs"] else None
             else:
                 lines, destination = explain(task, a, facts, subjects, work)
+            if task == "compare" and ignored_filter and "compare" in facts["tabs"]:
+                lines.insert(0, "未找到独立的行筛选要求，未应用筛选。以下核对本票全部回价。")
             if task == "open":
                 destination = tab
             target = (
