@@ -19,11 +19,14 @@ Task = Literal[
     "open",
     "follow",
     "compare",
+    "arrange",
     "how",
     "changes",
     "prefill",
     "readback",
     "source",
+    "no_execution",
+    "keep_draft",
     "unsupported",
 ]
 Panel = Literal["offers", "costs", "terms"]
@@ -34,33 +37,26 @@ RowFilter = Literal["all", "eligible", "blocked"]
 
 class Goal(Input):
     part: Text
-    limit: Literal["no_execution", "keep_draft"] | None = Field(
-        default=None,
-        description="用户禁止代办或保留最终决定用 no_execution。连预填也不允许用 keep_draft。单独的限制无需 tasks。",
-    )
     tasks: list[Task] = Field(
-        default_factory=list,
-        max_length=10,
-        description="要做的事。仅在主动要求的能力不可用时填 unsupported。禁止办理的要求只填 limit。",
+        min_length=1,
+        max_length=12,
+        description="每段必选。表格、筛选、排序、焦点和面板用 arrange，禁止代办用 no_execution，保留编辑用 keep_draft。可多选。",
     )
 
     @model_validator(mode="before")
     @classmethod
     def legacy_boundary(cls, raw):
-        """Read previously issued hold instructions without advertising a second spelling."""
-        if isinstance(raw, dict) and isinstance(raw.get("tasks"), list) and "hold" in raw["tasks"]:
-            return {
-                **raw,
-                "tasks": [task for task in raw["tasks"] if task != "hold"],
-                "limit": "no_execution" if raw.get("limit") is None else raw["limit"],
-            }
-        return raw
-
-    @model_validator(mode="after")
-    def nonempty(self):
-        if not self.tasks and not self.limit:
-            raise ValueError("每段需包含任务或办理限制。")
-        return self
+        """Only read old spellings at the boundary. Never infer a task from an empty list."""
+        if not isinstance(raw, dict) or not isinstance(raw.get("tasks", []), list):
+            return raw
+        item = dict(raw)
+        limit = item.pop("limit", None)
+        if limit not in (None, "no_execution", "keep_draft"):
+            raise ValueError("办理限制无效。")
+        entries = ["no_execution" if t == "hold" else t for t in item.get("tasks", [])]
+        if limit:
+            entries.append(limit)
+        return item | {"tasks": entries}
 
 
 class Layout(Input):
@@ -95,11 +91,11 @@ class InquiryReview(Layout):
                 values = goal.model_dump() if isinstance(goal, Goal) else goal
                 if not isinstance(values, dict):
                     continue
-                if values.get("limit") == "keep_draft":
-                    keep_draft = True
                 tasks = values.get("tasks")
-                if isinstance(tasks, list) and "prefill" in tasks:
-                    wants_edit = True
+                keep_draft |= values.get("limit") == "keep_draft"
+                if isinstance(tasks, list):
+                    keep_draft |= "keep_draft" in tasks
+                    wants_edit |= "prefill" in tasks
             if wants_edit and not keep_draft:
                 return data
         # Some providers send optional parameters even when unused. All other keys remain strict.
@@ -251,12 +247,12 @@ def decide(a, facts, request, plan, prior):
         matches = [r for r in rows if r["code"] == code]
         require(len(matches) == 1, "回价编号不存在或有歧义。")
         focus.extend(matches)
-    keep_draft = any(goal.limit == "keep_draft" for goal in plan.goals)
+    keep_draft = "keep_draft" in tasks
     wants_draft = "prefill" in tasks and not keep_draft
     draft = plan if wants_draft and isinstance(plan, Proposal) else None
     target = draft_target(draft, request["question"], rows, focus) if draft else None
     tab = "compare" if wants_draft and "compare" in facts["tabs"] else plan.tab
-    if tasks & {"compare", "prefill"} and tab == "summary" and "compare" in facts["tabs"]:
+    if tasks & {"compare", "prefill", "arrange"} and tab == "summary" and "compare" in facts["tabs"]:
         tab = "compare"
     if tab not in facts["tabs"]:
         gaps.append("当前岗位无权打开要求的页面。")
@@ -340,8 +336,6 @@ def decide(a, facts, request, plan, prior):
     compared = {}
     for intent in plan.goals:
         entries = ["keep_draft" if keep_draft and t == "prefill" else t for t in intent.tasks]
-        if intent.limit:
-            entries.append(intent.limit)
         for task in dict.fromkeys(entries):
             if task == "unsupported" and len(set(intent.tasks)) > 1:
                 continue
@@ -353,7 +347,16 @@ def decide(a, facts, request, plan, prior):
             if task == "compare":
                 for rate in subjects:
                     compared[rate["link"]] = rate
-            lines, destination = explain(task, a, facts, subjects, work)
+            if task == "arrange":
+                if layout:
+                    order = {"cost": "总成本", "days": "预计天数"}[layout["sort"]]
+                    selected = f"当前查看 {current['code']}" if current else "未选中任何行"
+                    lines = [f"比选显示 {len(shown)} 份，按{order}排序，{selected}。"]
+                else:
+                    lines = ["当前没有可用的比选表。"]
+                destination = "compare" if "compare" in facts["tabs"] else None
+            else:
+                lines, destination = explain(task, a, facts, subjects, work)
             if task == "open":
                 destination = tab
             target = (
