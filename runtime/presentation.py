@@ -95,8 +95,8 @@ class InquiryReview(TableOptions):
     @field_validator("row_filter", mode="before")
     @classmethod
     def unpack_restriction(cls, value):
-        # Some tool transports quote a nested object. Decode once, never coerce its fields.
-        if not isinstance(value, str) or not value.lstrip().startswith("{"):
+        # A transport may encode this union as a single JSON value. Never decode twice.
+        if not isinstance(value, str) or not value.lstrip().startswith(("{", '"')):
             return value
         if len(value) > 2048:
             raise ValueError("筛选对象过长。")
@@ -108,9 +108,12 @@ class InquiryReview(TableOptions):
             return obj
 
         try:
-            return json.loads(value, object_pairs_hook=unique_fields)
+            decoded = json.loads(value, object_pairs_hook=unique_fields)
         except RecursionError:
             raise ValueError("筛选对象嵌套过深。") from None
+        if not isinstance(decoded, dict) and decoded != "all":
+            raise ValueError("仅接受完整筛选对象或全部。")
+        return decoded
 
     @field_validator("row_filter")
     @classmethod
