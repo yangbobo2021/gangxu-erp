@@ -81,7 +81,7 @@ class RowRestriction(Input):
 
 class InquiryReview(TableOptions):
     # 'scope' in an offer is freight coverage. Old plans and saved layouts keep their wire key.
-    scope: Literal["all"] | RowRestriction | SkipJsonSchema[Literal["eligible", "blocked"]] = Field(
+    row_filter: Literal["all"] | RowRestriction | SkipJsonSchema[Literal["eligible", "blocked"]] = Field(
         default="all",
         validation_alias=AliasChoices("row_filter", "scope"),
         description="资格核对用 all，含不可用原因。仅当用户明确要求排除其他行时，提供筛选对象和原话。",
@@ -92,7 +92,7 @@ class InquiryReview(TableOptions):
         default=[], max_length=10, description="仅标记行，不筛选。没有标记要求时留空。"
     )
 
-    @field_validator("scope", mode="before")
+    @field_validator("row_filter", mode="before")
     @classmethod
     def unpack_restriction(cls, value):
         # Some tool transports quote a nested object. Decode once, never coerce its fields.
@@ -112,7 +112,7 @@ class InquiryReview(TableOptions):
         except RecursionError:
             raise ValueError("筛选对象嵌套过深。") from None
 
-    @field_validator("scope")
+    @field_validator("row_filter")
     @classmethod
     def require_restriction(cls, value, info):
         # Only the application can read older serialized answers. Fresh tool calls need evidence.
@@ -282,7 +282,7 @@ def decide(a, facts, request, plan, prior):
     q = facts["q"]
     held = prior.get("working") if prior else None
     rows = facts["rates"]
-    restriction = plan.scope
+    restriction = plan.row_filter
     if isinstance(restriction, RowRestriction):
         require(restriction.instruction in request["question"], "筛选未对应本次原话。")
         scope = restriction.only
