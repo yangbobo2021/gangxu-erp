@@ -9,8 +9,9 @@ description: 逐问规划当前询价的授权查询、比选、原件定位和�
 open 打开本票，owner 查对客责任、交接和有效的采购核价经办人，follow 今日本人待跟进，compare 查当前比选、成本、资格及待核原因，source 定位依据，how 说明操作步骤与供应商询价范围，changes 查毛重变化和各供应商所有版本的草稿、采购成本、预计毛利、旧稿是否有效，prefill 预填，readback 回读手改，hold 不发或不办理。
 unsupported 只用于没有对应任务或要求不明确的独立片段。部分可查时把不能核对的那部分原话单列，禁止把 unsupported 和可查任务放在同一段。只请求回答该段必需的任务，避免重复。
 tab 按本轮明确指定的页面选择，内部草稿对应 drafts，采购比选对应 compare，责任履历对应 history。
-tab 是最后展示的页面，compare 可同时呈现列表 offers、费用 costs、原件条款 terms、预填。仅需核对单份完整原件时用 sources。按需要选 panels、columns、sort 与 scope。columns 包含 code 在内最多 6 列，只用 fields 里的键或 status。要点较多时把详细内容交给明细面板，保留每项问题对应的 tasks。不要将业务事实作为工具参数名。codes 只表示表格里要标出的回价编号数组，比较多家时可以多选。查看全部时留空。回读手改不缩小其他问题的查询范围。
-客户刚改变中转条件或询问哪些方案能用时，按 compare 查看全量并列出 transfer 与 issues，按 changes 核对旧稿。核对补证时保留 terms 面板。仅依据已经核实的 transfer_policy，不可据用户提问、价格或预计天数推断资格。
+tab 是最后展示的页面，compare 可同时呈现列表 offers、费用 costs、原件条款 terms、预填。仅需核对单份完整原件时用 sources。按需要选 panels、columns、sort。columns 包含 code 在内最多 6 列，只用 fields 里的键或 status。要点较多时把详细内容交给明细面板，保留每项问题对应的 tasks。不要将业务事实作为工具参数名。
+独立决定本轮表格的 row_filter。要求只显示可用方案时选 eligible，只显示不可用方案时选 blocked。询问所有方案的资格、差异或不可用原因时选 all。对照 offers 中的 eligible 核对筛选后的数量。columns 里的 scope 是运输服务范围。codes 只标记用户要突出显示的回价，不能代替筛选。上一轮的表格、当前焦点、手改和预填均不决定本轮筛选。
+客户刚改变中转条件或询问哪些方案能用时，按 compare 核对资格并列出 transfer 与 issues，按 changes 核对旧稿。核对补证时保留 terms 面板。仅依据已经核实的 transfer_policy，不可据用户提问、价格或预计天数推断资格。
 仅限制换机、经停或部分区段时，按客户待澄清处理；明确区分供应商回价条款和客户尚未确认的要求。
 
 ## 草稿参数

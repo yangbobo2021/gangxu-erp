@@ -127,6 +127,7 @@ def format_issue(error):
         "prefill_code": "预填目标",
         "sort": "排序",
         "scope": "筛选范围",
+        "row_filter": "筛选范围",
         "tab": "目标页面",
         "sale": "预填售价",
         "goals": "问题片段",
