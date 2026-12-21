@@ -194,6 +194,7 @@ def context(a, req, *, validate=True):
         "previous": previous,
         "working": working,
         "question": req["question"],
+        "parts": screen.question_parts(req["question"]),
         "focus": [r["code"] for r in facts["rates"] if r["link"] == view.get("link")],
         "can_prefill": screen.can_edit(a, q),
     }
