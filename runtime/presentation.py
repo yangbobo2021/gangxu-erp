@@ -35,10 +35,12 @@ Panel = Literal["offers", "costs", "terms"]
 Sale = Annotated[str, StringConstraints(pattern=r"^\d{1,10}(\.\d{1,2})?$")]
 IntegerPrice = Annotated[int, Field(strict=True, gt=0, le=9999999999)]
 RowFilter = Literal["all", "eligible", "blocked"]
+PartKey = Annotated[str, StringConstraints(pattern=r"^Q(?:[1-9]|1[0-2])$")]
 
 
 class Goal(Input):
-    part: Text
+    # Only offer references. Literal answers from older clients still need exact coverage.
+    part: PartKey | SkipJsonSchema[Text] = Field(description="本轮 parts 中的编号，如 Q1。不要重抄原话。")
     tasks: list[Task] = Field(
         min_length=1,
         max_length=12,
@@ -73,7 +75,9 @@ class Layout(TableOptions):
 
 class RowRestriction(Input):
     only: Literal["eligible", "blocked"] = Field(description="仅留可核价或仅留不可核价的行。")
-    instruction: Text = Field(description="本轮明确限制显示范围的连续原话。询问资格不算筛选。")
+    instruction: Text = Field(
+        description="仅摘录明确限制显示范围的原话，取 parts 中的文字，不填编号。询问资格用 all。"
+    )
     answer: Literal["visible", "all"] = Field(
         default="visible", description="通常只答所留行。另要求解释全部时才用 all。"
     )
@@ -86,7 +90,9 @@ class InquiryReview(TableOptions):
         validation_alias=AliasChoices("row_filter", "scope"),
         description="资格核对用 all，含不可用原因。仅当用户明确要求排除其他行时，提供筛选对象和原话。",
     )
-    goals: list[Goal] = Field(min_length=1, max_length=12)
+    goals: list[Goal] = Field(
+        min_length=1, max_length=12, description="逐个分配 parts 的全部编号，每个恰好一次，按原序。"
+    )
     tab: Tab = "summary"
     codes: list[str] = Field(
         default=[], max_length=10, description="仅标记行，不筛选。没有标记要求时留空。"
@@ -211,6 +217,32 @@ def can_edit(a, q):
     return a.role in SELL and (a.role == LEAD or a.id == q["owner_id"])
 
 
+def question_parts(question):
+    """Lossless labels for this turn only. No business interpretation or numeric rewriting."""
+    parts = {}
+    start = 0
+    for stop in re.finditer(r"(?:[，、。！？?!；;\n]|,(?![0-9]))+\s*", question):
+        if len(parts) == 11:
+            break
+        if question[start:stop.start()].strip():
+            parts[f"Q{len(parts) + 1}"] = question[start:stop.end()]
+            start = stop.end()
+    if start < len(question):
+        parts[f"Q{len(parts) + 1}"] = question[start:]
+    return parts
+
+
+def bind_goals(question, plan):
+    keys = [g.part for g in plan.goals]
+    if not any(re.fullmatch(r"Q[0-9]+", key) for key in keys):
+        return plan, coverage(question, plan.goals)
+    parts = question_parts(question)
+    require(keys == [key for key in parts if key in keys], "本轮问题编号有重复、错位或无效引用。")
+    goals = [g.model_copy(update={"part": parts[g.part]}) for g in plan.goals]
+    missing = [text for key, text in parts.items() if key not in keys]
+    return plan.model_copy(update={"goals": goals}), missing
+
+
 def coverage(question, goals):
     # Preserve unmatched spans, even if a provider returns a superficially valid subset.
     def compact(s):
@@ -303,8 +335,8 @@ def comparison_scope(question, plan):
 
 
 def decide(a, facts, request, plan, prior):
+    plan, gaps = bind_goals(request["question"], plan)
     tasks = {task for item in plan.goals for task in item.tasks}
-    gaps = coverage(request["question"], plan.goals)
     # A mixed proposal cannot tell us which part is missing. Keep the verified facts
     # and the ambiguity, and prevent a partial request from opening a new edit.
     for goal in plan.goals:
