@@ -89,6 +89,33 @@ def _address(a, source, party):
 def receive(a, source, party, duty, pause):
     """Save independent effects, including a sealed source with only a neutral pointer for staff."""
     customer = party.get("customer_code", "")
+    if parent := source.get("possible"):
+        records = list(for_document(a, parent).filter(job__purpose="inquiry")[:2])
+        if len(records) == 1 and any(
+            x["document"] == parent and not x["sealed"] and x["status"] in ("pending", "linked")
+            for x in records[0].materials
+        ):
+            d = records[0]
+            before = snapshot(d)
+            d.materials = [
+                *d.materials,
+                dict(
+                    document=source["document"],
+                    received_at=iso(source["received"]),
+                    status="possible_copy",
+                    prior=parent,
+                    excerpt=source["text"],
+                    issues=source["limits"],
+                    sealed=False,
+                    amendment=True,
+                    multiple=False,
+                ),
+            ]
+            d.job.state = "open"
+            changes = [save(d, before, source["document"], "引用待核，不重复派单", source["received"])]
+            if d.inquiry_id:
+                changes += pause(a, d.inquiry, source["document"], source["text"], source["received"])
+            return changes
     refs = _address(a, source, party)
     cases = [("inquiry", ref, text) for ref, text in refs]
     if source["restricted"]:
@@ -232,7 +259,11 @@ def handled(a, d, inquiry_id, linked, decisions, reason):
         for item in d.materials
     ]
     d.decisions = decisions
-    d.job.state = "open" if any(item["status"] == "pending" for item in d.materials) else "linked"
+    d.job.state = (
+        "open"
+        if any(item["status"] in ("pending", "possible_copy") for item in d.materials)
+        else "linked"
+    )
     d.job.outcome = str(q.pk)
     return save(d, before, ",".join(linked), reason)
 
@@ -269,3 +300,16 @@ def update(a, d, reason, *, decisions=None, transfer=None, next_check=None):
         d.job.next_check = next_check
         d.job.state = "waiting"
     return [save(d, before, str(d.id), reason)]
+
+
+def reconcile(d, document, duplicate, reason):
+    from copy import deepcopy
+
+    before = deepcopy(snapshot(d))
+    item = next(x for x in d.materials if x["document"] == document)
+    item["status"] = "copy" if duplicate else "pending"
+    item["issues"] = [] if duplicate else ["转交附言作为独立补件，仍需有权联系人另行核实。"]
+    d.job.state = (
+        "open" if any(x["status"] in ("pending", "possible_copy") for x in d.materials) else "linked"
+    )
+    return save(d, before, document, reason)

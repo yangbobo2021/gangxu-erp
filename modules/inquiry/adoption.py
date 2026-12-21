@@ -7,7 +7,7 @@ import re
 from typing import Literal
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, StrictBool
 
 from core.contracts import Edit, Input, Text, Version, When, iso, require
 from . import first, instructions, review
@@ -29,6 +29,11 @@ class Confirm(Edit):
     documents: list[UUID] = Field(min_length=1, max_length=32)
     choices: list[Choice] = Field(max_length=20)
     to: Version | None = None
+
+
+class Reconcile(Edit):
+    document: UUID
+    duplicate: StrictBool
 
 
 class Transfer(Edit):
@@ -313,6 +318,10 @@ def verify(d, docs, decisions, selected, checked):
     )
     scope = [doc for pk, doc in pending.items() if pk in selected]
     if not d.inquiry_id:
+        require(
+            not any(doc["status"] == "possible_copy" or doc["sealed"] for doc in docs),
+            "请先核实疑似转发和隔离原件。",
+        )
         require(selected == set(pending), "首次登记须同时核对原信和全部补件。")
     for doc in scope:
         issues = alerts(doc)

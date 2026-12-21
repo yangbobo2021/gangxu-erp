@@ -4,7 +4,7 @@ import {h,avatar,brand,icon,roles,stamp} from "./ui.js";
 const statuses={queued:"等待分析",running:"正在分析",ready:"候选已就绪",manual:"请人工核对",off:"人工办理",isolated:"受限",unknown:"结果不明",stale:"迟到未采用",rejected:"未通过校验"};
 const fields={gross_kg:"毛重",volume_cbm:"体积",boxes:"件数",ready_at:"货好时间",preference:"客户要求",route:"航线",service:"服务范围",cargo:"品名",origin:"起运地",destination:"目的地",due_at:"回复要求",special:"特别说明",mark:"唛头",reference:"客户参考"};
 const units={gross_kg:"kg",boxes:"箱",volume_cbm:"m³"};
-const kinds={finance:"账单核对",unmatched:"签收待归属",escalation:"分派待办"};
+const kinds={finance:"受限资料核对",unmatched:"签收待归属",escalation:"分派待办"};
 export const label=k=>fields[k]||k;
 export const text=(k,value)=>{
   const v=String(value??"");
@@ -103,12 +103,16 @@ export function letters(s){
   const focus=s.focus;
   return h`<div class="in-panel-head"><h3>${icon("mail",17)} 原始来件 <small>${docs.length} 份</small></h3>
     ${!doc.sealed?h`<a href="${download(doc.document)}" download>下载原信</a>`:null}</div>
-    <div class="in-docs">${docs.map((m,j)=>cmd("letter",number(j)+" "+(m.sealed?"待补证":j===0?"首封":m.status==="linked"?"已关联":"补件"),j,j===i?"current":""))}</div>
+    <div class="in-docs">${docs.map((m,j)=>cmd("letter",number(j)+" "+(m.sealed?"待补证":m.status==="copy"?"已核转发":m.status==="possible_copy"?"疑似转发":j===0?"首封":m.status==="linked"?"已关联":"补件"),j,j===i?"current":""))}</div>
     ${doc.sealed?h`<div class="in-pad"><h3>原件已隔离</h3><p>${doc.issues.join("。")}</p>
     <p>本事项由 ${d.owner} 继续跟进。</p></div>`:h`
     <article class="in-pad"><h3>${doc.subject}</h3>
     <div class="in-meta">${doc.sender||"发件人待核"} · ${stamp(doc.received_at,true)}</div>
     ${doc.party?.contact?h`<div class="in-identity">${icon("people",15)} ${doc.party.contact} · ${!doc.party.roles.includes("inquire")?"待核实询价权限":doc.party.roles.includes("amend")?"可询价、可更改":"可询价，需核实更改权"}</div>`:null}
+    ${doc.status==="possible_copy"?h`<section class="in-scope"><b>请核实转发是否有新要求</b><p>仅在原文一致、没有新的业务要求时归并。</p>
+      ${cmd("letter","对照原信",docs.findIndex(m=>m.document===doc.prior))}
+      ${s.me.id===d.owner_id||s.me.role==="lead"?[cmd("copy","同一来件","same"),cmd("copy","保留为补件","separate")]:null}</section>`:null}
+    ${doc.status==="copy"?h`<p class="in-scope">已核为同一来件。到达轨迹在原信中，转交原件仍可查。</p>`:null}
     ${doc.status==="detached"?h`<p class="in-amber">此关联已解除，原始证据保留。</p>`:null}
     <div class="in-original" id="loc-body">${mark(doc.original_body,focus?.source==="body"?focus.quote:"")}</div>
     ${doc.multiple?h`<div class="in-scope"><b>仅核对 ${d.reference}</b><div>${doc.excerpt||"需先澄清适用范围"}</div></div>`:null}

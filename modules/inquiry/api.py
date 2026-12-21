@@ -529,3 +529,11 @@ def revise_received(a, pk, values, documents, reason):
         holds=holds,
         **patch,
     )()
+
+
+def dismiss_copy(a, pk, document, reason):
+    q = _one(a, pk)
+    holds = [h for h in q.holds if not (h.get("intake") and h["link"] == document)]
+    if holds == q.holds:
+        return []
+    return _update(q, reason, document, holds=holds, basis=q.basis + 1)()

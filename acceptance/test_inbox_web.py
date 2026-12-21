@@ -110,3 +110,33 @@ class InboxWeb(Browser):
         expect(p.locator("#login")).to_be_visible()
         self.assertNotEqual(p.request.get(self.live_server_url + old_url).status, 200)
         expect(p.locator("body")).not_to_contain_text("LC-184")
+
+    def test_suspected_copy_and_private_pdf_from_the_regular_inbox(self):
+        from .test_custody import pdf, forward
+
+        packing = pdf("Cargo details 84 kg")
+        original = message("CT-725", "请核实运输和到仓安排。", parts=[packing])
+        copy = forward(original, "请复核一下。", "Fw: CT-725", attachment=packing, quote="请核实运输")
+        private = message("CT-725", "请一并查看附件。", parts=[pdf("Account Statement - 7971.20")])
+        self.receive(Timeline(original, copy, private))
+        self.login("su")
+        p = self.p
+        expect(p.locator(".in-ticket")).to_have_count(1)
+        expect(p.locator("body")).not_to_contain_text("7971.20")
+        self.button("02 疑似转发")
+        self.button("对照原信")
+        expect(p.locator(".in-original")).to_contain_text("到仓安排")
+        self.button("02 疑似转发")
+        self.button("同一来件")
+        p.get_by_label("办理依据", exact=True).fill("对照原文及附件，仅转发原要求")
+        self.button("预览变化")
+        self.approve()
+        self.button("01 首封")
+        expect(p.locator(".in-mails")).to_contain_text("到达轨迹 2 次")
+        expect(p.locator(".in-review")).to_contain_text("隔离")
+        self.shot("inbox-copy")
+        finance = self.new_page(390, 844)
+        self.login("xu", finance)
+        finance.locator(".in-ticket").click()
+        expect(finance.locator(".in-mails")).to_contain_text("7971.20")
+        self.assertEqual(self.db(Arrival.objects.count), 3)

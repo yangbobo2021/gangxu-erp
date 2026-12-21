@@ -58,8 +58,8 @@ def _row(a, d):
         draft = {}
         party = {}
     q = inquiry.read(a, d.inquiry_id) if d.inquiry_id else None
-    open_items = [x for x in docs if x["status"] == "pending"]
-    actionable = [x for x in open_items if not x["sealed"]]
+    open_items = [x for x in docs if x["status"] in ("pending", "possible_copy")]
+    actionable = [x for x in open_items if not x["sealed"] and x["status"] == "pending"]
     return facts | dict(
         materials=docs,
         party=party,
@@ -77,7 +77,7 @@ def _row(a, d):
         available=[x["document"] for x in actionable],
         latest=docs[-1]["received_at"],
         next_step=(
-            "请财务核对受限原件"
+            "请授权人员核实原件内容及可见范围"
             if d.job.purpose == "finance"
             else "查明签收单归属"
             if d.job.purpose == "unmatched"
@@ -142,6 +142,38 @@ def _review(a, p, *, owner=True):
         ],
     )
     return d, docs, guard
+
+
+def reconcile(a, p):
+    d, docs, guard = _review(a, p)
+    document = str(p.document)
+    item = found(
+        next((x for x in docs if x["document"] == document and x["status"] == "possible_copy"), None)
+    )
+    original = found(
+        next(
+            (x for x in docs if x["document"] == item["prior"] and x["status"] in {"pending", "linked"}),
+            None,
+        )
+    )
+    require(item["intact"] and original["intact"], "请先核实两份完整原件。")
+    guard |= dict(
+        sha=item["sha"],
+        prior_sha=original["sha"],
+        effect="将此次到达归到原件，保留两份原信和历史，不采信新内容。"
+        if p.duplicate
+        else "保留为独立补件，交现主责核实，不改变正式询价。",
+    )
+
+    def apply():
+        changes = []
+        if p.duplicate:
+            changes += mailbox.reconcile(a, document, item["prior"], p.reason)
+            if d.inquiry_id:
+                changes += inquiry.dismiss_copy(a, d.inquiry_id, document, p.reason)
+        return changes + [demands.reconcile(d, document, p.duplicate, p.reason)]
+
+    return Plan("确认同一来件" if p.duplicate else "保留为新补件", guard, apply)
 
 
 def decide(a, p):
@@ -259,6 +291,14 @@ def confirm(a, p):
 
 ROLES = FOLLOW | {FINANCE}
 ACTIONS = (
+    Action(
+        "intake.reconcile",
+        "核实转发归属",
+        FOLLOW,
+        adoption.Reconcile,
+        reconcile,
+        "须确认引用原文、附言及附件，保留历史。",
+    ),
     Action(
         "intake.decide", "保存核对", FOLLOW, adoption.Decide, decide, "未确认的字段保持待核，退回有据。"
     ),

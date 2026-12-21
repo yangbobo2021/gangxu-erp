@@ -12,9 +12,9 @@ from PIL import Image
 from pypdf import PdfReader
 
 from .message import digest
+from . import custody
 
 MAX_MESSAGE = 2_000_000
-BILL = re.compile(r"发票|账单|对账|应付|账款|结算单|收款账户|invoice|statement of account|billing", re.I)
 POD = re.compile(r"签收|送达凭证|proof of delivery|\bPOD\b", re.I)
 QUOTED = re.compile(
     r"^\s*(?:[>＞]|-{2,}\s*(?:Original Message|原始邮件|转发|Forwarded)|On .+ wrote:|"
@@ -159,11 +159,13 @@ def _parse(raw, depth=0):
     for part in msg.walk():
         if part.get_content_maintype() == "text":
             text = part.get_content()
-            nested_restricted |= bool(BILL.search(text))
+            nested_restricted |= custody.private(text)
             nested_pod |= bool(POD.search(text))
-    restricted = nested_restricted or bool(BILL.search(evidence))
     if len(evidence) > 45_000:
         gaps.append("正文及附件超限，请核对全部原件")
+    restricted = nested_restricted or custody.audience(parts, evidence, gaps)
+    if restricted and not gaps and any(p["mime"].startswith("image/") for p in parts):
+        gaps.append("图片内容需先由授权人员对照原图核实，不可自动采信。")
     if nested_sha:
         gaps.append("内嵌转发须核实原发件人和新增要求")
     if not quoted and not nested_sha:

@@ -9,7 +9,8 @@ from django.utils import timezone
 from core import jobs
 from core.contracts import Change, FINANCE, FOLLOW, allowed, found, iso, require
 from .decode import MAX_MESSAGE, decode
-from .message import digest
+from .message import digest, thread
+from . import custody
 from .models import Arrival, Document, Link, Mailbox, Part, Reading
 
 
@@ -136,12 +137,30 @@ def completed(a):
 
 def _queue(a, b, doc, parsed):
     if doc.category == "restricted":
-        return "isolated", "含受限内容或无法安全拆分，原件单交有权人员。"
+        return "isolated", "受限或无法确认可见范围，原件仅交授权人员核对。"
     if parsed["limits"] or doc.category != "client":
         return "manual", "材料不完整或转发归属待核，请手工核对。"
     if not b.model:
         return "off", "企业模型已关闭，请从原件手办。"
     return "queued", "已收件，等待后台分析。"
+
+
+def _quoted_copy(doc, parsed):
+    if doc.category != "client":
+        return None, None
+    parent, bad = thread(bytes(doc.raw))
+    if not parent or bad:
+        return None, None
+    previous = list(
+        Document.objects.filter(
+            team_id=doc.team_id, mime_id=parent, category="client", reading__isnull=False
+        ).exclude(pk=doc.pk)[:2]
+    )
+    if len(previous) != 1:
+        return None, None
+    text = next((x["text"] for x in parsed["locations"] if x["key"] == "body"), "")
+    prior = previous[0]
+    return custody.duplicated(doc, prior, text), prior
 
 
 def accept(a, b, raw, arrived, *, uid=None, reason=""):
@@ -173,6 +192,7 @@ def accept(a, b, raw, arrived, *, uid=None, reason=""):
         if previous:
             canonical = previous.canonical
     parsed = None
+    possible = None
     if not doc or not canonical or not Reading.objects.filter(document=canonical).exists():
         parsed = decode(raw)
         if doc is None:
@@ -192,6 +212,13 @@ def accept(a, b, raw, arrived, *, uid=None, reason=""):
             ).first()
             if match and match.category != "restricted":
                 canonical = match
+        else:
+            verdict, prior_doc = _quoted_copy(doc, parsed)
+            if verdict == "same":
+                canonical = prior_doc
+            if verdict == "review":
+                possible = str(prior_doc.pk)
+                parsed["limits"].append("引用内容不完整或有附言，请核实是否重复。")
     is_new = doc == canonical and parsed is not None
     row.document, row.canonical = doc, canonical
     row.received_at, row.acquired_at = arrived, timezone.now()
@@ -212,6 +239,7 @@ def accept(a, b, raw, arrived, *, uid=None, reason=""):
     return events, dict(
         document=str(doc.id),
         sender=doc.sender,
+        possible=possible,
         sha=sha,
         subject=doc.subject,
         text=next((loc["text"] for loc in reading.locations if loc["key"] == "body"), ""),
@@ -315,3 +343,22 @@ def attach(a, inquiry, pk):
         relation = Link(document=doc, inquiry=inquiry)
     relation.save()
     return relation
+
+
+def reconcile(a, document, parent, reason):
+    """Move source references only. Keep both originals, timestamps and prior receipts."""
+    doc = authorised_doc(a, document)
+    target = authorised_doc(a, parent)
+    require(doc != target and doc.category == target.category == "client", "请核实两份原件的可见范围。")
+    changes = []
+    for row in _arrivals(a).filter(canonical=doc).select_related("document", "owner").order_by("pk"):
+        before = _stamp(row)
+        row.canonical = target
+        row.version += 1
+        row.reason = reason
+        row.save(update_fields=["canonical", "version", "reason"])
+        changes.append(
+            Change("arrival", str(row.pk), row.version, before, _stamp(row), target.sha, reason)
+        )
+    require(changes, "原件已在其他事项处理，请重新核对。")
+    return changes

@@ -178,6 +178,7 @@ async function preview(name,data,back){
        ...(p.next_check?[["复查时间",stamp(p.next_check,true)]]:[])])}
     ${scope.length?h`<p>本次原件 · ${scope.join("、")}</p>`:null}
     ${p.retained?.length?h`<p>另有 ${p.retained.length} 份原件保持待核。</p>`:null}
+    ${p.prior_sha?h`<small>对照原信 ${p.prior_sha}</small>`:null}
     ${p.sha?h`<small>原件指纹 ${p.sha}</small>`:null}
     <div class="in-summary">${changes.map(x=>h`<div><span>${label(x.field)}</span><b>${x.mode==="reject"?"退回 ":""}${p.before?.[x.field]!=null?text(x.field,p.before[x.field])+" → ":""}${text(x.field,x.value)}</b></div>`)}</div>
     <p>${data.reason}</p><small>${p.effect||"只变更所选事项，未确认前不会生效。"}</small>
@@ -235,6 +236,9 @@ export async function submit(f,submitter){
   if(mode==="reject"){
     proposal.choices=[take(d.draft.options[Number(key)],"reject")];
     return preview("intake.decide",proposal,f);
+  }
+  if(mode==="copy"){
+    return preview("intake.reconcile",{...proposal,document:d.materials[s.letter].document,duplicate:key==="same"},f);
   }
   if(mode==="handover"){
     if(data.to)proposal.to=Number(data.to);
@@ -297,6 +301,13 @@ async function click(action,key){
       if(!dirtyCheck())return;
       const row=d.draft.options[key];
       showInput("退回候选","reject",h`<p>${label(row.field)} · ${row.quote}</p><small>只退回这个候选，其他值仍须核实。</small>`,key);
+      break;
+    }
+    case "copy":{
+      if(!dirtyCheck())return;
+      const item=d.materials[s.letter],parent=d.materials.find(x=>x.document===item.prior);
+      showInput(key==="same"?"确认同一来件":"保留为新补件","copy",h`<p>${item.subject}</p>
+         <p>原信 · ${parent.subject}</p><small>两份原件和办理记录都会保留。</small>`,key);
       break;
     }
     case "handover":
