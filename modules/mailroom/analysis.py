@@ -29,6 +29,7 @@ def _state(r):
         jobs=r.scope.get("jobs", {}),
         owners=r.scope.get("owners", []),
         items=len(r.result.get("items", [])),
+        request=r.usage.get("request"),
     )
 
 
@@ -43,7 +44,7 @@ def end(r, state, detail, result=None, usage=None):
     before = _state(r)
     r.state, r.finished = state, timezone.now()
     r.result = result or {}
-    r.usage = usage or {}
+    r.usage = usage if usage is not None else r.usage
     return _store(r, before, detail)
 
 
@@ -51,7 +52,7 @@ def expired(a):
     deadline = timezone.now() - timedelta(minutes=3)
     return [
         end(r, "unknown", "执行中断，可能已计费。未重试，请手办。")
-        for r in pool(a).filter(state="running", started__lt=deadline)
+        for r in pool(a).filter(state__in=("running", "stopping"), started__lt=deadline)
     ]
 
 
@@ -91,6 +92,8 @@ def lease(a, r, scope):
     return change, dict(
         document=str(r.document_id),
         attempt=r.scope["attempt"],
+        principal=scope["principal"],
+        work=sorted(scope["jobs"]),
         sha=r.document.sha,
         cells=cells,
         reference=scope["references"][0] if len(scope["references"]) == 1 else "",
@@ -106,7 +109,11 @@ def lease(a, r, scope):
 def current(a, ticket):
     return (
         pool(a)
-        .filter(document_id=ticket["document"], state="running", scope__attempt=ticket["attempt"])
+        .filter(
+            document_id=ticket["document"],
+            state__in=("running", "stopping"),
+            scope__attempt=ticket["attempt"],
+        )
         .first()
     )
 
@@ -114,10 +121,20 @@ def current(a, ticket):
 def live(a, r, scope):
     b = box(a)
     return (
-        scope["authorised"]
+        r.state == "running"
+        and scope["authorised"]
         and b.enabled
         and b.model
         and b.version == r.grant
         and intact(r)
         and r.scope == scope | {"attempt": r.scope["attempt"]}
     )
+
+
+def request_stop(r):
+    require(r.state in ("running", "queued"), "这项提取已结束或已停止。")
+    if r.state == "queued":
+        return end(r, "stopped", "本人已接管，未向模型发出请求。")
+    before = _state(r)
+    r.state = "stopping"
+    return _store(r, before, "已请求停止，不采用返回结果，已发请求仍可能计费。")

@@ -64,7 +64,9 @@ def _finish(team, ticket, state, detail, result, usage):
         r = analysis.current(a, ticket)
         if not r:
             return
-        if not analysis.live(a, r, _scope(a, r)):
+        if r.state == "stopping":
+            state, detail, result = "stopped", "本人已接管，未采用在途结果，已发请求仍可能计费。", {}
+        elif not analysis.live(a, r, _scope(a, r)):
             state, detail, result = "stale", "原件、人工决定或委托已变化，未采用迟到结果。", {}
         change = analysis.end(r, state, detail, result, usage)
         access.received(a, "read", [change])
@@ -74,6 +76,15 @@ def _permitted(team, ticket):
     with access.receiver(team) as a:
         r = analysis.current(a, ticket)
         return bool(r and analysis.live(a, r, _scope(a, r)))
+
+
+def _requested(team, ticket, usage):
+    with access.receiver(team) as a:
+        r = analysis.current(a, ticket)
+        if not r or not analysis.live(a, r, _scope(a, r)):
+            raise ValueError("inactive")
+        r.usage = usage
+        r.save(update_fields=["usage"])
 
 
 def step(team, engine, transport=None):
@@ -86,7 +97,13 @@ def step(team, engine, transport=None):
     state, detail = "off", "这份原件不在外部模型授权范围内，可继续手工办理。"
     try:
         allowed = transport is None or transport.permit(
-            ticket["sha"], context, lambda: _permitted(team, ticket)
+            ticket["sha"],
+            context,
+            lambda: _permitted(team, ticket),
+            principal=ticket["principal"],
+            attempt=ticket["attempt"],
+            work=ticket["work"],
+            reserve=lambda usage: _requested(team, ticket, usage),
         )
     except Exception:
         allowed = False

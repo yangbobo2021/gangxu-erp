@@ -15,15 +15,21 @@ class BatchLedger(Ledger):
         super().__init__(path)
         self.scope = None
         self.usage = {}
+        self.ref = {}
+        self.tool = "propose_intake"
+        self.limits = {}
+        self.on_reserve = None
 
     def reserve(self, request_hash, size, tool, batch):
-        ensure(self.scope and self.scope() and tool == "propose_intake")
+        ensure(self.scope and self.scope() and tool == self.tool and self.ref)
         number = super().reserve(request_hash, size, tool, batch)
         self.usage.update(request=number, billed="unknown")
+        if self.on_reserve:
+            self.on_reserve(dict(self.usage, tool=tool))
         return number
 
     def append(self, data):
-        super().append(data)
+        super().append(data | self.ref if data.get("type") == "reserve" else data)
         if data.get("type") == "response":
             self.usage.update({key: value for key, value in data.items() if key != "type"})
             self.usage["billed"] = "reported" if data.get("tokens") else "unknown"
@@ -44,7 +50,12 @@ class IntakeTransport:
         ensure(config["team"] == self.team and config["scope"] == "synthetic-originals")
         return config
 
-    def permit(self, sha, context, recheck):
+    def permit(self, sha, context, recheck, *, principal, attempt, work, reserve):
+        self.ledger.on_reserve = reserve
+        self.ledger.ref = dict(
+            team=self.team, member=principal["user"], run=attempt, work=fingerprint(work)
+        )
+        self.ledger.limits = self.settings.get("limits", {})
         self.ledger.usage = {}
         self.input_hash = fingerprint(context)
         self.ledger.scope = lambda: sha in self._load()["approved"] and recheck()

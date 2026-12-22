@@ -11,6 +11,7 @@ from pydantic import Field
 from core import queue
 from core.contracts import Input, Text, SHANGHAI, allowed, found, iso, require
 from . import discovery, presentation as screen
+from modules.mailroom.api import mailbox
 
 
 class Desk(Input):
@@ -91,6 +92,10 @@ def snapshot(a, uid):
         "tabs": tabs,
         "day": today,
     }
+    if a.authority != 1:
+        facts["authority"] = a.authority
+    if mailbox.configured(a):
+        facts["channel"] = mailbox.box(a).version
     fingerprint = hashlib.sha256(
         json.dumps(facts, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()

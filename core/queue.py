@@ -40,16 +40,12 @@ def enqueue(a, request, digest, basis):
 
 
 @transaction.atomic
-def claim():
-    Run.objects.filter(
+def claim(team=None):
+    pool = Run.objects.filter(team_id=team) if team else Run.objects.all()
+    pool.filter(
         state__in=("running", "stopping"), started__lt=timezone.now() - timedelta(minutes=3)
     ).update(state="unknown", detail="调用结果未知，不自动重试。请人工核实。", finished=timezone.now())
-    job = (
-        Run.objects.select_for_update(skip_locked=True)
-        .filter(state="queued")
-        .order_by("created")
-        .first()
-    )
+    job = pool.select_for_update(skip_locked=True).filter(state="queued").order_by("created").first()
     if not job:
         return None
     job.started = timezone.now()

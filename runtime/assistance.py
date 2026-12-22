@@ -66,6 +66,7 @@ def context(a, request, *, validate=True):
         "inquiry": q["id"],
         "version": q["version"],
         "source": doc["sha"],
+        "channel": mail.mailbox.box(a).version if mail.mailbox.configured(a) else None,
         "link_version": doc["version"],
         "link": doc["id"],
         "owner": q["owner_id"],
@@ -148,7 +149,32 @@ def activity(a, body):
         if item["state"] != "ready" or job.intent != "work":
             item.pop("result", None)
         records.append(item)
-    return {"records": records}
+    automated = []
+    if a.role in FOLLOW and mail.mailbox.configured(a):
+        from .inbox import rows
+
+        known = set()
+        for task in rows(a, None):
+            if task["owner_id"] != a.id:
+                continue
+            for m in task["materials"]:
+                r = m["reading"]
+                if not r or m["document"] in known:
+                    continue
+                known.add(m["document"])
+                automated.append(
+                    dict(
+                        id=m["document"],
+                        subject=task["id"],
+                        reference=task["reference"],
+                        state=r["state"],
+                        detail=r["detail"],
+                        version=r["version"],
+                        invocation=r["usage"],
+                        authority=r.get("authority"),
+                    )
+                )
+    return {"records": records, "readings": automated}
 
 
 def format_issue(error):
@@ -195,8 +221,12 @@ def format_issue(error):
     )
 
 
-def _live(user, job):
+def _live(user, job, external=False):
     with access.principal(user) as a:
+        if external and mail.mailbox.configured(a):
+            box = mail.mailbox.box(a)
+            if not box.enabled or not box.model:
+                return False
         current = queue.get(a, job.pk)
         if current.state != "running":
             return False
@@ -205,7 +235,7 @@ def _live(user, job):
 
 
 def work_once(core: AgentCore, transport=None):
-    job = queue.claim()
+    job = queue.claim(team=transport.team if transport else None)
     if not job:
         return False
     try:
@@ -225,16 +255,26 @@ def work_once(core: AgentCore, transport=None):
 
         try:
             if transport is not None:
-                transport.authorize(job, skill, data, lambda: _live(user, job))
+                transport.authorize(job, skill, data, lambda: _live(user, job, external=True), record)
             require(_live(user, job))
             answer = core.propose(skill, data)
         except RejectedProposal as invalid:
             record(invalid.invocation)
             raise invalid.error from None
-        record(answer.invocation)
+        except Exception:
+            if transport is not None and transport.ledger.usage.get("request"):
+                usage = transport.ledger.usage
+                record(usage)
+                if usage.get("billed") == "unknown":
+                    queue.finish(job, "unknown", "模型响应未知，可能计费，未自动重试。")
+                    return True
+            raise
+        record(transport.ledger.usage | answer.invocation if transport else answer.invocation)
         proposals = skill.schema.model_validate(answer.data, context={"read_answer": True})
         with access.principal(user) as a:
             job = queue.get(a, job.pk)
+            if transport:
+                require(_live(user, job, external=True))
             if job.state != "running":
                 queue.finish(job, "stopped", "已停止。")
                 return True

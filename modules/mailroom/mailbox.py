@@ -363,7 +363,7 @@ def evidence(a, item):
             finished=iso(r.finished),
             usage={
                 k: v
-                for k, v in r.usage.items()
+                for k, v in (r.usage if principal.get("user") == a.id else {}).items()
                 if k in {"model", "input", "output", "tokens", "elapsed_ms", "request", "core", "billed"}
             },
         ),

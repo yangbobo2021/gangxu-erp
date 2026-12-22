@@ -7,6 +7,7 @@ from core.contracts import (
     Column,
     FINANCE,
     FOLLOW,
+    Edit,
     LEAD,
     Plan,
     Topic,
@@ -193,6 +194,27 @@ def decide(a, p):
     )
 
 
+def stop_reading(a, p):
+    doc = mailbox.authorised_doc(a, p.id)
+    items = list(demands.for_document(a, p.id))
+    allowed(items and all(d.job.owner_id == a.id for d in items))
+    r = doc.reading
+    require(r.version == p.version and r.state in ("queued", "running"), "请核对当前提取进度。")
+    return Plan(
+        "接管本次读信",
+        dict(
+            sha=doc.sha,
+            subject=doc.subject,
+            version=r.version,
+            owner=a.name,
+            reason=p.reason,
+            state=r.state,
+            impact="本次提取不再生效，原有办理责任和时限不变。",
+        ),
+        lambda: [mail.analysis.request_stop(r)],
+    )
+
+
 def resolve(a, p):
     d, docs, guard = _review(a, p)
     allowed(d.job.owner_id == a.id)
@@ -323,6 +345,7 @@ def confirm(a, p):
 ROLES = FOLLOW | {FINANCE}
 ACTIONS = (
     mandates.DELEGATE,
+    Action("intake.takeover", "接管读信", FOLLOW, Edit, stop_reading, "停止当次提取，原件继续保留。"),
     Action(
         "intake.resolve",
         "核清事项",

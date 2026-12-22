@@ -64,6 +64,14 @@ class Ledger:
             if data["type"] == "reserve":
                 prior = [entry for entry in entries[1:] if entry["type"] == "reserve"]
                 ensure(len(prior) < 10 and sum(e["hold_fen"] for e in prior) + data["hold_fen"] <= 1000)
+                # Scoped sending paths additionally cap work per person, tool and run
+                # within the same locked ledger as the enterprise budget.
+                if "run" in data:
+                    limits = self.limits
+                    for key in ("team", "member", "tool", "work", "run"):
+                        cap = 1 if key == "run" else limits.get(key, 10)
+                        ensure(type(cap) is int and 0 < cap <= 10)
+                        ensure(sum(e.get(key) == data[key] for e in prior) < cap)
             output.seek(0, 2)
             output.write(json.dumps(data, sort_keys=True) + "\n")
             output.flush()
@@ -131,7 +139,9 @@ class Standard:
 
         def after(response):
             response.read()
-            stats.update(request=reservation, http=response.status_code, model=MODEL)
+            stats.update(
+                request=reservation, http=response.status_code, model=MODEL, returned=time.time()
+            )
             if response.status_code == 200:
                 data = response.json()
                 usage = data.get("usage", {})
