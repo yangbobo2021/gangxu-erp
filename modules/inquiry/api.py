@@ -431,6 +431,8 @@ def change_received(a, uid, doc):
         notes["pricing"] = (
             "来件涉及多票或缺少明确归属，请核对本票原件。"
             if target == "ambiguous"
+            else "客户要求暂停核价，请取得明确恢复核价的来件。"
+            if policy["pause"]
             else "客户指令待核，请取得明确恢复核价的来件。"
         )
     if "service" in diffs and policy["outside"]:

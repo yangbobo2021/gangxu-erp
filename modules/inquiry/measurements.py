@@ -61,7 +61,13 @@ UNCERTAIN = re.compile(
 def replaces(text, previous, match):
     start = previous["offset"] + len(previous["quote"])
     span = text[start : match.start()]
-    if len(span) > 60 or UNCERTAIN.search(span + text[match.end() : match.end() + 5]):
+    # Two separate lines can describe independent quantities. Only infer a
+    # replacement within the same line. An explicit withdrawal stands on its own.
+    if (
+        re.search(r"[\n\r\f]", span)
+        or len(span) > 60
+        or UNCERTAIN.search(span + text[match.end() : match.end() + 5])
+    ):
         return False
     return bool(AMEND.search(span) or RETRACTED.search(span))
 

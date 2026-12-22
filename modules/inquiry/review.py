@@ -105,7 +105,7 @@ def unresolved(doc, numbers):
         for key, mention in QUANTITIES.items():
             if not mention.search(line):
                 continue
-            if _WAIT.search(line) or (key not in fields and not instructions.unchanged(line)):
+            if _WAIT.search(line) or (key not in fields and not instructions.reaffirmed(line)):
                 open_fields.add(key)
     return open_fields
 

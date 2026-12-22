@@ -56,10 +56,14 @@ _ARCHIVE = re.compile(
 )
 
 
+def reaffirmed(text):
+    """Positive continuity for the named field, even if other terms change."""
+    return bool(_UNTOUCHED.search(text) and not re.search(r"是否|[?？]|吗|并非|不是不", text))
+
+
 def unchanged(text):
-    if not _UNTOUCHED.search(text) or re.search(r"是否|[?？]|吗|并非|不是不", text):
-        return False
-    return not _CHANGE.search(_UNTOUCHED.sub("", text))
+    # A whole shipment can only be set aside if nothing else is changing.
+    return reaffirmed(text) and not _CHANGE.search(_UNTOUCHED.sub("", text))
 
 
 def for_records(title, body):
