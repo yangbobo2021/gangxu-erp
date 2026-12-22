@@ -253,7 +253,11 @@ def formulate(a, job, plan):
                     if task != "late" or item.get("late", item["due_at"] <= iso(a.at)):
                         lines.extend(_answer(task, item))
                 if not lines:
-                    lines = ["在当前授权和筛选范围内没有匹配的在办事项。"]
+                    lines = [
+                        "当前范围内没有已超时的事项。"
+                        if task == "late" or req["filter"] == "late"
+                        else "在当前授权和筛选范围内没有匹配的在办事项。"
+                    ]
             cards.append(dict(part=g.part, kind=task, lines=lines))
     coverage = facts["coverage"]
     if "coverage" in requested:

@@ -147,8 +147,18 @@ class OneDesk(Browser):
             p.locator("#ask textarea").fill(QUESTION)
             self.button("提问", p)
             expect(p.locator(".turn")).to_have_attribute("data-state", "queued")
-            self.assertTrue(self.db(lambda: work_once(Reply(PLAN))))
-            expect(p.locator(".turn")).to_contain_text("页面已核对")
+            if role == "su":
+                # A tool cannot name an offer outside the provided catalogue.
+                self.assertTrue(self.db(lambda: work_once(Reply(PLAN))))
+                expect(p.locator(".turn")).to_have_attribute("data-state", "failed")
+                for text in ("627.60", "Birch", "B-29", "562.50"):
+                    self.assertNotIn(text, p.locator("body").inner_text())
+                p.locator("#ask textarea").fill(QUESTION)
+                self.button("提问", p)
+                expect(p.locator(".turn").last).to_have_attribute("data-state", "queued")
+            proposal = PLAN if role != "su" else {"goals": PLAN["goals"], "tab": "summary"}
+            self.assertTrue(self.db(lambda: work_once(Reply(proposal))))
+            expect(p.locator(".turn").last).to_contain_text("页面已核对")
             if role == "su":
                 for text in ("627.60", "Birch", "B-29", "562.50"):
                     self.assertNotIn(text, p.locator("body").inner_text())

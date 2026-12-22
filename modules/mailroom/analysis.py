@@ -73,8 +73,13 @@ def lease(a, r, scope):
     r.scope = scope
     if scope.get("filed"):
         return end(r, "manual", "旧附件仅留档，未发起重复分析。"), None
-    if not b.enabled or not b.model or r.grant != b.version or not scope["authorised"]:
-        return end(r, "off", "委托失效或发件身份不明确，请从原件手办。"), None
+    if not b.enabled or not b.model or r.grant != b.version:
+        return end(r, "off", "渠道停用或企业许可已变化，未外调，请从原件手办。"), None
+    if not scope["authorised"]:
+        detail = (
+            "涉及不同主责，不能合并委托。" if len(scope["owners"]) > 1 else "本人委托或发件权限不足。"
+        )
+        return end(r, "off", detail + "未外调，请从原件手办。"), None
     if r.document.category != "client" or not intact(r):
         return end(r, "manual", "需复核原件和可用范围。"), None
     inputs = {x["key"]: x["text"] for x in r.locations if x["text"]}

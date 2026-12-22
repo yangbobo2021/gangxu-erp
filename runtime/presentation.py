@@ -458,7 +458,7 @@ def decide(a, facts, request, plan, prior):
         matching = [selected]
     comparison = rows if answer_all else matching
     focus = []
-    for code in dict.fromkeys(plan.codes if "compare" in facts["tabs"] else []):
+    for code in dict.fromkeys(plan.codes):
         matches = [r for r in rows if r["code"] == code]
         require(len(matches) == 1, "回价编号不存在或有歧义。")
         focus.extend(matches)

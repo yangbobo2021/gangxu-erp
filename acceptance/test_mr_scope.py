@@ -40,6 +40,8 @@ class NamedRate(TestCase):
                 self.assertIsNone(result["view"]["working"])
                 self.assertIn("销售", str(result["unanswered"]))
         no_cost, core = self.ask(PLAN, QUESTION, "x", "su")
+        self.assertEqual(no_cost["state"], "failed")
+        self.assertNotIn("result", no_cost)
         for hidden in ["627.60", "562.50", "Birch", "B-29"]:
             self.assertNotIn(hidden, str(no_cost) + core.last)
 
