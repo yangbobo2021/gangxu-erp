@@ -55,6 +55,10 @@
 
 当助理核对工作时，系统应只提供当前范围可核实的工具选项，明确要求但无法核实的部分仍须列为缺口 [[collaboration-8](#collaboration-8)]。
 
+### collaboration-18
+
+当用户核对时限时，系统应在对应问题下逐项给出当前范围内可核实的完整期限和下次复查时点，区分业务日与跨日时点 [[collaboration-8](#collaboration-8)]。
+
 ## 验证
 
 ### collaboration-12
@@ -76,3 +80,7 @@
 ### collaboration-17
 
 当切换总览、询价和来件时，集成验收应比对实际提供的工具、越界提议、逐问缺口及页面指向 [[collaboration-16](#collaboration-16)]。
+
+### collaboration-19
+
+当多个事项跨午夜且复查与到期不同步时，集成验收应按来件时间逐问比对期限、复查和选定范围 [[collaboration-18](#collaboration-18)]。

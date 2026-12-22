@@ -14,7 +14,7 @@ from core import queue
 from core.agent import Skill
 from core.contracts import FOLLOW, Input, SHANGHAI, Text, Version, found, iso, require
 from modules.mailroom.api import mailbox
-from . import discovery, presentation
+from . import discovery, presentation, tracking
 
 
 class Target(Input):
@@ -39,7 +39,9 @@ class Arrival(Input):
     observed: dict
 
 
-Common = Literal["work", "late", "coverage", "date", "owner", "next", "limit", "joint", "unsupported"]
+Common = Literal[
+    "work", "late", "coverage", "date", "today_only", "owner", "next", "limit", "joint", "unsupported"
+]
 Fields = Literal[Common, "missing"]
 Sources = Literal[Fields, "evidence", "changes"]
 Single = Literal[Sources, "open"]
@@ -87,6 +89,10 @@ def _read(a, r):
     else:
         topic = "intake" if target == "demand" else "inquiry"
         items = []
+        # The initial checkpoint on the letter can be behind an already committed reminder.
+        checks = {}
+        if a.role in tracking.TOPIC.roles:
+            checks = {(w["kind"], w["id"]): w for w in discovery.query(a, {"topic": "work"})["rows"]}
         for t in r["targets"]:
             item = found(
                 next(iter(discovery.query(a, {"topic": topic, "object": t["id"]})["rows"]), None)
@@ -94,6 +100,15 @@ def _read(a, r):
             require(
                 item["id"] == t["id"] and item["version"] == t["version"], "当前勾选已变化，请重新核对。"
             )
+            key = (
+                ("inquiry", item["inquiry"])
+                if item.get("inquiry")
+                else ("demand" if target == "demand" else "inquiry", item["id"])
+            )
+            if check := checks.get(key):
+                item.update(due_at=check["due_at"], next_check=check["next_check"], late=check["late"])
+            elif item.get("next_check"):
+                item["next_check"] = None
             items.append(item)
     if r["filter"] != "all":
 
@@ -102,7 +117,7 @@ def _read(a, r):
                 return item["owner_id"] == a.id
             if r["filter"] == "pending":
                 return item["pending_id"] == a.id
-            return item.get("late", item["due_at"] <= iso(a.at))
+            return _late(item, a)
 
         filtered = [it for it in items if matches(it)]
         require(target == "overview" or len(filtered) == len(items), "对象不在本次筛选中。")
@@ -172,6 +187,11 @@ def _missing(item):
     return lines or ["当前字段没有已知缺项，仍需按原件复核。"]
 
 
+def _late(item, a):
+    due = tracking.reply_deadline(item)
+    return bool(due and due <= iso(a.at))
+
+
 def _answer(task, item):
     label = item.get("reference") or item.get("purpose", "待核事项")
     who = f"{label} · {item['owner']} 负责"
@@ -181,20 +201,19 @@ def _answer(task, item):
         return [who]
     if task == "missing":
         return _missing(item)
-    due = item.get("promise_due") or item["due_at"]
-    check = item.get("next_check")
+    due = tracking.reply_deadline(item)
+    timing = f"期限 {due}" if due else "首次已回复，无待履行的答复期限"
+    if check := item.get("next_check"):
+        timing += f" · 下次复查 {check}"
+    if task == "date":
+        return [f"{label} · {timing}"]
     if task in {"evidence", "changes", "open"}:
         lines, _ = _sources(item)
         if task == "changes" and (q := item.get("current")):
             lines.insert(0, f"正式毛重 {q['gross_kg']} kg · 询价 v{q['version']}，仍需按新原件核实。")
-        return lines or [who + f" · 期限 {due}"]
+        return lines or [who + f" · {timing}"]
     info = item.get("next_step") or item.get("purpose") or "核对询价"
-    return [
-        who
-        + f" · {info} · 期限 {due}"
-        + (f" · 下次复查 {check}" if check else "")
-        + (" · 已到期" if item.get("late") else "")
-    ]
+    return [who + f" · {info} · {timing}" + (" · 已到期" if item.get("late") else "")]
 
 
 def formulate(a, job, plan):
@@ -227,8 +246,13 @@ def formulate(a, job, plan):
                     "联合办理未开放。" if task == "joint" else f"「{g.part}」不在当前核对能力内。"
                 )
                 continue
-            elif task == "date":
-                lines = [facts["day"] + " · 上海时间"]
+            elif task in {"date", "today_only"}:
+                lines = ["当前业务日 " + facts["day"] + " · 上海时间"]
+                if task == "date" or len(parsed.goals) > 1 or len(requested) > 1:
+                    for item in items:
+                        lines.extend(_answer("date", item))
+                    if not items:
+                        lines.append("当前范围没有可核对的在办期限。")
             elif task == "coverage":
                 continue
             elif task in {"evidence", "missing", "changes"} and req["scope"] == "overview":
@@ -251,7 +275,7 @@ def formulate(a, job, plan):
                     else:
                         gaps.append("请指定唯一一份来件再定位，未切换窗口。")
                 for item in items:
-                    if task != "late" or item.get("late", item["due_at"] <= iso(a.at)):
+                    if task != "late" or _late(item, a):
                         lines.extend(_answer(task, item))
                 if not lines:
                     lines = [
@@ -268,7 +292,9 @@ def formulate(a, job, plan):
             summary += " · 覆盖待核" if not coverage["current"] else " · 当前清单"
         else:
             summary = "本人未获授权核对邮箱覆盖。"
-        cards.append(dict(part="邮箱覆盖", kind="coverage", lines=[summary]))
+        parts = [g.part for g in parsed.goals if "coverage" in g.tasks]
+        for part in parts or ["邮箱覆盖"]:
+            cards.append(dict(part=part, kind="coverage", lines=[summary]))
     return dict(
         cards=cards,
         gaps=gaps,

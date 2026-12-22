@@ -39,6 +39,14 @@ def _task(kind, uid, reference, purpose, row, related=None):
     )
 
 
+def reply_deadline(row):
+    """Same operative deadline on a selected inquiry and on the personal work list."""
+    deadlines = [] if row.get("replied_at") else [row["due_at"]]
+    if row.get("promise_due"):
+        deadlines.append(row["promise_due"])
+    return min(deadlines, default=None)
+
+
 def _current(a):
     pending = {}
     for d in inquiry.demands.outstanding(a):
@@ -52,10 +60,8 @@ def _current(a):
     sources = inquiry.demands.origins(a)
     for q in inquiry.all_rows(a):
         extra = pending.get(q["id"])
-        deadlines = [q["due_at"]] if not q["replied_at"] else []
-        if q["promise_due"]:
-            deadlines.append(q["promise_due"])
-        if not deadlines and not extra and not q["pending_id"]:
+        due = reply_deadline(q)
+        if not due and not extra and not q["pending_id"]:
             continue
         label = "首次实质回复" if not q["replied_at"] else "承诺反馈"
         base = q["replied_at"] or q["received_at"]
@@ -65,7 +71,7 @@ def _current(a):
             checkpoint = min(checkpoint, datetime.fromisoformat(extra["next_check"]))
         r = dict(
             q,
-            due_at=min(deadlines) if deadlines else q["due_at"],
+            due_at=due or q["due_at"],
             next_check=iso(checkpoint),
             state="pending" if q["pending_id"] else "open",
         )
