@@ -138,8 +138,8 @@ export function letters(s){
 }
 
 function analysis(doc){
-  const r=doc.reading,usage=r.usage||{};
-  return h`<details class="in-provenance"><summary>${statuses[r.state]} · ${usage.model||"处理记录"}</summary>
+  const r=doc.reading,usage=r.usage||{},missed=r.result?.invalid?.length;
+  return h`<details class="in-provenance"><summary>${statuses[r.state]}${missed?" · "+missed+" 项未采用":""} · ${usage.model||"处理记录"}</summary>
     <p>${r.detail}</p>${usage.tokens?h`<small>${usage.tokens} tokens · ${(usage.elapsed_ms/1000).toFixed(1)} 秒 · ${usage.core}</small>`:null}
     ${usage.request?h`<small>调用 ${usage.request}</small>`:null}
     ${r.result?.items?.map(o=>h`<div class="in-fact">${label(o.field)} · ${o.value}${o.prior?"（已更正或否定，不采用）":""}

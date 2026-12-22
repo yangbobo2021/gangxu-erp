@@ -7,6 +7,7 @@ import re
 from typing import Literal
 
 from pydantic import Field
+from pydantic.json_schema import SkipJsonSchema
 
 from core.agent import Skill
 from core.contracts import Input, Text
@@ -16,28 +17,38 @@ from .sources import locate
 
 
 class Fact(Input):
-    field: Literal[
-        "reference",
-        "origin",
-        "destination",
-        "cargo",
-        "boxes",
-        "gross_kg",
-        "volume_cbm",
-        "ready_at",
-        "service",
-        "preference",
-        "due_at",
-        "mark",
-        "special",
-    ]
+    field: (
+        Literal[
+            "reference",
+            "origin",
+            "destination",
+            "cargo",
+            "boxes",
+            "gross_kg",
+            "volume_cbm",
+            "ready_at",
+            "service",
+            "preference",
+            "due_at",
+            "mark",
+        ]
+        | SkipJsonSchema[Literal["special"]]
+    )  # Continue checking values from earlier proposals.
     source: Text
     quote: Text
     value: Text
 
 
+class Statement(Input):
+    """Use the original words once. The sender's statement is not a second, inferred value."""
+
+    field: Literal["special"]
+    source: Text
+    quote: Text
+
+
 class Offer(Input):
-    items: list[Fact] = Field(max_length=48)
+    items: list[Fact | Statement] = Field(max_length=48)
 
 
 def skill():
@@ -133,10 +144,17 @@ def verify(answer, sources, cells=None, reference=""):
     for fact in Offer.model_validate(answer).items:
         raw = sources.get(fact.source, "")
         span = locate(raw, fact.quote)
-        if not span or fact.value not in span.group() or INJECTION.search(fact.value):
-            invalid.append(dict(field=fact.field, reason="引文或取值无法定位"))
+        if not span:
+            invalid.append(dict(field=fact.field, reason="原文引句无法唯一定位"))
             continue
-        index = span.start() + span.group().index(fact.value)
+        value = span.group() if isinstance(fact, Statement) else fact.value
+        if value not in span.group():
+            invalid.append(dict(field=fact.field, reason="取值不在原文引句内"))
+            continue
+        if INJECTION.search(value):
+            invalid.append(dict(field=fact.field, reason="含有待人工核查的操作指令"))
+            continue
+        index = span.start() + span.group().index(value)
         matched = {}
         if fact.field in MEASURES:
             matched = next(
@@ -146,7 +164,7 @@ def verify(answer, sources, cells=None, reference=""):
                     if m["source"] == fact.source
                     and m["field"] == fact.field
                     and m["offset"] == index
-                    and m["value"] == fact.value
+                    and m["value"] == value
                 ),
                 None,
             )
@@ -154,10 +172,10 @@ def verify(answer, sources, cells=None, reference=""):
                 invalid.append(dict(field=fact.field, reason="数量、用途或单位待核"))
                 continue
         if fact.field in {"origin", "destination", "reference"} and re.fullmatch(
-            r"[A-Za-z0-9_-]+", fact.value
+            r"[A-Za-z0-9_-]+", value
         ):
             if re.search(r"[A-Za-z0-9_-]$", raw[:index]) or re.match(
-                r"[A-Za-z0-9_-]", raw[index + len(fact.value) :]
+                r"[A-Za-z0-9_-]", raw[index + len(value) :]
             ):
                 invalid.append(dict(field=fact.field, reason="请核实原始代码"))
                 continue
@@ -165,6 +183,7 @@ def verify(answer, sources, cells=None, reference=""):
             fact.model_dump()
             | dict(
                 quote=span.group(),
+                value=value,
                 offset=span.start(),
                 unit=matched.get("unit", ""),
                 prior=matched.get("prior", False),
