@@ -1,0 +1,56 @@
+/* SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com> */
+/* The personal queue and the single-inquiry workspace share one adjustable drawer. */
+#work-results h3{font-size:15px;margin:8px 0}
+#work-results a{color:var(--sea);font-weight:600;text-decoration:none;display:inline-flex;align-items:center;gap:4px}
+#work-results a:hover{text-decoration:underline}
+#work-results small{display:block;font-size:12px;line-height:1.7}
+.duty-item,.trail-section{font-size:14px;border-top:1px solid var(--line);padding:14px 0;overflow-wrap:anywhere}
+.duty-item p,.grant p,.trail-section p{font-size:13px;margin:4px 0;line-height:1.65}
+.grant,.in-reuse{padding:14px;background:#f0f6f3;border-radius:10px;margin:14px 0;font-size:13px}
+.in-reuse details{padding-top:7px}
+.in-reuse summary{cursor:pointer}
+.in-use{margin:13px 0 4px;color:var(--sea)}
+#inbox .primary-source{outline:2px solid #de9c2e;outline-offset:3px;background:#fff8dc}
+.handoff{margin-bottom:14px;padding:12px 18px;font-size:14px}
+.help-row,.handoff .between{display:flex;gap:7px 12px;align-items:center;flex-wrap:wrap}
+.help-row{border-top:1px solid var(--line);padding-top:9px;margin-top:9px}
+.help-row small{flex-basis:100%}
+.context-line [data-w=tab]{margin-left:12px;color:var(--muted)}
+.context-line [aria-pressed=true]{color:var(--sea);box-shadow:inset 0 -2px var(--sea);border-radius:0}
+#work-ask{padding:12px 18px max(15px,env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+.work-scope{display:flex;gap:6px}
+.work-scope select{margin:0;min-width:0;font-size:13px;padding:5px 10px;min-height:34px}
+.work-scope select:last-child{width:36%;flex:none}
+.work-multi{max-height:110px;overflow:auto;padding:4px}
+.work-multi label{display:flex;align-items:center;margin-block:6px}
+#work-ask textarea{font-size:14px;resize:vertical;max-height:100px;margin:8px 0 5px}
+#work-ask button{min-height:32px;padding:6px 12px}
+#work-ask small{font-size:12px}
+@media(min-width:981px) {
+  .assisting #inbox .in-bar{padding:0 15px;gap:14px}
+  .assisting #inbox .in-training,.assisting #inbox .in-caption{display:none}
+  .assisting #inbox .in-toolbar,.assisting .in-case{flex-wrap:wrap;gap:8px;padding:12px}
+  .assisting #inbox .in-tools{flex-wrap:wrap}
+  .assisting #inbox main{padding:0}
+  .assisting #inbox .in-shell{padding:0 12px 12px;grid-template-columns:200px minmax(0,1fr);gap:10px}
+  .assisting #inbox .in-filters{flex-wrap:wrap;gap:1px;padding-inline:6px}
+  .assisting #inbox .in-filters button{padding-inline:4px}
+  .assisting #inbox .in-panels{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+.work-scope [hidden]{display:none}
+@media(min-width:981px) and (max-width:1399px){
+  .assisting #inbox .in-panels{display:block;overflow:auto}
+  .assisting #inbox .in-mails,.assisting #inbox .in-review{overflow:visible}
+}
+@media(min-width:1400px) and (max-width:1680px){
+  .assisting #inbox .in-field{grid-template-columns:95px minmax(0,1fr)}
+  .assisting #inbox .in-reference{grid-column:2}
+}
+@media(max-width:980px){
+  #copilot:has(#work-results){height:68dvh}
+  .assisting:has(#work-results) #app{padding-bottom:69dvh}
+  #work-ask{padding:8px 14px max(8px,env(safe-area-inset-bottom))}
+  #work-ask textarea{height:52px;min-height:44px}
+  .work-multi{max-height:76px}
+  .handoff{padding:12px}
+}

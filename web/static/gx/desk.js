@@ -4,6 +4,7 @@ import {api,h,$,button,icon,notify,stamp} from "./ui.js";
 import {standard} from "./comparison.js";
 import {editor} from "./pricing.js";
 import {busy} from "./extract.js";
+import {windowID,close as closeWork,open as workOpen} from "./work.js";
 
 const names={summary:"询价",compare:"比选",history:"责任履历",sources:"原件",drafts:"草稿"};
 export function launcher(s){
@@ -46,6 +47,7 @@ function receipt(run){
     </article>`;
 }
 export function tray(s){
+  if(workOpen())return;
   const root=$("#copilot");
   const shown=s.assisting&&s.q;
   document.body.classList.toggle("assisting",!!shown);
@@ -55,6 +57,7 @@ export function tray(s){
   root.hidden=false;
   root.innerHTML=h`<div class="grip" role="separator" tabindex="0" aria-label="调节助手宽度" aria-orientation="vertical"></div>
     <header class="between"><h2>${icon("spark")} 询价助手</h2>
+    ${s.me.skills.includes("work")?h`<button type="button" data-w="open" class="text">我的待办</button>`:null}
     <button aria-label="收起助手" type="button" class="icon-button" data-act="collapse">${icon("close")}</button></header>
     <div class="context-line between"><span>${s.q.reference} · v${s.q.version}　${s.me.name}</span>
      ${s.desk.view||latest?.state==="ready"||busy(latest)?button("接续任务","resume","text"):null}</div>
@@ -73,6 +76,9 @@ export function tray(s){
     </form>`;
   const box=$(".conversation",root);
   box.scrollTop=box.scrollHeight;
+  resizeTray(root);
+}
+export function resizeTray(root){
   const grip=$(".grip",root);
   const resize=w=>document.body.style.setProperty("--desk-size",Math.max(320,Math.min(520,w,innerWidth*.39))+"px");
   grip.onpointerdown=e=>grip.setPointerCapture(e.pointerId);
@@ -95,7 +101,7 @@ function readForm(){
   return f?{link:f.dataset.link,...Object.fromEntries(new FormData(f))}:null;
 }
 function view(s){
-  const layout=s.compare?.temporary?(({scope,panels,sort,columns})=>({scope,panels,sort,columns}))(s.compare):null;
+  const layout=s.compare?.temporary?(({scope,panels,sort,columns,only})=>({scope,panels,sort,columns,only}))(s.compare):null;
   return {tab:s.tab,layout,link:s.rate||null,marked:s.marked||[],origin:s.selectedDoc||null,
           working:readForm()||s.working||null};
 }
@@ -121,6 +127,11 @@ function inspect(s,proposed){
       observed.marked=proposed.marked;
       const layout={columns:[...offers.querySelectorAll(".offer.head [data-key]")].map(el=>el.dataset.key),
         panels:panels.map(n=>n.dataset.panel),sort:$(".filters .active",offers).dataset.id,scope:offers.dataset.scope};
+      if(proposed.layout.only){
+        const codes=[...offers.querySelectorAll(".offer[data-code]")].map(el=>el.dataset.code);
+        if(codes.length!==1||codes[0]!==proposed.layout.only)throw Error("实际行与点名范围不一致。");
+        layout.only=codes[0];
+      }
       observed.layout=layout;
 
     }else if(s.rates.length||!$(".procurement-empty"))throw Error("比选表未能展示。");
@@ -168,7 +179,7 @@ export function handlers(s,render,go,fail,snapshot){
     else {tray(s);document.querySelectorAll(".sync-state").forEach(t=>t.textContent=s.syncNote);}
   }
   async function land(r){
-    if(s.dirty||s.viewChanged||$("#sheet").open||s.q.id!==r.scope.inquiry||s.desk.revision!==r.scope.revision||s.desk.basis!==r.scope.basis){
+    if(document.hidden||r.scope.window&&r.scope.window!==windowID||Date.now()>=Date.parse(r.finished)+900000||s.dirty||s.viewChanged||$("#sheet").open||s.q.id!==r.scope.inquiry||s.desk.revision!==r.scope.revision||s.desk.basis!==r.scope.basis){
       notify("手动接管或依据已变化，页面未被替换。");return;
     }
     const before=view(s),epoch=s.desk;
@@ -176,7 +187,7 @@ export function handlers(s,render,go,fail,snapshot){
       const proposal=r.result.view;
       applied(proposal);
       const observed=inspect(s,proposal);
-      const ack=await api("land",{id:r.id,observed});
+      const ack=await api("land",{id:r.id,observed,window:windowID});
       if(epoch!==s.desk)return;
       Object.assign(s.desk,{revision:ack.revision,view:proposal,stale:false});
       r.landing=ack;
@@ -201,7 +212,7 @@ export function handlers(s,render,go,fail,snapshot){
     }
   }
   return {
-    assistant:()=>{s.assisting=true;tray(s);},collapse:()=>{s.assisting=false;tray(s);},
+    assistant:()=>{closeWork();s.assisting=true;tray(s);},collapse:()=>{s.assisting=false;tray(s);},
     jump:t=>go(s.q.id,t),
     ask:async f=>{
       const text=f.elements.question.value.trim();
@@ -209,7 +220,7 @@ export function handlers(s,render,go,fail,snapshot){
       if(s.dirty||s.viewChanged)await save();
       const desk=s.desk;
       const job=await snapshot(()=>api("assist",{intent:"plan",inquiry:s.q.id,question:text,
-        key:crypto.randomUUID(),revision:desk.revision,basis:desk.basis,tab:s.tab}));
+        key:crypto.randomUUID(),window:windowID,revision:desk.revision,basis:desk.basis,tab:s.tab}));
       if(!job||desk!==s.desk)return;
       s.unsent="";
       desk.records.push({...job,question:text});

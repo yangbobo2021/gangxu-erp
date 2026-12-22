@@ -50,7 +50,7 @@ export function layout(s){
       <button data-act="logout" class="icon-button" aria-label="退出登录">${icon("exit")}</button></div>
     </header>
     <div class="in-toolbar"><div class="in-heading"><h1>收件工作台</h1><span class="in-caption">上海时间</span></div><div id="mail-status">${coverage(s.coverage)}</div>
-      <div class="in-tools">${cmd("refresh","刷新","","","sync")}${me.actions.includes("intake.import")?cmd("import","补入原信","","","plus"):null}</div>
+      <div class="in-tools"><button type="button" class="launch" data-w="open">${icon("spark")} 我的助理</button>${cmd("refresh","刷新","","","sync")}${me.actions.includes("intake.import")?cmd("import","补入原信","","","plus"):null}</div>
     </div>
     <section id="in-new" role="status" hidden>有新来件或依据变化，当前输入已保留。${cmd("refresh","重新核对")}</section>
     <div class="in-switch">${[["queue","事项"],["mail","原件"],["draft","核对"],["log","记录"]].map(([key,title])=>cmd("mode",title,key,key===s.mode?"current":""))}</div>
@@ -69,18 +69,22 @@ export function layout(s){
 function detail(s){
   const {item:d,me}=s;
   const canOffer=d.owner_id===me.id||me.role==="lead";
+  const check=d.schedule?.next_check||d.next_check;
+  const active=!["linked","resolved"].includes(d.state);
   return h`<main class="in-main" id="work" data-item="${d.id}" data-version="${d.version}">
     <header class="in-case">
       <div><div class="in-heading"><h2>${roleName(d)}</h2>${d.party.customer?h`<span>${d.party.customer} · ${d.party.contact}</span>`:null}
         <span class="in-tag">${d.inquiry?"已登记":"待办理"}</span></div>
         <div class="in-times"><span>主责 <b>${d.owner}</b></span>${d.pending?h`<span>待接 <b>${d.pending}</b></span>`:null}
           <span>到件 ${stamp(d.received_at,true)}</span><span class="${d.due_at<me.at?"in-amber":""}">${d.purpose==="inquiry"?"回复":"办理"}期限 ${stamp(d.due_at,true)}</span>
-          <span class="${d.next_check<me.at?"in-amber":""}">${d.next_check<me.at?"待复查":"复查"} ${stamp(d.next_check,true)}</span></div>
+          ${d.state==="resolved"?h`<span>已凭据核结</span>`:d.schedule||active?h`<span class="${check<me.at?"in-amber":""}">${check<me.at?"待复查":"复查"} ${stamp(check,true)}</span>`:null}
+          ${d.schedule?.last_check?h`<span>已查 ${stamp(d.schedule.last_check,true)} · 回执 ${d.schedule.receipt?.slice(0,8)}</span>`:null}</div>
       </div><div class="in-actions">
         ${d.inquiry?h`<a class="in-button" href="/inquiries/${d.inquiry}">打开询价 ${icon("chevron",15)}</a>`:null}
         ${d.pending_id===me.id?[cmd("handover","退回","decline"),cmd("handover","接手","accept","primary")]:null}
-        ${canOffer&&me.role!=="finance"?cmd("handover","派发","offer","","people"):null}
-        ${canOffer?cmd("wait","约定复查","","","time"):null}
+        ${d.state!=="resolved"&&d.purpose==="inquiry"&&canOffer&&me.role!=="finance"?cmd("handover","派发","offer","","people"):null}
+        ${active&&d.owner_id===me.id&&["finance","unmatched"].includes(d.purpose)&&d.materials.every(x=>x.intact&&!x.sealed)?cmd("resolve","凭据核结"):null}
+        ${active&&canOffer?cmd("wait","约定复查","","","time"):null}
         ${cmd("history","记录","","wide-only","stack")}
       </div>
     </header>
@@ -213,6 +217,8 @@ function editor(s){
     ${!d.inquiry?h`<label>确认登记后派给<select name="assignee">
       <option value="">由当前主责继续跟进</option>
       ${people(s,d.pending_id||d.recommend.id)}</select></label>`:null}
+    <label class="in-check in-use"><input type="checkbox" name="reuse">已核实的普通字段同时用于本票核价</label>
+    <small>仅限本次勾选且有原文支持的字段。客户、付款与中转要求另核。</small>
     <label>核对依据<textarea name="reason" rows="2" maxlength="240" placeholder="说明核对过程，以及手改或退回的原因" required></textarea></label>
     <div class="in-inline" role="alert"></div>
     <div class="in-bottom"><button type="submit" name="method" value="partial">保存部分核对</button>

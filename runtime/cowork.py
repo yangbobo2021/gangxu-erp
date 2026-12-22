@@ -169,6 +169,8 @@ def context(a, req, *, validate=True):
         "basis": basis,
         "revision": req["revision"],
     }
+    if req.get("window"):
+        scope["window"] = req["window"]
     view = desk["view"] or {}
     working = None
     if edit := view.get("working"):
@@ -198,6 +200,7 @@ def context(a, req, *, validate=True):
         "tab": req["tab"],
         "fields": facts["fields"],
         "offers": [{k: r[k] for k in facts["fields"]} for r in facts["rates"]],
+        "aliases": screen.aliases(facts["rates"]),
         "previous": previous,
         "working": working,
         "question": req["question"],
