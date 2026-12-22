@@ -96,17 +96,16 @@ QUANTITIES = {
 _WAIT = re.compile(
     r"暂停|暂缓|待[重新]*核|暂不|先别|先不|尚未|待确认|还没|有待|先停|另行通知|暂勿|未核|未确认|不要改|请勿改|仅供参考|未定|暂估|勿用|不作数|不得修改|别改"
 )
-_UNCHANGED = re.compile(r"不变|保持原样|维持原值|无需更改|未变")
 
 
 def unresolved(doc, numbers):
     fields = {h["field"] for h in numbers}
     open_fields = set()
-    for line in re.split(r"[。；;！!\n]", doc["body"]):
+    for line in re.split(r"[。；;，,！!\n]", doc["body"]):
         for key, mention in QUANTITIES.items():
             if not mention.search(line):
                 continue
-            if _WAIT.search(line) or (key not in fields and not _UNCHANGED.search(line)):
+            if _WAIT.search(line) or (key not in fields and not instructions.unchanged(line)):
                 open_fields.add(key)
     return open_fields
 

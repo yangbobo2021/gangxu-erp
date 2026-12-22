@@ -53,3 +53,21 @@ class Figures(TestCase):
     def test_negated_withdrawal_is_not_a_revision(self):
         d = self.collect("现在 125 kg，之前 120 kg 并未作废")
         self.assertTrue(d["draft"]["differences"]["gross_kg"]["unresolved"])
+
+    def test_reaffirming_unaffected_fields_still_allows_scoped_review(self):
+        from .test_mr_evidence import SAME_USE
+
+        d = self.collect("复核毛重 125 kg，之前 120 kg 作废。体积及件数不调整")
+        uid = act(self.user, "intake.confirm", manual(d, self.next) | dict(for_pricing=SAME_USE))[
+            "object"
+        ]
+        q = rows(self.user, "inquiry", object=uid)[0]
+        self.assertEqual(q["missing"], ["preference"])
+        self.assertEqual(q["gross_kg"], "125.000")
+
+    def test_open_quantity_still_prevents_reuse(self):
+        from .test_mr_evidence import SAME_USE
+
+        d = self.collect("复核毛重 125 kg。件数待确认，体积不调整")
+        with self.assertRaises(Problem):
+            act(self.user, "intake.confirm", manual(d, self.next) | dict(for_pricing=SAME_USE))
