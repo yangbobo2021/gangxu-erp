@@ -1,0 +1,289 @@
+# SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
+"""Personal review of live duties and bounded incoming evidence, before registration."""
+
+import hashlib
+import json
+import re
+from pathlib import Path
+from typing import Literal
+from uuid import UUID
+
+from pydantic import Field
+
+from core import queue
+from core.agent import Skill
+from core.contracts import FOLLOW, Input, SHANGHAI, Text, Version, found, iso, require
+from modules.mailroom.api import mailbox
+from . import discovery, presentation
+
+
+class Target(Input):
+    id: UUID
+    version: Version
+
+
+class Ask(Input):
+    intent: Literal["work"]
+    window: UUID
+    key: Text
+    question: Text
+    scope: Literal["overview", "demand", "inquiries"]
+    targets: list[Target] = Field(default_factory=list, max_length=20)
+    filter: Literal["all", "late", "mine", "pending"] = "all"
+    editor: str = Field(default="", max_length=64)
+
+
+class Arrival(Input):
+    id: UUID
+    window: UUID
+    observed: dict
+
+
+class Goal(Input):
+    part: presentation.PartKey
+    tasks: list[
+        Literal[
+            "work",
+            "late",
+            "coverage",
+            "date",
+            "owner",
+            "next",
+            "missing",
+            "evidence",
+            "changes",
+            "open",
+            "limit",
+            "joint",
+            "unsupported",
+        ]
+    ] = Field(min_length=1, max_length=12)
+
+
+class Plan(Input):
+    goals: list[Goal] = Field(min_length=1, max_length=12)
+
+
+def skill():
+    raw = Path(__file__).parent.joinpath("skills/review_work/SKILL.md").read_text()
+    return Skill.from_markdown("review_work", "核对本人待办、来件及原文", raw, Plan)
+
+
+def _read(a, r):
+    day = a.at.astimezone(SHANGHAI).date().isoformat()
+    ids = [t["id"] for t in r["targets"]]
+    require(len(set(ids)) == len(ids))
+    target = r["scope"]
+    require((target == "overview") == (not ids), "请明确当前核对范围。")
+    coverage = {}
+    if a.role in FOLLOW and mailbox.configured(a):
+        info = mailbox.coverage(a)
+        coverage = {
+            k: info[k] for k in ("version", "enabled", "current", "received", "total", "gaps", "model")
+        }
+    if target == "overview":
+        items = discovery.query(a, {"topic": "work"})["rows"]
+    else:
+        topic = "intake" if target == "demand" else "inquiry"
+        items = []
+        for t in r["targets"]:
+            item = found(
+                next(iter(discovery.query(a, {"topic": topic, "object": t["id"]})["rows"]), None)
+            )
+            require(
+                item["id"] == t["id"] and item["version"] == t["version"], "当前勾选已变化，请重新核对。"
+            )
+            items.append(item)
+    if r["filter"] != "all":
+
+        def matches(item):
+            if r["filter"] == "mine":
+                return item["owner_id"] == a.id
+            if r["filter"] == "pending":
+                return item["pending_id"] == a.id
+            return item.get("late", item["due_at"] <= iso(a.at))
+
+        filtered = [it for it in items if matches(it)]
+        require(target == "overview" or len(filtered) == len(items), "对象不在本次筛选中。")
+        items = filtered
+    return {"day": day, "items": items, "coverage": coverage}
+
+
+def context(a, r):
+    facts = _read(a, r)
+    # Per-letter work does not depend on another customer's arrivals or the polling heartbeat.
+    payload = (
+        facts if r["scope"] == "overview" else dict(facts, coverage=facts["coverage"].get("version"))
+    )
+    digest = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+    scope = {k: r[k] for k in ("scope", "targets", "filter", "window", "editor")}
+    scope.update(team=a.team, actor=a.id, role=a.role, basis=digest, day=facts["day"])
+    data = dict(
+        role=a.role,
+        operator=a.name,
+        time=iso(a.at),
+        timezone="Asia/Shanghai",
+        scope=r["scope"],
+        count=len(facts["items"]),
+        filter=r["filter"],
+        question=r["question"],
+        parts=presentation.question_parts(r["question"]),
+    )
+    return scope, skill(), data
+
+
+def _sources(item):
+    draft = item.get("draft", {})
+    lines, anchors = [], []
+    for field, diff in draft.get("differences", {}).items():
+        lines.append(
+            draft["labels"][field]
+            + ("有冲突，待澄清" if diff["unresolved"] else "有差异，请核对最新原件")
+        )
+        for val in diff["candidates"]:
+            doc = next(m for m in item["materials"] if m["document"] == val["document"])
+            loc = next(x for x in doc["locations"] if x["key"] == val["source"])
+            lines.append(f"{doc['subject']} · {loc['label']} · {val['quote']}")
+            ref = dict(document=val["document"], source=val["source"])
+            if ref not in anchors:
+                anchors.append(ref)
+    if not anchors:
+        for doc in reversed(item.get("materials", [])):
+            if not doc.get("intact") or doc["status"] in {"detached", "copy", "filed"}:
+                continue
+            loc = next((x for x in doc["locations"] if x["key"] == "body"), None)
+            if loc:
+                anchors.append(dict(document=doc["document"], source="body"))
+                lines.append(doc["subject"] + " · " + loc["label"] + " · " + loc["text"][:220])
+                break
+    return lines, anchors
+
+
+def _missing(item):
+    draft = item.get("draft", {})
+    labels = draft.get("labels", {})
+    names = [labels.get(k, k) for k in draft.get("missing", item.get("missing", []))]
+    lines = list(item.get("issues", []))
+    if names:
+        lines.append("缺项或待裁决 · " + "、".join(names))
+    if draft and not item.get("inquiry"):
+        lines.append("仍需本人核实原件并确认登记，客户及付款依据另核。")
+    return lines or ["当前字段没有已知缺项，仍需按原件复核。"]
+
+
+def _answer(task, item):
+    label = item.get("reference") or item.get("purpose", "待核事项")
+    who = f"{label} · {item['owner']} 负责"
+    if item.get("pending"):
+        who += f"，{item['pending']} 待接，接手前主责不变"
+    if task == "owner":
+        return [who]
+    if task == "missing":
+        return _missing(item)
+    due = item.get("promise_due") or item["due_at"]
+    check = item.get("next_check")
+    if task in {"evidence", "changes", "open"}:
+        lines, _ = _sources(item)
+        if task == "changes" and (q := item.get("current")):
+            lines.insert(0, f"正式毛重 {q['gross_kg']} kg · 询价 v{q['version']}，仍需按新原件核实。")
+        return lines or [who + f" · 期限 {due}"]
+    info = item.get("next_step") or item.get("purpose") or "核对询价"
+    return [
+        who
+        + f" · {info} · 期限 {due}"
+        + (f" · 下次复查 {check}" if check else "")
+        + (" · 已到期" if item.get("late") else "")
+    ]
+
+
+def formulate(a, job, plan):
+    req = job.request
+    facts = _read(a, req)
+    items = facts["items"]
+    references = {t["reference"].upper() for t in items if t.get("reference")}
+    named = {
+        x.upper()
+        for x in re.findall(
+            r"(?<![A-Za-z0-9-])[A-Za-z][A-Za-z0-9]*-\d+(?![A-Za-z0-9-])", req["question"]
+        )
+    }
+    if named:
+        require(named <= references, "点名对象与当前范围不一致，请重新选择。")
+        items = [t for t in items if t.get("reference", "").upper() in named]
+    parsed, gaps = presentation.bind_goals(req["question"], plan)
+    cards = []
+    target = None
+    requested = {k for goal in parsed.goals for k in goal.tasks}
+    if req["scope"] == "overview" and requested & {"work", "late", "next", "owner"}:
+        requested.add("coverage")
+    for g in parsed.goals:
+        for task in dict.fromkeys(g.tasks):
+            lines = []
+            if task == "limit":
+                lines = ["仅核对与展示，未登记、交办或外发。"]
+            elif task in {"joint", "unsupported"}:
+                gaps.append(
+                    "联合办理未开放。" if task == "joint" else f"「{g.part}」不在当前核对能力内。"
+                )
+                continue
+            elif task == "date":
+                lines = [facts["day"] + " · 上海时间"]
+            elif task == "coverage":
+                continue
+            elif task in {"evidence", "missing", "changes"} and req["scope"] == "overview":
+                gaps.append("请选定待核来件，再展开原文和缺项。")
+                continue
+            else:
+                if task == "open":
+                    if req["scope"] == "demand" and len(items) == 1:
+                        item = items[0]
+                        _, anchors = _sources(item)
+                        if anchors:
+                            target = dict(
+                                id=item["id"],
+                                version=item["version"],
+                                anchors=anchors,
+                                editor=req["editor"],
+                            )
+                        else:
+                            gaps.append("缺少可定位的原件。")
+                    else:
+                        gaps.append("请指定唯一一份来件再定位，未切换窗口。")
+                for item in items:
+                    if task != "late" or item.get("late", item["due_at"] <= iso(a.at)):
+                        lines.extend(_answer(task, item))
+                if not lines:
+                    lines = ["在当前授权和筛选范围内没有匹配的在办事项。"]
+            cards.append(dict(part=g.part, kind=task, lines=lines))
+    coverage = facts["coverage"]
+    if "coverage" in requested:
+        if coverage:
+            summary = f"邮箱已收 {coverage['received']} / {coverage['total'] if coverage['total'] is not None else '未知'}"
+            summary += " · 仍有缺口" if coverage["gaps"] else ""
+            summary += " · 覆盖待核" if not coverage["current"] else " · 当前清单"
+        else:
+            summary = "本人未获授权核对邮箱覆盖。"
+        cards.append(dict(part="邮箱覆盖", kind="coverage", lines=[summary]))
+    return dict(
+        cards=cards,
+        gaps=gaps,
+        view=target if not gaps else None,
+        day=facts["day"],
+        effect="read_only",
+        total=len(items),
+    )
+
+
+def arrive(a, body):
+    p = Arrival.model_validate(body)
+    job = queue.get(a, p.id)
+    require(job.intent == "work" and job.scope.get("authority") == a.authority)
+    queue.live_view(job, p.window)
+    require(context(a, job.request)[0] == {k: v for k, v in job.scope.items() if k != "authority"})
+    require(job.result["view"] and p.observed == job.result["view"], "当前原件、窗口或编辑不一致。")
+    return job.landing or queue.mark(
+        job,
+        dict(
+            effect="view_only", at=iso(a.at), window=str(p.window), id=str(job.pk), observed=p.observed
+        ),
+    )

@@ -27,6 +27,7 @@ class Ask(Request):
     question: Text
     key: Text
     tab: screen.Tab
+    window: UUID | None = None
 
 
 class Update(Request):
@@ -36,6 +37,7 @@ class Update(Request):
 class Landing(Input):
     id: UUID
     observed: screen.View
+    window: UUID | None = None
 
 
 def snapshot(a, uid):
@@ -215,6 +217,7 @@ def land(a, body):
     p = Landing.model_validate(body)
     job = queue.get(a, p.id)
     require(job.state == "ready" and job.intent == "plan")
+    queue.live_view(job, p.window)
     facts, basis = snapshot(a, job.inquiry)
     require(job.scope.get("basis") == basis and job.scope.get("authority") == a.authority)
     view = screen.validate(a, facts, p.observed.model_dump(mode="json"))
