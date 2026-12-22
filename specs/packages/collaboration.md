@@ -63,6 +63,10 @@
 
 当本人明确要求定位当前一封原件时，系统应在不办理正式操作的前提下独立核对落点，区分禁止办理、独立的未支持请求及限制定位的条件，遇到漏段、联合办理、定位条件不明或禁止切换时保持原页 [[collaboration-8](#collaboration-8)] [[collaboration-10](#collaboration-10)]。
 
+### collaboration-22
+
+当助理核对选中的一封来件时，系统应独立核对是否展示原件及所据问题，依据缺失或互相矛盾时保留其他有效答复并提示未核实的部分，保持原页 [[collaboration-20](#collaboration-20)]。
+
 ## 验证
 
 ### collaboration-12
@@ -92,3 +96,7 @@
 ### collaboration-21
 
 当用户同时提出原文定位、连续限制和其他请求时，集成验收应逐段核对限制与缺口、两处可见原文、页面回执及未变化的业务事实 [[collaboration-20](#collaboration-20)]。
+
+### collaboration-23
+
+当同一条核对含原件展示与其他问题时，集成验收应对照原话分别核实展示依据、实际落点和其他答复，并验证只问出处、撤回展示及无效指向不改变页面 [[collaboration-22](#collaboration-22)]。
