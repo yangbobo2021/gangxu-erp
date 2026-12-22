@@ -49,6 +49,7 @@ class Ledger:
     """Append and fsync a reservation before every network attempt, including failures."""
 
     def __init__(self, path):
+        self.usage = {}
         self.path = Path(path).resolve()
         ensure(self.path.is_file() and self.path.stat().st_mode & 0o077 == 0)
         ensure(Path.cwd().resolve() not in self.path.parents)
@@ -76,6 +77,9 @@ class Ledger:
             output.write(json.dumps(data, sort_keys=True) + "\n")
             output.flush()
             os.fsync(output.fileno())
+        if data["type"] == "response" and data["request"] == self.usage.get("request"):
+            self.usage = {key: value for key, value in data.items() if key != "type"}
+            self.usage["billed"] = "reported" if data.get("tokens") else "unknown"
 
     def reserve(self, request_hash, size, tool, batch):
         # 90 fen covers 30k billed tokens at the conservative test allowance of 30 yuan per million.
@@ -91,7 +95,12 @@ class Ledger:
             "batch": batch,
         }
         self.append(entry)
+        self.usage = {"request": entry["request"], "billed": "unknown"}
         return entry["request"]
+
+    def timed_out(self, number, phase, seconds):
+        if number and self.usage.get("request") == number and "http" not in self.usage:
+            self.usage["timeout"] = {"phase": phase, "seconds": seconds}
 
 
 class Standard:
@@ -158,8 +167,31 @@ class Standard:
             ensure(stats["http"] == 200 and stats["model"] == MODEL and stats["finish"] != "length")
             ensure(0 < stats["tokens"] <= 30000)
 
-        with httpx.Client(
-            timeout=65,
+        # A slow proposal can outlast a minute. Keep connection setup short and
+        # leave room for the three-minute worker recovery check. No second attempt.
+        # Both SDK clients accept the tuple (connect, read, write, pool).
+        timeout = (10.0, 100.0, 10.0, 10.0)
+        stages = {
+            httpx.ConnectTimeout: "connect",
+            httpx.ReadTimeout: "read",
+            httpx.WriteTimeout: "write",
+            httpx.PoolTimeout: "pool",
+        }
+        ledger = self.ledger
+
+        class MeteredClient(httpx.Client):
+            def send(self, request, **kwargs):
+                try:
+                    return super().send(request, **kwargs)
+                except httpx.TimeoutException as exc:
+                    # Capture only the stage before SDKs wrap the original exception.
+                    phase = stages.get(type(exc))
+                    if phase:
+                        ledger.timed_out(reservation, phase, request.extensions["timeout"][phase])
+                    raise
+
+        with MeteredClient(
+            timeout=timeout,
             follow_redirects=False,
             trust_env=False,
             event_hooks={"request": [before], "response": [after]},
@@ -173,7 +205,7 @@ class Standard:
                 http_client=client,
                 http_socket_options=(),
                 max_retries=0,
-                timeout=65,
+                timeout=timeout,
                 use_responses_api=False,
             )
             yield model, stats
