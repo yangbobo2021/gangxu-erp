@@ -537,3 +537,86 @@ def dismiss_copy(a, pk, document, reason):
     if holds == q.holds:
         return []
     return _update(q, reason, document, holds=holds, basis=q.basis + 1)()
+
+
+def carry(a, q, evidence, materials, reason, *, linked=None):
+    """Rehearse the same decision against the exact scoped evidence before the links exist."""
+    from copy import copy
+
+    target = copy(q)
+    docs = []
+    for m in materials:
+        if m["sealed"] or not m.get("intact") or m["status"] not in {"pending", "linked"}:
+            continue
+        identity = m["document"]
+        relation = linked.get(identity) if linked else None
+        docs.append(
+            dict(
+                id=relation.object if relation else identity,
+                document=identity,
+                sha=m["sha"],
+                version=relation.version if relation else 1,
+                category=m["category"],
+                body=adoption.source_map(m).get("body", ""),
+                subject=m["subject"],
+                parts=[],
+                received_at=m["received_at"],
+                amendment=m["amendment"],
+                scoped_observations=[
+                    x for x in adoption.options(m) if x["field"] in review.QUANTITIES and not x["prior"]
+                ],
+            )
+        )
+    for doc in docs:
+        fields = {v["field"]: v for v in evidence if v["document"] == doc["document"]}
+        if not fields:
+            continue
+        p = Verify(
+            id=target.pk,
+            version=target.version,
+            link=doc["id"],
+            accept=list(fields),
+            reject=[],
+            reason=reason,
+            resolution=reason,
+        )
+        target.checks = review.decisions(a, target, p, doc, {}, docs, amendment=None)
+        for key, decision in fields.items():
+            stamp = target.checks[key]
+            stamp.update(
+                position=decision["source"],
+                quote=decision["quote"],
+                unit=decision["unit"],
+                purpose=decision["purpose"],
+                document=doc["document"],
+                reading_version=decision["source_version"],
+                amendment=doc["amendment"],
+            )
+    if linked:
+        return _update(
+            q,
+            reason,
+            ",".join(sorted(x["document"] for x in evidence)),
+            basis=q.basis + 1,
+            checks=target.checks,
+        )()
+    return review.missing(target.checks)
+
+
+def preview_reuse(a, registration, d, patch, evidence, docs, reason):
+    from copy import copy
+
+    if registration:
+        q = Inquiry(
+            team_id=a.team, owner_id=a.id, registered_at=a.at, **registration.model_dump(exclude={"to"})
+        )
+    else:
+        q = copy(d.inquiry)
+        for k, v in patch.items():
+            setattr(q, k, v)
+        q.checks = {k: v for k, v in q.checks.items() if k not in patch}
+    return carry(a, q, evidence, docs, reason)
+
+
+def reuse(a, pk, evidence, docs, reason, linked):
+    return carry(a, _one(a, pk), evidence, docs, reason, linked=linked)

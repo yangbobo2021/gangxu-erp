@@ -123,7 +123,9 @@ def check_quantities(q, doc, docs, values):
             or not same_reference(q, other)
         ):
             continue
-        numbers = observed(sources(other))
+        numbers = (
+            other["scoped_observations"] if "scoped_observations" in other else observed(sources(other))
+        )
         pending = unresolved(other, numbers)
         require(not (pending & values.keys()), "客户尚未确认该数量，请等待明确的新来件。")
         if other["id"] == doc["id"]:
@@ -215,7 +217,7 @@ def decisions(a, q, p, doc, clean, docs, *, amendment):
     if "service" in p.accept:
         instructions.validate_service(q, doc)
     condition = transfer(q, p, doc, clean, docs)
-    observations = observed(sources(doc))
+    observations = doc["scoped_observations"] if "scoped_observations" in doc else observed(sources(doc))
     check_quantities(q, doc, docs, {k: clean.get(k, getattr(q, k)) for k in p.accept if k in QUANTITIES})
     checks = q.checks.copy()
     for key in combined:

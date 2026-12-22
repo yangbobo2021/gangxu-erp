@@ -29,6 +29,7 @@ class Confirm(Edit):
     documents: list[UUID] = Field(min_length=1, max_length=32)
     choices: list[Choice] = Field(max_length=20)
     to: Version | None = None
+    for_pricing: list[review.Key] = Field(default_factory=list, max_length=7)
 
 
 class Reconcile(Edit):
@@ -373,3 +374,43 @@ def verify(d, docs, decisions, selected, checked):
             ]
             require(not simultaneous, "同一时刻的依据有差异，请另核实。")
     return {k: v["value"] for k, v in chosen.items()}
+
+
+def reuse(a, p, decisions, accepted, docs):
+    fields = set(p.for_pricing)
+    require(
+        len(fields) == len(p.for_pricing) and fields <= accepted.keys() and "preference" not in fields,
+        "请仅选择本人已采信的普通业务字段，中转要求须单独核实。",
+    )
+    evidence = []
+    for key in p.for_pricing:
+        choice = decisions["accepted"][key]
+        doc = next(x for x in docs if x["document"] == choice["document"])
+        text = source_map(doc).get(choice["source"])
+        require(
+            text
+            and choice["actor"] == a.id
+            and choice["sha"] == doc["sha"]
+            and choice["reason"] == p.reason,
+            "请以当前原文重新核实。",
+        )
+        if key == "cargo":
+            require(choice["value"] in text, "手工命名与原文不一致，请单独核实。")
+        if key == "ready_at":
+            require(
+                _stamp(text) == iso(datetime.fromisoformat(choice["value"])),
+                "货好时间缺少确定依据，须另核。",
+            )
+        evidence.append(
+            choice
+            | dict(
+                label=LABELS[key],
+                purpose="本票询价条件核实",
+                reviewer=a.name,
+                unit={"boxes": "箱", "gross_kg": "kg", "volume_cbm": "m³", "ready_at": "上海时间"}.get(
+                    key, ""
+                ),
+                source_version=doc["reading"]["version"],
+            )
+        )
+    return evidence

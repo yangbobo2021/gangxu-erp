@@ -262,7 +262,7 @@ def confirm(a, p):
         reason=p.reason,
         effect="只处理本需求，不发信、不承接、不确认价格。",
     )
-    registration = None
+    registration = new = None
     if not d.inquiry_id:
         allowed(a.id == d.job.owner_id)
         who = sources[0]["party"]
@@ -290,17 +290,26 @@ def confirm(a, p):
             {k: current[k] for k in inquiry.Register.model_fields if k != "to"} | accepted
         )
 
+    reuse = adoption.reuse(a, p, decisions, accepted, sources)
+    guard["reuse"] = reuse
+    guard["remaining"] = inquiry.preview_reuse(a, new, d, accepted, reuse, docs, p.reason)
+    guard["independent"] = "客户及付款凭据、中转限制和采购核价另核。"
+
     def apply():
         changes = registration.apply() if registration else []
         target = changes[0].object if changes else str(d.inquiry_id)
         links = {}
+        linkage = {}
         for doc in sources:
             linked = mail.bind(a, target, doc["document"], p.reason)
             links[doc["document"]] = linked.object
+            linkage[doc["document"]] = linked
             changes.append(linked)
         if not registration:
             actual = [doc | {"link": links[doc["document"]]} for doc in sources]
             changes += inquiry.revise_received(a, target, accepted, actual, p.reason)
+        if reuse:
+            changes += inquiry.reuse(a, target, reuse, docs, p.reason, linkage)
         changes.append(demands.handled(a, d, target, links, decisions, p.reason))
         return changes
 
