@@ -193,9 +193,29 @@ def decide(a, p):
     )
 
 
+def resolve(a, p):
+    d, docs, guard = _review(a, p)
+    allowed(d.job.owner_id == a.id)
+    require(
+        d.job.state in {"open", "waiting"}
+        and d.job.purpose in {"finance", "unmatched"}
+        and not d.inquiry_id
+        and all(x.get("intact") and not x.get("sealed") for x in docs),
+        "请核实原件和未决询价，不能用归档替代办理。",
+    )
+    return Plan(
+        "核实本事项无需继续办理",
+        guard | dict(evidence=p.evidence),
+        lambda: demands.resolve(d, p.evidence, p.reason),
+    )
+
+
 def wait(a, p):
     d, _, guard = _review(a, p)
-    require(p.next_check > a.at, "下次复查应在当前时间之后。")
+    require(
+        d.job.state not in {"linked", "resolved"} and p.next_check > a.at,
+        "请对未完事项指定未来复查时间。",
+    )
     return Plan(
         "保留待核并约定复查",
         guard | {"next_check": iso(p.next_check)},
@@ -294,6 +314,14 @@ def confirm(a, p):
 ROLES = FOLLOW | {FINANCE}
 ACTIONS = (
     mandates.DELEGATE,
+    Action(
+        "intake.resolve",
+        "核清事项",
+        ROLES,
+        adoption.Resolve,
+        resolve,
+        "仅限已核清、无后续办理的独立资料。",
+    ),
     Action(
         "intake.reconcile",
         "核实转发归属",

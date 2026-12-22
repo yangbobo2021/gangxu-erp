@@ -39,3 +39,14 @@ class Selection(Record):
         constraints = [
             models.UniqueConstraint(fields=["team", "inquiry"], name="one_internal_selection")
         ]
+
+
+class RateHelp(models.Model):
+    """Only the independent delivery of a rate check. Never ownership of the customer."""
+
+    job = models.OneToOneField("core.Job", primary_key=True, on_delete=models.PROTECT)
+    inquiry = models.UUIDField(db_index=True)
+    basis = models.PositiveIntegerField()
+    requester = models.ForeignKey("core.Member", on_delete=models.PROTECT)
+    scope = models.JSONField()
+    checks = models.JSONField(default=list)

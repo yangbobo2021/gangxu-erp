@@ -38,7 +38,17 @@ def target(a, p):
 
 def check(a, p):
     q, _, offer = target(a, p)
-    return procurement.check(a, p, q, offer)
+    plan = procurement.check(a, p, q, offer)
+    h = procurement.helpdesk.active(a).filter(inquiry=p.id).first()
+    if h and (not h.scope["links"] or str(p.link) in h.scope["links"]):
+        require(
+            h.job.state == "accepted" and h.job.owner_id == a.id and h.basis == q["basis"],
+            "请当前协助人接手后核价。依据已变时须明确退回。",
+        )
+        return Plan(
+            plan.title, plan.impact | {"help": str(h.pk), "help_version": h.job.version}, plan.apply
+        )
+    return plan
 
 
 def select(a, p):
@@ -71,5 +81,36 @@ ACTIONS = (
         procurement.Pick,
         select,
         "只做内部选用。采购确认后也不发信、不订舱。",
+    ),
+)
+
+
+def request(a, p):
+    q, _, offers = evaluate(a, p.id)
+    return procurement.helpdesk.ask(a, p, q, offers)
+
+
+def respond(a, p):
+    h = procurement.helpdesk.one(a, p.id)
+    q, _, offers = evaluate(a, h.inquiry)
+    return procurement.helpdesk.respond(a, p, h, q, offers)
+
+
+ASSIST = (
+    Action(
+        "buy.request",
+        "请同事核价",
+        SELL,
+        procurement.helpdesk.Ask,
+        request,
+        "只请指定同事核实已有运价，接手前仍由本人跟进。",
+    ),
+    Action(
+        "buy.respond",
+        "接手或交回核价",
+        PROCURE,
+        procurement.helpdesk.Respond,
+        respond,
+        "请仅交回自己核过的当前依据，对客主责不变。",
     ),
 )

@@ -17,6 +17,7 @@ from modules.inquiry import api as inquiry
 from modules.mailroom import api as mail
 from core.contracts import FOLLOW, PROCURE, COST
 from modules.pricing import api as pricing
+from modules.procurement.api import helpdesk
 
 
 class Suspend(Input):
@@ -27,6 +28,11 @@ class Suspend(Input):
 
 def suspend(a, p):
     member = access.suspension(a, p.member, p.substitute, p.reason)
+    help_versions, hand_back = helpdesk.substitute(a, p.member, p.substitute, p.reason)
+    move_member = member.apply
+    member = Plan(
+        member.title, member.impact | {"help": help_versions}, lambda: hand_back() + move_member()
+    )
     transfer = inquiry.replace_person(a, p.member, p.substitute, p.reason)
     if not mail.mailbox.configured(a):
         return Plan(
@@ -34,7 +40,7 @@ def suspend(a, p):
         )
     versions, move = inquiry.demands.replace_plan(a, p.member, p.substitute)
     duty = mail.mailbox.box(a)
-    sub = access.colleague(a, p.substitute)
+    sub = access.colleague(a, p.substitute, FOLLOW | {"buy", "finance", "ops"})
 
     def apply():
         changes = transfer.apply() + move(p.reason)
@@ -94,6 +100,7 @@ ACTIONS = {
         *inbox.ACTIONS,
         *MAIL,
         *buying.ACTIONS,
+        *buying.ASSIST,
         *verification.ACTIONS,
         SUSPEND,
         PARTY,
@@ -125,7 +132,17 @@ def execute(a, name, mode, body):
             return result
     plan = action.prepare(a, payload)
     if name in {"inquiry.accept", "inquiry.decline", "inquiry.assign"}:
-        plan = intake.handover(a, plan, payload)
+        hand = intake.handover(a, plan, payload)
+
+        def move():
+            effects = hand.apply()
+            return effects + helpdesk.changes_for_handover(a, effects[0].after, payload.reason)
+
+        assisting = {
+            str(h.pk): h.job.version
+            for h in helpdesk.active(a).filter(inquiry=payload.id, job__state="offered")
+        }
+        plan = Plan(hand.title, hand.impact | ({"waiting_help": assisting} if assisting else {}), move)
     if name == "inquiry.register" and mail.mailbox.configured(a):
         intake.check_manual(a, payload)
     if mode == "preview":
@@ -149,6 +166,11 @@ class Trail(Input):
 
 def events(a, body):
     req = Trail.model_validate(body)
+    if req.kind == "help":
+        allowed(a.role in COST)
+        h = helpdesk.one(a, req.object)
+        inquiry.read(a, h.inquiry)
+        return access.history(a, "help", str(h.job_id))
     if req.kind == "demand":
         allowed(mail.mailbox.configured(a))
         inquiry.demands.one(a, req.object)

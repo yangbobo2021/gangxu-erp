@@ -5,6 +5,7 @@ import json
 from uuid import UUID
 
 from core.contracts import COST, Change, Column, Edit, Plan, Topic, Version, allowed, require
+from . import helpdesk as helpdesk
 from .domain import assess, calculate
 from .transfer import assess_transfer, group
 from .models import RateCheck, Selection, Supplier
@@ -207,5 +208,5 @@ def comparison(rows):
         rate_fields() | extra,
         COST,
         rows,
-        ("buy.check", "buy.select"),
+        ("buy.check", "buy.select", "buy.request", "buy.respond"),
     )

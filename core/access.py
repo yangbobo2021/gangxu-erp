@@ -37,12 +37,12 @@ def colleague(a, pk, roles=FOLLOW):
 
 def suspension(a, member, substitute, reason):
     allowed(a.role == LEAD and a.id != member)
-    old = colleague(a, member)
-    new = colleague(a, substitute)
+    old = colleague(a, member, FOLLOW | {"buy", "finance", "ops"})
+    new = colleague(a, substitute, FOLLOW | {old.role})
     require(old.pk != new.pk, "请指定另一位替补。")
     require(
-        new.role == LEAD or (old.role == "sales" and new.role == "duty"),
-        "值班由主管接管，销售可交给值班或主管。",
+        new.role in {LEAD, old.role} or (old.role == "sales" and new.role == "duty"),
+        "请指定在岗同岗替补或主管，销售也可交给值班。",
     )
     before = {"name": old.name, "enabled": True, "role": old.role}
 
@@ -125,7 +125,7 @@ def received(a, action, changes):
     from uuid import uuid4
 
     allowed(a.role == "receiver" and transaction.get_connection().in_atomic_block)
-    allowed(action in {"grant", "receive", "read", "inventory"})
+    allowed(action in {"grant", "receive", "read", "inventory", "review"})
     digest = sha256(str([(c.kind, c.object, c.version, c.source) for c in changes]).encode()).hexdigest()
     return _persist(a, "intake." + action, "worker-" + uuid4().hex, digest, changes)
 
@@ -199,3 +199,23 @@ def history(a, kind, object_id):
         for e in events
     ]
     return {"events": found(rows or None)}
+
+
+def proof(a, kind, obj, version):
+    row = found(
+        Event.objects.filter(team_id=a.team, kind=kind, object=str(obj), version=version).first()
+    )
+    return dict(receipt=str(row.receipt_id), actor=row.actor_id, at=row.effective_at)
+
+
+def offices():
+    return Team.objects.order_by("pk").values_list("pk", flat=True)
+
+
+def last_reviews(a):
+    return {
+        e.object: e
+        for e in Event.objects.filter(team_id=a.team, kind="review")
+        .order_by("object", "-version")
+        .distinct("object")
+    }

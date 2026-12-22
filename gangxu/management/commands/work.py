@@ -7,7 +7,8 @@ from django.core.management.base import BaseCommand
 from django.db import close_old_connections
 
 from core.agent import Offline
-from core import delivery
+from core import delivery, access
+from runtime import tracking
 from runtime.assistance import work_once
 
 
@@ -18,8 +19,13 @@ class Command(BaseCommand):
         parser.add_argument("--once", action="store_true")
 
     def handle(self, once, **options):
+        next_check = 0
         while True:
             close_old_connections()
+            if time.monotonic() >= next_check:
+                for team in access.offices():
+                    tracking.tick(team)
+                next_check = time.monotonic() + 5
             processed = work_once(Offline())
             processed = delivery.one() or processed
             if once:

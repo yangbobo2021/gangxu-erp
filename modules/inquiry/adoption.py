@@ -41,6 +41,10 @@ class Transfer(Edit):
     to: Version | None = None
 
 
+class Resolve(Edit):
+    evidence: Text
+
+
 class Wait(Edit):
     next_check: When
 

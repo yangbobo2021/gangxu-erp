@@ -401,3 +401,7 @@ def reconcile(a, document, parent, reason):
         )
     require(changes, "原件已在其他事项处理，请重新核对。")
     return changes
+
+
+def missing(a):
+    return _arrivals(a).filter(document=None).select_related("owner")

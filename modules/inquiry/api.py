@@ -229,7 +229,7 @@ def correct(a, p):
 
 def replace_person(a, member, substitute, reason):
     rows = _set(a).filter(Q(owner_id=member) | Q(pending_id=member)).order_by("pk")
-    sub = colleague(a, substitute)
+    sub = colleague(a, substitute) if rows.exists() else None
     impacts = []
     edits = []
     for q in rows:
