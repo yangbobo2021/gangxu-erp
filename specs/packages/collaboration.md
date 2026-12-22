@@ -1,0 +1,70 @@
+<!-- SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com> -->
+# collaboration: 同票协作
+
+## 意图
+
+让不同岗位各自使用具名助理，持续跟进同一票，明确哪些已核实、哪些还要人决定。
+
+## 外部行为
+
+### collaboration-1
+
+当后台代表经办人分析来件时，系统应同时核对企业许可及当前有权主责本人针对该用途、范围和期间的有效委托，保留实际代表人、委托版本和出站依据。
+
+### collaboration-2
+
+当发生换人、停权、撤销或过期时，系统应在领取、实际请求、返回、展示和办理前按现权限制使用 [[assistance-3](assistance.md#assistance-3)]，不得继承原人的委托、私聊或旧预览。
+
+### collaboration-3
+
+当待核、交接、首次回复或承诺尚未履行时，系统应保留唯一具名主责、责任起点、原期限和下次检查，只有实际接手、有效替补或有凭据的办结才结束当前责任。
+
+### collaboration-4
+
+当检查到期时，系统应在无人在线时复查当前事项 [[collaboration-3](#collaboration-3)]，每个检查点至多产生一次有效结果，按时续查、提醒或升级至指定有权人。
+
+### collaboration-5
+
+当经办人确认请指定同事按期限协助核价时，系统应只在接手后转移该项协助的责任，凭当前核价回执交回或明确退回原因，对客主责保持不变。
+
+### collaboration-6
+
+当有权人明确选择把收件核实用于本票相同用途时，系统应核对每项原件、位置、版本、决定及现行要求，保留未核项，分别核实身份、付款、限制与采购判断。
+
+### collaboration-7
+
+当启用邮箱后使用已有运价时，系统应限于本机构逐份批准的运价及补证，按当前询价条件复核 [[procurement-5](procurement.md#procurement-5)]，不得开放旧客户批次或生成联系记录。
+
+### collaboration-8
+
+当经办人提问时，助理应按当前授权、业务日期和明确范围分别核查本人待办、登记前的来件或已登记的询价，保留每项限制、未决问题与结果，拒绝未核定的对象和联合办理。
+
+### collaboration-9
+
+当同一用户同时发起多项工作时，系统应按身份、范围、用途、输入和版本复用相同在办请求，分别提供进度、调用记录、停止和接管，禁止停止后的结果改写业务或人工输入。
+
+### collaboration-10
+
+当助理提出定位或预填时，系统应在目标窗口核实实际对象、字段、人工修改与版本，分别报告真实落点、未保存输入与正式回执 [[contracts-3](contracts.md#contracts-3)]。
+
+### collaboration-11
+
+当用户跨设备或重启后接续时，系统应按当前权限恢复已保存的范围、决定和未完工作，隔离无法确认的旧授权、调用和提议。
+
+## 验证
+
+### collaboration-12
+
+当在隔离邮箱变换主责及授权并切断模型时，系统验收应核对身份与真实调用 [[collaboration-1](#collaboration-1)]、在途失效及各角色可见范围 [[collaboration-2](#collaboration-2)]。
+
+### collaboration-13
+
+当后台竞争、重启及用户接手交错时，集成验收应核对每一事项归属 [[collaboration-3](#collaboration-3)]、检查次数与下一期限 [[collaboration-4](#collaboration-4)]、独立协助与交回依据 [[collaboration-5](#collaboration-5)]。
+
+### collaboration-14
+
+当手办新信、改重和指定选用时，系统验收应按原始证据核对每项沿用与失效 [[collaboration-6](#collaboration-6)]、授权批次和金额 [[collaboration-7](#collaboration-7)] 及旁观票不变。
+
+### collaboration-15
+
+当使用不同角色、终端和新旧工作区交替办理时，系统验收应逐项核对原话和范围 [[collaboration-8](#collaboration-8)]、并发及停止 [[collaboration-9](#collaboration-9)]、页面落点 [[collaboration-10](#collaboration-10)] 和重开后的实际结果 [[collaboration-11](#collaboration-11)]。

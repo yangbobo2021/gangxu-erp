@@ -30,6 +30,7 @@ meta.md       规约的规约
 | [DR-001](decisions/001-reference-scope.md) | 001-reference-scope.md | 首线、责任、政策及 R0 边界 |
 | [DR-002](decisions/002-structure.md) | 002-structure.md | R0 技术基线 |
 | [DR-003](decisions/003-inbound.md) | 003-inbound.md | 未登记来件的授权、归属与接续 |
+| [DR-004](decisions/004-collaboration.md) | 004-collaboration.md | 具名委托与内部核价协同 |
 
 ## 规约包
 
@@ -49,3 +50,4 @@ meta.md       规约的规约
 | [verification.md](packages/verification.md) | 选验、证据有效性与基线保护 |
 | [reference.md](packages/reference.md) | 首票时点、原件边界和办理记录 |
 | [intake.md](packages/intake.md) | 主动收件、证据、候选、人工确认与接手 |
+| [collaboration.md](packages/collaboration.md) | 单一主责、到期复查、个人助理和同票接续 |
