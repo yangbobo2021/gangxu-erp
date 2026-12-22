@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from core import queue
 from core.agent import Skill
@@ -56,6 +56,31 @@ class Plan[T: str](Input):
     goals: list[Goal[T]] = Field(min_length=1, max_length=12)
 
 
+class LetterPlan(Input):
+    locate: Literal["none", "stay"] | presentation.PartKey = Field(
+        description="先判定是否要求在页面展示证据。填明确要求展示的那一段编号。只问内容填 none，明确留在原页填 stay。"
+    )
+    goals: list[Goal[Single]] = Field(min_length=1, max_length=12)
+
+    @model_validator(mode="before")
+    @classmethod
+    def read_previous(cls, raw, info):
+        # A fresh tool call must always make the choice. Older answers had only typed tasks.
+        if not (info.context or {}).get("read_answer") or not isinstance(raw, dict) or "locate" in raw:
+            return raw
+        old = Plan[Single].model_validate(raw)
+        tasks = {t for g in old.goals for t in g.tasks}
+        if "stay" in tasks:
+            choice = "stay"
+        elif "open" in tasks:
+            choice = next(g.part for g in old.goals if "open" in g.tasks)
+        elif "work" in tasks:
+            raise ValueError("旧概况答复缺少原件展示判断。")
+        else:
+            choice = "none"
+        return raw | {"locate": choice}
+
+
 def skill(scope="demand", *, single=True):
     raw = Path(__file__).parent.joinpath("skills/review_work/SKILL.md").read_text()
     # Work lists contain duties, registered records add fields, only intake has the originals.
@@ -67,7 +92,7 @@ def skill(scope="demand", *, single=True):
     instructions, schema = {
         "overview": (base, Plan[Common]),
         "inquiries": (fields, Plan[Fields]),
-        "demand": (raw, Plan[Single]) if single else (sources, Plan[Sources]),
+        "demand": (raw, LetterPlan) if single else (sources, Plan[Sources]),
     }[scope]
     return Skill.from_markdown("review_work", "核对本人待办、来件及原文", instructions, schema)
 
@@ -216,6 +241,23 @@ def _answer(task, item):
     return [who + f" · {info} · {timing}" + (" · 已到期" if item.get("late") else "")]
 
 
+def _location(plan, gaps):
+    if not isinstance(plan, LetterPlan) or plan.locate == "stay":
+        return None
+    marked = {g.part for g in plan.goals if "open" in g.tasks}
+    if not marked and plan.locate == "none":
+        return None
+    basis = next((g for g in plan.goals if g.part == plan.locate), None)
+    if (
+        not basis
+        or marked - {plan.locate}
+        or set(basis.tasks) <= {"limit", "stay", "joint", "unsupported"}
+    ):
+        gaps.append("原件展示的对应问题不明确，已保留当前页面。")
+        return None
+    return basis.part
+
+
 def formulate(a, job, plan):
     req = job.request
     facts = _read(a, req)
@@ -231,9 +273,12 @@ def formulate(a, job, plan):
         require(named <= references, "点名对象与当前范围不一致，请重新选择。")
         items = [t for t in items if t.get("reference", "").upper() in named]
     parsed, gaps = presentation.bind_goals(req["question"], plan)
+    locate = _location(plan, gaps)
     cards = []
     target = None
     requested = {k for goal in parsed.goals for k in goal.tasks}
+    if isinstance(plan, LetterPlan) and plan.locate == "stay":
+        requested.add("stay")
     # A missing clause may qualify any instruction. A separate, unsupported request
     # still gets a gap, but cannot cancel an independently requested read-only focus.
     hold_view = bool(gaps or requested & {"joint", "stay"}) or any(
@@ -241,8 +286,13 @@ def formulate(a, job, plan):
     )
     if req["scope"] == "overview" and requested & {"work", "late", "next", "owner"}:
         requested.add("coverage")
-    for g in parsed.goals:
-        for task in dict.fromkeys(g.tasks):
+    for original, g in zip(plan.goals, parsed.goals, strict=True):
+        tasks = dict.fromkeys(g.tasks)
+        if original.part == locate:
+            # The location itself includes the source text. Retain every separate lookup.
+            tasks.pop("evidence", None)
+            tasks = {"open": None, **tasks}
+        for task in tasks:
             lines = []
             if task == "limit":
                 lines = ["仅核对与展示，未登记、转交、改价或外发。"]
