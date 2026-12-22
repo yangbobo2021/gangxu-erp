@@ -11,6 +11,7 @@ from pydantic import Field
 from core import queue
 from core.contracts import Input, Text, SHANGHAI, allowed, found, iso, require
 from . import discovery, presentation as screen
+from modules.mailroom.api import mailbox
 
 
 class Desk(Input):
@@ -27,6 +28,7 @@ class Ask(Request):
     question: Text
     key: Text
     tab: screen.Tab
+    window: UUID | None = None
 
 
 class Update(Request):
@@ -36,6 +38,7 @@ class Update(Request):
 class Landing(Input):
     id: UUID
     observed: screen.View
+    window: UUID | None = None
 
 
 def snapshot(a, uid):
@@ -89,6 +92,10 @@ def snapshot(a, uid):
         "tabs": tabs,
         "day": today,
     }
+    if a.authority != 1:
+        facts["authority"] = a.authority
+    if mailbox.configured(a):
+        facts["channel"] = mailbox.box(a).version
     fingerprint = hashlib.sha256(
         json.dumps(facts, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
@@ -110,7 +117,7 @@ def history(a, uid, basis):
     jobs = queue.mine(a).filter(inquiry=uid, intent="plan").order_by("-created")[:12]
     records = []
     for job in jobs:
-        current = job.scope["basis"] == basis
+        current = job.scope.get("basis") == basis and job.scope.get("authority") == a.authority
         result = {
             "id": str(job.id),
             "question": job.request["question"],
@@ -162,6 +169,8 @@ def context(a, req, *, validate=True):
         "basis": basis,
         "revision": req["revision"],
     }
+    if req.get("window"):
+        scope["window"] = req["window"]
     view = desk["view"] or {}
     working = None
     if edit := view.get("working"):
@@ -191,6 +200,7 @@ def context(a, req, *, validate=True):
         "tab": req["tab"],
         "fields": facts["fields"],
         "offers": [{k: r[k] for k in facts["fields"]} for r in facts["rates"]],
+        "aliases": screen.aliases(facts["rates"]),
         "previous": previous,
         "working": working,
         "question": req["question"],
@@ -215,8 +225,9 @@ def land(a, body):
     p = Landing.model_validate(body)
     job = queue.get(a, p.id)
     require(job.state == "ready" and job.intent == "plan")
+    queue.live_view(job, p.window)
     facts, basis = snapshot(a, job.inquiry)
-    require(job.scope["basis"] == basis)
+    require(job.scope.get("basis") == basis and job.scope.get("authority") == a.authority)
     view = screen.validate(a, facts, p.observed.model_dump(mode="json"))
     require(view == job.result["view"], "实际页面与提议不一致，请手工核对。")
     if job.landing:

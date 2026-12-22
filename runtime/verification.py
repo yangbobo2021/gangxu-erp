@@ -16,6 +16,7 @@ def verify(a, p):
         require(
             job.state == "ready"
             and job.intent == "extract"
+            and job.scope.get("authority") == a.authority
             and str(job.inquiry) == str(p.id)
             and job.scope["link"] == str(p.link)
             and job.scope["version"] == p.version,

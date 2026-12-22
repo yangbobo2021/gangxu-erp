@@ -5,7 +5,7 @@ import re
 from core.contracts import iso, require
 
 _UNTOUCHED = re.compile(
-    r"保持原(?:样|状|来|定)|原封不动|沿用原|照旧|维持(?:原|不变)|不(?:动|变|改|做调整|作变更)|"
+    r"保持原(?:样|状|来|定)|原封不动|沿用原|照旧|维持(?:原|不变)|未变|无需更改|不(?:动|变|改|调整|做调整|作变更)|"
     r"(?:别|不要|请勿|不用|无需|不需|不得|不必|暂不)(?:再|做|作|进行)?(?:改|变更|修改|动|调整|处理|更新)|"
     r"不受影响|没有变化|无变化|无变更|unchanged",
     re.I,
@@ -56,10 +56,14 @@ _ARCHIVE = re.compile(
 )
 
 
+def reaffirmed(text):
+    """Positive continuity for the named field, even if other terms change."""
+    return bool(_UNTOUCHED.search(text) and not re.search(r"是否|[?？]|吗|并非|不是不", text))
+
+
 def unchanged(text):
-    if not _UNTOUCHED.search(text):
-        return False
-    return not _CHANGE.search(_UNTOUCHED.sub("", text))
+    # A whole shipment can only be set aside if nothing else is changing.
+    return reaffirmed(text) and not _CHANGE.search(_UNTOUCHED.sub("", text))
 
 
 def for_records(title, body):

@@ -8,10 +8,13 @@ import {locate,requestExtraction} from "./extract.js";
 import {reviewForm,reviewData,markAll} from "./verify.js";
 import {compare,standard,shown,buyForm} from "./comparison.js";
 import * as desk from "./desk.js";
+import * as cooperation from "./coordination.js";
 import * as pricing from "./pricing.js";
 import * as incoming from "./intake.js";
+import * as work from "./work.js";
 const initial=()=>({me:null,q:null,rows:[],docs:[],events:[],term:"",scope:"all",tab:"summary"});
 const s=initial();
+work.bind(s,desk.resizeTray,fail);
 let staged,epoch=0;
 const idFromPath=()=>location.pathname.split("/")[2]||"";
 const sections=()=>[["summary","询价概览"],["sources","客户原件"],...(s.catalog.topics.compare?[["compare","采购比选"],["drafts","内部草稿"]]:[]),["history","责任履历"]];
@@ -24,6 +27,7 @@ function loading(active){
   }
 }
 function signIn() {
+  work.close();
   incoming.stop();
   epoch++;
   loading(false);
@@ -51,10 +55,11 @@ function page(){
   const {q,me}=s;
   if(me.role==="finance") return h`<section class="panel empty">该账号没有本次询价的查看权限。</section>`;
   if(!q) return listing(s);
-  const content=s.tab==="drafts"?pricing.drafts(s):s.tab==="compare"?compare(s,s.compare):s.tab==="sources"?evidence(s):s.tab==="history"?h`<section class="panel space"><h2>变更记录</h2>${historyItems(s.events)}</section>`:overview(s);
+  const content=s.tab==="drafts"?pricing.drafts(s):s.tab==="compare"?h`${cooperation.handoff(s)}${compare(s,s.compare)}`:s.tab==="sources"?evidence(s):s.tab==="history"?h`<section class="panel space"><h2>变更记录</h2>${historyItems(s.events)}</section>`:overview(s);
   return h`${header(s,sections())}${desk.writing(s)}${content}`;
 }
 function render(){
+  work.close();
   const {me,q}=s;
   document.title=(q?q.reference:"客户询价")+" · 港序";
   $("#app").innerHTML=h`<div class="workspace"><aside class="rail">${brand()}
@@ -65,7 +70,7 @@ function render(){
     </aside>
     <div class="surface"><div class="top"><div><span>${me.team==="SHA-A"?"澄原货运":"旁观组"}</span><span class="dot">/</span>${q?q.reference:"客户询价"}</div>
     <div><span class="flag ghost">隔离演练</span><span class="top-clock">${stamp(me.at,true)} 上海</span>
-    ${desk.launcher(s)}<button class="icon-button" type="button" data-act="refresh" aria-label="刷新">${icon("sync")}</button></div></div>
+    ${work.launcher(s)}${desk.launcher(s)}<button class="icon-button" type="button" data-act="refresh" aria-label="刷新">${icon("sync")}</button></div></div>
     <main id="work" data-inquiry="${q?.id}" data-version="${q?.version}">${me.inbox?h`<a class="in-link" href="/inbox/${q&&s.intake_id?s.intake_id:""}">${icon("back",15)} ${q&&s.intake_id?"查看收件与人工核对":"返回主动收件"}</a>`:null}${page()}</main></div></div>`;
   desk.tray(s);
 }
@@ -139,7 +144,7 @@ async function preview(name,data,back=null){
   const p=await api("actions/"+name+"/preview",{data});
   staged={name,body:{key:crypto.randomUUID(),data,ticket:p.ticket},back};
   modal("核对 · "+p.title,h`<p class="hint">${p.rule}</p>
-    ${facts(Object.entries(p.impact).filter(([k])=>!k.endsWith("_id")).map(([k,v])=>[columns[k]||k,
+    ${["buy.request","buy.respond"].includes(name)?cooperation.preview(p):facts(Object.entries(p.impact).filter(([k])=>!k.endsWith("_id")).map(([k,v])=>[columns[k]||k,
         readable(v)]))}
     ${data.reason?h`<p>办理原因 · ${data.reason}</p>`:null}
     <footer>${button("返回修改","amend")}${button("确认办理","commit","primary","","check")}</footer>`);
@@ -164,6 +169,9 @@ const onClick={
   filter:scope=>{s.scope=scope;render();},
   locate:i=>locate(s,i),extract:link=>requestExtraction(s,link,render),
   sort:key=>{s.compare={...s.compare,sort:key};s.viewChanged=true;render();},rate:id=>{s.rate=id;s.viewChanged=true;render();},
+  help:step=>cooperation.form(s,step),chain:id=>cooperation.trace(s,id),
+  "see-draft":id=>{$("#sheet").close();s.draft=id;return go(s.q.id,"drafts");},
+  proof:id=>{$("#sheet").close();return onClick["source-go"](id);},
   buy:name=>modal(titleOf[name],buyForm(s,name)),
   "verify-form":id=>reviewForm(s,id),"accept-all":markAll,
   draft:id=>{s.draft=id;render();},
@@ -197,8 +205,10 @@ document.addEventListener("submit",async e=>{
   try{
     if(f.dataset.inbox){await incoming.submit(f,e.submitter);return;}
     if(f.id==="login"){await api("login",Object.fromEntries(new FormData(f)));await refresh();}
+    else if(f.id==="work-ask")await work.ask(f);
     else if(f.id==="ask")await onClick.ask(f);
     else if(f.dataset.draft)await preview(f.dataset.draft,pricing.params(s,f),f);
+    else if(f.dataset.help)await preview(...cooperation.params(s,f),f);
     else if(f.dataset.buy)await preview(f.dataset.buy,{id:s.q.id,version:s.q.version,link:f.dataset.link,reason:f.elements.reason.value},f);
     else if(f.dataset.review)await preview(f.dataset.review,reviewData(s,f),f);
     else if(f.dataset.evidence) {

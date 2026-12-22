@@ -1,12 +1,13 @@
 # SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 """The same projections and previews serve the queue, detail page, and programmatic clients."""
 
-from core import jobs
+from core import jobs, mandates
 from core.contracts import (
     Action,
     Column,
     FINANCE,
     FOLLOW,
+    Edit,
     LEAD,
     Plan,
     Topic,
@@ -137,6 +138,7 @@ def _review(a, p, *, owner=True):
                 sha=x.get("sha", ""),
                 current=x["status"],
                 version=x["reading"].get("version"),
+                authority=x["reading"].get("authority"),
                 contact=x.get("party", {}),
             )
             for x in docs
@@ -192,9 +194,50 @@ def decide(a, p):
     )
 
 
+def stop_reading(a, p):
+    doc = mailbox.authorised_doc(a, p.id)
+    items = list(demands.for_document(a, p.id))
+    allowed(items and all(d.job.owner_id == a.id for d in items))
+    r = doc.reading
+    require(r.version == p.version and r.state in ("queued", "running"), "请核对当前提取进度。")
+    return Plan(
+        "接管本次读信",
+        dict(
+            sha=doc.sha,
+            subject=doc.subject,
+            version=r.version,
+            owner=a.name,
+            reason=p.reason,
+            state=r.state,
+            impact="本次提取不再生效，原有办理责任和时限不变。",
+        ),
+        lambda: [mail.analysis.request_stop(r)],
+    )
+
+
+def resolve(a, p):
+    d, docs, guard = _review(a, p)
+    allowed(d.job.owner_id == a.id)
+    require(
+        d.job.state in {"open", "waiting"}
+        and d.job.purpose in {"finance", "unmatched"}
+        and not d.inquiry_id
+        and all(x.get("intact") and not x.get("sealed") for x in docs),
+        "请核实原件和未决询价，不能用归档替代办理。",
+    )
+    return Plan(
+        "核实本事项无需继续办理",
+        guard | dict(evidence=p.evidence),
+        lambda: demands.resolve(d, p.evidence, p.reason),
+    )
+
+
 def wait(a, p):
     d, _, guard = _review(a, p)
-    require(p.next_check > a.at, "下次复查应在当前时间之后。")
+    require(
+        d.job.state not in {"linked", "resolved"} and p.next_check > a.at,
+        "请对未完事项指定未来复查时间。",
+    )
     return Plan(
         "保留待核并约定复查",
         guard | {"next_check": iso(p.next_check)},
@@ -241,7 +284,7 @@ def confirm(a, p):
         reason=p.reason,
         effect="只处理本需求，不发信、不承接、不确认价格。",
     )
-    registration = None
+    registration = new = None
     if not d.inquiry_id:
         allowed(a.id == d.job.owner_id)
         who = sources[0]["party"]
@@ -264,22 +307,37 @@ def confirm(a, p):
         require(p.to is None, "关联原件不转责。")
         current = inquiry.read(a, d.inquiry_id)
         require(current["customer_code"] == d.customer_code and current["reference"] == d.reference)
-        guard |= dict(target=current["id"], before={k: current[k] for k in accepted})
+        guard |= dict(
+            target=current["id"],
+            before={k: current[k] for k in accepted},
+            outstanding=sorted(
+                {k for doc in sources for k in adoption.outstanding(doc, current, accepted)}
+            ),
+        )
         inquiry.Register.model_validate(
             {k: current[k] for k in inquiry.Register.model_fields if k != "to"} | accepted
         )
+
+    reuse = adoption.reuse(a, p, decisions, accepted, sources)
+    guard["reuse"] = reuse
+    guard["remaining"] = inquiry.preview_reuse(a, new, d, accepted, reuse, docs, p.reason)
+    guard["independent"] = "客户及付款凭据、中转限制和采购核价另核。"
 
     def apply():
         changes = registration.apply() if registration else []
         target = changes[0].object if changes else str(d.inquiry_id)
         links = {}
+        linkage = {}
         for doc in sources:
             linked = mail.bind(a, target, doc["document"], p.reason)
             links[doc["document"]] = linked.object
+            linkage[doc["document"]] = linked
             changes.append(linked)
         if not registration:
             actual = [doc | {"link": links[doc["document"]]} for doc in sources]
             changes += inquiry.revise_received(a, target, accepted, actual, p.reason)
+        if reuse:
+            changes += inquiry.reuse(a, target, reuse, docs, p.reason, linkage)
         changes.append(demands.handled(a, d, target, links, decisions, p.reason))
         return changes
 
@@ -292,6 +350,16 @@ def confirm(a, p):
 
 ROLES = FOLLOW | {FINANCE}
 ACTIONS = (
+    mandates.DELEGATE,
+    Action("intake.takeover", "接管读信", FOLLOW, Edit, stop_reading, "停止当次提取，原件继续保留。"),
+    Action(
+        "intake.resolve",
+        "核清事项",
+        ROLES,
+        adoption.Resolve,
+        resolve,
+        "仅限已核清、无后续办理的独立资料。",
+    ),
     Action(
         "intake.reconcile",
         "核实转发归属",

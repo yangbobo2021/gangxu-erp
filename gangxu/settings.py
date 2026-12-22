@@ -56,6 +56,9 @@ GX_SOURCE_DIR = ROOT / "acceptance" / "fixtures"
 GX_BATCH_TEAM = "SHA-A"
 GX_INBOX_CONFIGURED = bool(os.environ.get("GX_INBOX"))
 GX_HISTORICAL_REPLIES = frozenset()
+# Separately approved, synthetic archived supplier rates only. No buyer mailbox connection.
+GX_MR_RATES = os.environ.get("GX_TRAINING_RATES") == "synthetic-dec29"
+GX_RATE_FILES = frozenset({"MR-A.eml", "MR-B.eml", "MR-C.eml", "MR-B-proof.eml"})
 GX_DOMAIN = "cypress-forwarding.example"
 GX_BUY_MAILBOX = "rates@cypress-forwarding.example"
 GX_HIDDEN = {"13-alternative-input.eml", "14-alternative-A.eml", "15-preference.eml", "16-wording.eml"}

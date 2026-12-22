@@ -6,7 +6,7 @@ from functools import lru_cache
 from uuid import UUID
 
 from django.conf import settings
-from django.db.models import Prefetch
+from django.db.models import Prefetch, Q
 
 from core.contracts import (
     Change,
@@ -52,12 +52,15 @@ def _permitted_slots(a):
     active = mailbox.configured(a)
     history = getattr(settings, "GX_HISTORICAL_REPLIES", ())
     for name, sha in settings.GX_MAIL_BATCH.items():
-        if name in settings.GX_HIDDEN or (active and name not in history):
+        rate = name in settings.GX_RATE_FILES
+        if rate and not (active and settings.GX_MR_RATES):
+            continue
+        if name in settings.GX_HIDDEN or (active and not rate and name not in history):
             continue
         raw = (settings.GX_SOURCE_DIR / name).read_bytes()
         require(digest(raw) == sha, "演练原件指纹不符。")
         msg, info = _parse(raw, settings.GX_DOMAIN, settings.GX_BUY_MAILBOX)
-        if active and info["category"] != "reply":
+        if active and info["category"] != ("supplier" if rate else "reply"):
             continue
         if info["received_at"] > a.at:
             continue
@@ -87,6 +90,16 @@ def _visible(a):
     )
     if a.role not in COST:
         links = links.exclude(document__category="supplier")
+    elif mailbox.configured(a):
+        allowed_rates = [
+            settings.GX_MAIL_BATCH[name]
+            for name in settings.GX_RATE_FILES
+            if name in settings.GX_MAIL_BATCH
+            and a.team == settings.GX_BATCH_TEAM
+            and settings.GX_MR_RATES
+            and name not in settings.GX_HIDDEN
+        ]
+        links = links.filter(~Q(document__category="supplier") | Q(document__sha__in=allowed_rates))
     return links
 
 
@@ -126,6 +139,7 @@ def rows(a, pk):
     local = Counter(link.document.mime_id for link in links if link.document.category != "supplier")
     for link in links:
         d = link.document
+        require(digest(bytes(d.raw)) == d.sha, "原件指纹不符，请暂停办理并核复。")
         if d.category != "client":
             continue
         parent, inconsistent = thread(bytes(d.raw))

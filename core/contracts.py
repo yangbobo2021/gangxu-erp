@@ -66,6 +66,7 @@ class Actor:
     role: str
     name: str
     at: datetime
+    authority: int = 1
 
 
 @dataclass(frozen=True)

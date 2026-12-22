@@ -29,7 +29,7 @@
 
 ### intake-6
 
-当企业委托允许分析新的业务内容时，助手应主动给出有来源的询价候选 [[assistance-2](assistance.md#assistance-2)]、差异、缺项、适用范围、跟进建议及依据，不得自行登记、采信或发送。
+当企业与具名经办人的委托同时允许分析新的业务内容 [[collaboration-1](collaboration.md#collaboration-1)] 时，助手应主动给出有来源的询价候选 [[assistance-2](assistance.md#assistance-2)]、差异、缺项、适用范围、跟进建议及依据，不得自行登记、采信或发送。
 
 ### intake-7
 

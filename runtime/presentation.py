@@ -40,7 +40,9 @@ PartKey = Annotated[str, StringConstraints(pattern=r"^Q(?:[1-9]|1[0-2])$")]
 
 class Goal(Input):
     # Only offer references. Literal answers from older clients still need exact coverage.
-    part: PartKey | SkipJsonSchema[Text] = Field(description="本轮 parts 中的编号，如 Q1。不要重抄原话。")
+    part: PartKey | SkipJsonSchema[Text] = Field(
+        description="本轮 parts 中的编号，如 Q1。不要重抄原话。"
+    )
     tasks: list[Task] = Field(
         min_length=1,
         max_length=12,
@@ -71,6 +73,7 @@ class TableOptions(Input):
 
 class Layout(TableOptions):
     scope: RowFilter = "all"
+    only: Text | None = None
 
 
 class RowRestriction(Input):
@@ -156,8 +159,15 @@ class Proposal(InquiryReview):
     prefill_code: str | None = Field(default=None, description="仅预填时，给出唯一目标方案编号")
     sale: Sale | IntegerPrice | None = Field(
         default=None,
-        description="预填售价，原话中的纯数字。不带币种、千位分隔符或单位。没有指定时省略。",
+        description="只给原话中售价的纯数字字符串，最多两位小数，不含币种或单位。未指定时省略。",
     )
+
+    @field_validator("sale", mode="before")
+    @classmethod
+    def decimal_literal(cls, value):
+        # JSON may decode a decimal amount as a number. Never round to fit the
+        # contract. Exact agreement with the question is checked separately.
+        return str(value) if type(value) is float else value
 
 
 class FullReview(InquiryReview):
@@ -194,15 +204,15 @@ def skill(*, editable=False, can_filter=True):
         raise ValueError("缺少行筛选边界。")
     if not can_filter:
         schema = FullProposal if editable else FullReview
-        public = before + '\n本轮不缩小行范围。省略 row_filter 或填字符串 "all"，按当前权限核对全部回价。'
+        public = (
+            before + '\n本轮不缩小行范围。省略 row_filter 或填字符串 "all"，按当前权限核对全部回价。'
+        )
     else:
         public = before + "\n" + rest
     text = public + (
         "\n" + editing if editable else "\n当前只可查询。需要预填时只标明该诉求，不提供编辑参数。"
     )
-    return Skill.from_markdown(
-        "organize_inquiry", "逐问查询并安排工作区", text, schema
-    )
+    return Skill.from_markdown("organize_inquiry", "逐问查询并安排工作区", text, schema)
 
 
 class Working(Input):
@@ -230,6 +240,10 @@ def validate(a, facts, view):
         for key in ("panels", "columns"):
             require(len(set(layout[key])) == len(layout[key]), "重复列或组件。")
         allowed(set(layout["columns"]) <= set(facts["fields"]) | {"status"})
+        if code := layout.get("only"):
+            picked = [r for r in facts["rates"] if r["code"] == code]
+            require(len(picked) == 1 and view["link"] == picked[0]["link"])
+            require(set(view["marked"]) <= {view["link"]})
     rows = {r["link"]: r for r in facts["rates"]}
     if view["link"]:
         found(rows.get(view["link"]))
@@ -256,8 +270,8 @@ def question_parts(question):
     for stop in re.finditer(r"(?:[，、。！？?!；;\n]|,(?![0-9]))+\s*", question):
         if len(parts) == 11:
             break
-        if question[start:stop.start()].strip():
-            parts[f"Q{len(parts) + 1}"] = question[start:stop.end()]
+        if question[start : stop.start()].strip():
+            parts[f"Q{len(parts) + 1}"] = question[start : stop.end()]
             start = stop.end()
     if start < len(question):
         parts[f"Q{len(parts) + 1}"] = question[start:]
@@ -295,12 +309,44 @@ def code_token(code):
     return re.compile(r"(?<![a-z0-9_-])" + re.escape(code) + r"(?![a-z0-9_-])", re.I)
 
 
+def aliases(rows):
+    """Training vendors A/B/C keep their designation irrespective of the visible row order."""
+    labels = {}
+    for letter, label in zip("ABC", "甲乙丙", strict=True):
+        matches = [r for r in rows if r["code"].startswith(letter + "-")]
+        if len(matches) == 1 and "待核供应商及报价号" not in matches[0]["issues"]:
+            labels[label] = matches[0]["code"]
+    return labels
+
+
+def named_rates(text, rows):
+    labels = aliases(rows)
+    names = {code for alias, code in labels.items() if alias in text}
+    return [r for r in rows if r["code"] in names or code_token(r["code"]).search(text)]
+
+
+def explicit_single(plan, rows):
+    # A marked row or an editing target by itself never authorizes hiding the others.
+    for goal in plan.goals:
+        if not {"compare", "arrange"} & set(goal.tasks):
+            continue
+        name = re.match(
+            r"^\s*(?:请)?(?:只|仅)(?:给我)?(?:看|显示|列出|保留|展示)\s*([甲乙丙]|[a-zA-Z]+-\d+)(?![0-9a-zA-Z-])",
+            goal.part,
+        )
+        if name and not re.search(r"全部|所有|每一", goal.part):
+            matched = named_rates(goal.part, rows)
+            if len(matched) == 1 and matched == named_rates(name[1], rows):
+                return matched[0]
+    return None
+
+
 def draft_target(plan, question, rows, marked):
     """Resolve an editable offer independently of table order, sorting and highlights."""
     part = " ".join(g.part for g in plan.goals if "prefill" in g.tasks)
-    named = [r for r in rows if code_token(r["code"]).search(part)]
+    named = named_rates(part, rows)
     if not named:
-        named = [r for r in rows if code_token(r["code"]).search(question)]
+        named = named_rates(question, rows)
     if len(named) > 1:
         return None
     if plan.prefill_code:
@@ -395,23 +441,47 @@ def decide(a, facts, request, plan, prior):
         if "unsupported" in goal.tasks and len(set(goal.tasks)) > 1:
             gaps.append(f"「{goal.part}」已列出能核对的结果，其余要求无法区分，请拆开说明。")
     q = facts["q"]
+    reference = q["reference"]
+    if reference and "-" in reference:
+        prefix = reference.rsplit("-", 1)[0]
+        other = re.findall(
+            r"(?<![a-zA-Z0-9_-])" + re.escape(prefix) + r"-[a-zA-Z0-9]+(?![a-zA-Z0-9_-])",
+            request["question"],
+            re.I,
+        )
+        require(
+            all(ref.upper() == reference.upper() for ref in other),
+            "点名对象与本票不符，请核定目标后再继续。",
+        )
     held = prior.get("working") if prior else None
     rows = facts["rates"]
     restriction = plan.row_filter
     scope, ignored_filter = comparison_scope(request["question"], plan)
     matching = [r for r in rows if scope == "all" or r["eligible"] == (scope == "eligible")]
     answer_all = isinstance(restriction, RowRestriction) and restriction.answer == "all"
+    selected = explicit_single(plan, rows)
+    if selected:
+        require(selected in matching, "点名对象与筛选范围不符。")
+        matching = [selected]
     comparison = rows if answer_all else matching
     focus = []
     for code in dict.fromkeys(plan.codes):
         matches = [r for r in rows if r["code"] == code]
         require(len(matches) == 1, "回价编号不存在或有歧义。")
         focus.extend(matches)
+    if selected:
+        require(not focus or focus == matching, "展示范围与点名不一致。")
+        focus = [selected]
     keep_draft = "keep_draft" in tasks
     wants_draft = "prefill" in tasks and not keep_draft
     if ignored_filter and wants_draft:
         gaps.append("无法单独核实筛选范围，未预填。请明确筛选后再核对目标。")
     draft = plan if wants_draft and isinstance(plan, Proposal) else None
+    if draft and re.search(
+        r"(?:不要|别|禁止|勿|不准|不许|无需|先不|不需要)\s*(?:再|帮我|给我)?(?:预?填|按|修改|改动|编辑|更改|动草稿)",
+        request["question"],
+    ):
+        gaps.append("预填与原话中的限制可能冲突，保留原编辑。")
     target = draft_target(draft, request["question"], rows, focus) if draft else None
     tab = "compare" if wants_draft and "compare" in facts["tabs"] else plan.tab
     if tasks & {"compare", "prefill", "arrange"} and tab == "summary" and "compare" in facts["tabs"]:
@@ -428,6 +498,7 @@ def decide(a, facts, request, plan, prior):
         layout = {
             "columns": cols,
             "scope": scope,
+            "only": selected["code"] if selected else None,
             "sort": plan.sort,
             "panels": list(dict.fromkeys(["offers", *plan.panels])),
         }
@@ -450,7 +521,11 @@ def decide(a, facts, request, plan, prior):
         for r in rows:
             text = code_token(r["code"]).sub(" ", text)
         text = re.sub(r"(?<![a-z0-9_-])usd(?=\d)", " ", text, flags=re.I)
-        numbers = re.findall(r"(?<![a-zA-Z0-9_.-])\d{1,10}(?:\.\d+)?(?![\d.])", text)
+        numbers = re.findall(
+            r"(?<![a-zA-Z0-9_.-])\d{1,10}(?:\.\d+)?(?![\d.]|\s*(?:kg|千克|公斤|箱|天|小时|方|%|人民币|元|欧元))",
+            text,
+            re.I,
+        )
         require(
             any(Decimal(x) == Decimal(draft.sale) > 0 for x in numbers),
             "不能代填用户未明确给出的金额。",
@@ -463,6 +538,8 @@ def decide(a, facts, request, plan, prior):
             gaps.append("请由当前主责销售或主管核对草稿。")
         elif target is None:
             gaps.append("尚未预填，请明确要预填的唯一方案编号。")
+        elif draft.sale is None:
+            gaps.append("请明确本次预填的美元售价，未取采购成本代填。")
         elif not target["checked"] or tab != "compare" or target not in shown:
             gaps.append("目标方案不在本次比选中或尚未核价，未预填。")
         elif not gaps:
@@ -510,8 +587,8 @@ def decide(a, facts, request, plan, prior):
             # A highlight or a draft must not silently narrow another question.
             subjects = focus
             if task in {"compare", "owner"}:
-                named = [r for r in rows if code_token(r["code"]).search(intent.part)]
-                subjects = named or (comparison if task == "compare" else rows)
+                named = named_rates(intent.part, rows)
+                subjects = named or (comparison if task == "compare" or selected else rows)
             if task == "compare":
                 if ignored_filter:
                     subjects = rows

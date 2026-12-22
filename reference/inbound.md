@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com> -->
 # 在同一个港序工作区验证主动收件
 
-[Q03 工作单](../changes/Q03.md) · [当前意图](../specs/intents/002-inbound.md) · [收件规则](../specs/packages/intake.md)
+[M1-R 同票办理](collaboration.md) · [原 Q03 工作单](../changes/Q03.md) · [原收件意图](../specs/intents/002-inbound.md) · [收件规则](../specs/packages/intake.md)
 
 员工不必预建询价。关闭网站后向隔离信箱投递一封虚构来件。等独立观察者核到原始来件、值班主责和提议，再开页面。在同一库里核实、登记和接手。客户主线只涵盖 PVG 到 FRA 的机场到机场普货。本轮无外发渠道、外部收件人、生产凭据或真实客户。
 
@@ -14,8 +14,8 @@
 ./gx test acceptance.test_channel acceptance.test_custody acceptance.test_reading
 ./gx test acceptance.test_adopt acceptance.test_inbound_values acceptance.test_inbound_scope
 ./gx test acceptance.test_intake_consistency acceptance.test_inbox_web
-./gx check --base 62fb3e0625cb1493e7e5484199f0830258ca0277
-./gx report --base 62fb3e0625cb1493e7e5484199f0830258ca0277
+./gx check --base b3f5411e28183eb156c9940719ed5b4b71fef7d1
+./gx report --base b3f5411e28183eb156c9940719ed5b4b71fef7d1
 ```
 
 分项验收覆盖两个重量引用、更正后的人工决定、旁观票、撤权及补收，另验同一请求丢回执、两端同时办理和事务中断。受控样本见各测试文件。原始验收材料、独立保留题和真实账本不随项目发布。CI 绿灯只代表其中的自动化覆盖。
@@ -73,11 +73,11 @@ PY
 
 ### 可选的真实起草
 
-**仅在另有明确费用授权和虚构材料批准时**准备以下文件。默认关模型。从头测手办时跳过此节。标准 API 使用 `glm-5.3-flash`，只向模型提供经逐件授权的主题、本次正文、可读材料片段、位置和时间。不传整箱访问权、口令或用户权限。只开放一次提议工具。个人询价助手沿用离线模式。
+**仅在另有明确费用授权和虚构材料批准时**准备以下文件。默认关模型。从头测手办时跳过此节。标准 API 使用 `glm-5.3-flash`，只向模型提供经逐件授权的主题、本次正文、可读材料片段、位置和时间。不传整箱访问权、口令或用户权限。只开放一次提议工具。个人主动提问另行授权，见[协作指南](collaboration.md)。
 
 - 仓库外 0600 的 JSON 配置包含 `team` 为 `SHA-A`、`scope` 为 `synthetic-originals`、`key_file` 为独立标准 API 密钥文件路径、`ledger` 为本批独立账本路径、`approved` 为获准原件的完整 SHA-256 字符串数组。两份被引用的文件同样为私有 0600，使用绝对路径。
 - 新授权批次账本为 JSON Lines，首行为 `{"authorized":"synthetic-only","max_calls":10,"max_fen":1000}`。这是单批保守上限。保留既有预留、回执、已知用量和未知结果，不得重建账本以重试或绕过上限。服务商实际收费另对账。
-- 设置 `GX_INTAKE_MODEL` 只给 `understand` 进程。先开委托再投件。关闭模型时已转手办的材料不会自动补调用。
+- 设置 `GX_INTAKE_MODEL` 只给 `understand` 进程。仅开启企业许可还不够。本人还需从「我的助理」确认「限时委托」，之后可以关闭页面。关闭模型时已转手办的材料不会自动补调用。
 
 ```sh
 .venv/bin/python manage.py receive model-on --team SHA-A
@@ -92,9 +92,9 @@ GX_INTAKE_MODEL="$GX_LAB/approval.json" .venv/bin/python manage.py understand --
 export GX_SOCKET="$GX_LAB" GX_INBOX="$GX_LAB/inbox.json"
 export GX_SESSION_SECRET="$(cat "$GX_LAB/session")"
 .venv/bin/python manage.py receive poll --team SHA-A
-# 在另一终端恢复相同环境，处理内部事件与提醒
+# 默认不接模型。若运行真实提问进程，请用 work --monitor-only 代替下一行
 .venv/bin/python manage.py work
-# 独立观察者核到首封并留证后才在另一终端启动网页
+# 可先登录办理个人委托，再关页投件，观察后台摄取后重开
 .venv/bin/python manage.py runserver 127.0.0.1:8146 --noreload --insecure
 ```
 
@@ -103,4 +103,4 @@ export GX_SESSION_SECRET="$(cat "$GX_LAB/session")"
 3. 用另一个浏览器配置文件登录 `lin`，先退回，原主责不变。再派发并明确接手，检查时限和原始依据。`xu` 查看受限资料，`chen` 验证离岗替补。手机与桌面用同一测试库。没有发送、审批或对外承接。
 4. 在新副本逐项演练中断。首 9 封同步后撤销邮箱授权，独立投递 10–12，人工补入 10，核原渠道仍 9 封，恢复服务端授权不会自行恢复业务委托。重新 `enable`，按本次授权另开模型，再核 12/12。投 13 后只更改一票，核另一票没变。分别检查原件、责任、事件、回执、未读标记和发送数。
 
-紧急停止时先执行 `receive model-off --team SHA-A`、`receive pause --team SHA-A`（均通过 `.venv/bin/python manage.py`），再停止相关后台进程。渠道授权与人工补入分别管理，暂停收件不等于停用独立的模型委托。重复调用、混票或越权时同时停用网页办理，保留未决和证据，通知具名值班人核对。进程退出后用 `pg_ctl -D "$GX_LAB/pg" -m fast -w stop` 正常停本次库。重启时只重复 `pg_ctl ... start` 和服务启动步骤，复核清单和最后确认结果。切勿再次初始化。回退版本前核对迁移兼容和备份，禁止把旧版问题副本直接重新上线。
+紧急停止时先执行 `receive model-off --team SHA-A`、`receive pause --team SHA-A`（均通过 `.venv/bin/python manage.py`），再停止相关后台进程。渠道授权与人工补入分别管理，停止收件会拦截新的受控调用。个人委托保留自己的截止时间，需要撤销时由本人另行确认。重复调用、混票或越权时同时停用网页办理，保留未决和证据，通知具名值班人核对。进程退出后用 `pg_ctl -D "$GX_LAB/pg" -m fast -w stop` 正常停本次库。重启时只重复 `pg_ctl ... start` 和服务启动步骤，复核清单和最后确认结果。切勿再次初始化。回退版本前核对迁移兼容和备份，禁止把旧版问题副本直接重新上线。

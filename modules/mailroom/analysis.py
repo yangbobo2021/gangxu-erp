@@ -25,7 +25,11 @@ def _state(r):
         detail=r.detail,
         grant=r.grant,
         attempt=r.scope.get("attempt"),
+        principal=r.scope.get("principal", {}),
+        jobs=r.scope.get("jobs", {}),
+        owners=r.scope.get("owners", []),
         items=len(r.result.get("items", [])),
+        request=r.usage.get("request"),
     )
 
 
@@ -40,7 +44,7 @@ def end(r, state, detail, result=None, usage=None):
     before = _state(r)
     r.state, r.finished = state, timezone.now()
     r.result = result or {}
-    r.usage = usage or {}
+    r.usage = usage if usage is not None else r.usage
     return _store(r, before, detail)
 
 
@@ -48,7 +52,7 @@ def expired(a):
     deadline = timezone.now() - timedelta(minutes=3)
     return [
         end(r, "unknown", "执行中断，可能已计费。未重试，请手办。")
-        for r in pool(a).filter(state="running", started__lt=deadline)
+        for r in pool(a).filter(state__in=("running", "stopping"), started__lt=deadline)
     ]
 
 
@@ -66,10 +70,16 @@ def intact(r):
 def lease(a, r, scope):
     b = box(a)
     require(r.state == "queued")
+    r.scope = scope
     if scope.get("filed"):
         return end(r, "manual", "旧附件仅留档，未发起重复分析。"), None
-    if not b.model or r.grant != b.version or not scope["authorised"]:
-        return end(r, "off", "委托失效或发件身份不明确，请从原件手办。"), None
+    if not b.enabled or not b.model or r.grant != b.version:
+        return end(r, "off", "渠道停用或企业许可已变化，未外调，请从原件手办。"), None
+    if not scope["authorised"]:
+        detail = (
+            "涉及不同主责，不能合并委托。" if len(scope["owners"]) > 1 else "本人委托或发件权限不足。"
+        )
+        return end(r, "off", detail + "未外调，请从原件手办。"), None
     if r.document.category != "client" or not intact(r):
         return end(r, "manual", "需复核原件和可用范围。"), None
     inputs = {x["key"]: x["text"] for x in r.locations if x["text"]}
@@ -87,6 +97,8 @@ def lease(a, r, scope):
     return change, dict(
         document=str(r.document_id),
         attempt=r.scope["attempt"],
+        principal=scope["principal"],
+        work=sorted(scope["jobs"]),
         sha=r.document.sha,
         cells=cells,
         reference=scope["references"][0] if len(scope["references"]) == 1 else "",
@@ -102,7 +114,11 @@ def lease(a, r, scope):
 def current(a, ticket):
     return (
         pool(a)
-        .filter(document_id=ticket["document"], state="running", scope__attempt=ticket["attempt"])
+        .filter(
+            document_id=ticket["document"],
+            state__in=("running", "stopping"),
+            scope__attempt=ticket["attempt"],
+        )
         .first()
     )
 
@@ -110,8 +126,20 @@ def current(a, ticket):
 def live(a, r, scope):
     b = box(a)
     return (
-        b.model
+        r.state == "running"
+        and scope["authorised"]
+        and b.enabled
+        and b.model
         and b.version == r.grant
         and intact(r)
         and r.scope == scope | {"attempt": r.scope["attempt"]}
     )
+
+
+def request_stop(r):
+    require(r.state in ("running", "queued"), "这项提取已结束或已停止。")
+    if r.state == "queued":
+        return end(r, "stopped", "本人已接管，未向模型发出请求。")
+    before = _state(r)
+    r.state = "stopping"
+    return _store(r, before, "已请求停止，不采用返回结果，已发请求仍可能计费。")

@@ -3,7 +3,8 @@
 
 from uuid import UUID
 
-from core.contracts import Input, READ
+from core.contracts import COST, Input, READ
+from modules.procurement.api import helpdesk
 from . import assistance, cowork, operations, inbox
 
 
@@ -28,11 +29,17 @@ def page(a, body):
         "rates": [],
         "drafts": [],
         "desk": None,
+        "help": [],
     }
     if current and me["inbox"]:
         response["intake_id"] = inbox.related(a, current["id"])
     if current:
         uid = current["id"]
+        if a.role in COST:
+            response["help"] = [
+                helpdesk.snapshot(h)
+                for h in helpdesk.records(a).filter(inquiry=uid).order_by("-job__opened_at")
+            ]
         facts, basis = cowork.snapshot(a, uid)
         response["desk"] = cowork.state(a, uid, basis) | {"records": cowork.history(a, uid, basis)}
         response["events"] = operations.events(a, {"kind": "inquiry", "object": uid})["events"]
@@ -63,6 +70,11 @@ def intake(a, body):
     events = (
         operations.events(a, {"kind": "demand", "object": current["id"]})["events"] if current else []
     )
+    if current:
+        item_key = current["inquiry"] or current["id"]
+        for duty in operations.query(a, {"topic": "work", "object": item_key})["rows"]:
+            if duty["kind"] in ("demand", "inquiry"):
+                current["schedule"] = duty
     # Only the selected task needs the original, proposed fields, manual decisions and receipts.
     cards = [
         {

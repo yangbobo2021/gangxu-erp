@@ -305,10 +305,21 @@ def replace_duty(a, member, new, reason):
 
 
 def evidence(a, item):
+    from core.mandates import valid
+
     if item["sealed"]:
         return item | {"subject": "受限原件，等待有权人补证", "locations": [], "reading": {}}
     doc = authorised_doc(a, item["document"])
     r = doc.reading
+    principal = r.scope.get("principal", {})
+    grant = box(a)
+    current = bool(
+        principal
+        and grant.enabled
+        and grant.model
+        and grant.version == r.grant
+        and valid(a, principal["user"]) == principal
+    )
     intact = digest(bytes(doc.raw)) == doc.sha and all(
         digest(bytes(part.raw)) == part.sha for part in doc.parts.all()
     )
@@ -336,14 +347,23 @@ def evidence(a, item):
         ],
         reading=dict(
             version=r.version,
-            state=r.state,
-            detail=r.detail,
-            result=r.result if intact else {},
+            state="stale" if r.state == "ready" and not current else r.state,
+            detail="授权已变化，须从原件重新核实。" if r.state == "ready" and not current else r.detail,
+            authority=dict(
+                user=principal["user"],
+                name=principal["name"],
+                version=principal["version"],
+                purpose=principal["purpose"],
+                current=current,
+            )
+            if principal
+            else {},
+            result=r.result if intact and current else {},
             started=iso(r.started),
             finished=iso(r.finished),
             usage={
                 k: v
-                for k, v in r.usage.items()
+                for k, v in (r.usage if principal.get("user") == a.id else {}).items()
                 if k in {"model", "input", "output", "tokens", "elapsed_ms", "request", "core", "billed"}
             },
         ),
@@ -381,3 +401,7 @@ def reconcile(a, document, parent, reason):
         )
     require(changes, "原件已在其他事项处理，请重新核对。")
     return changes
+
+
+def missing(a):
+    return _arrivals(a).filter(document=None).select_related("owner")

@@ -18,7 +18,7 @@ export function stop(){
 
 function snapshot(data){
   return JSON.stringify([data.me.id,data.me.role,data.me.members,data.coverage?.version,
-    data.records,data.item?.party,data.item?.issues,data.item?.materials.map(m=>m.party)]);
+    data.records,data.item?.party,data.item?.schedule,data.item?.issues,data.item?.materials.map(m=>m.party)]);
 }
 
 export async function open(me,fail){
@@ -99,6 +99,7 @@ function apply(data,reset){
   document.title=(s.item?.reference||"主动收件")+" · 港序";
   cleanup();
   $("#app").innerHTML=layout(s);
+  document.dispatchEvent(new Event("inbox-updated"));
   loadImages();
 }
 
@@ -158,6 +159,7 @@ function decide(f,final){
     data.documents=d.inquiry?new FormData(f).getAll("original"):d.available;
     if(!data.documents.length)throw new Error("请选择本次要关联的原件。");
     if(form.assignee)data.to=Number(form.assignee);
+    if(form.reuse)data.for_pricing=choices.map(c=>c.field).filter(k=>k!=="preference");
   }
   return data;
 }
@@ -182,7 +184,8 @@ async function preview(name,data,back){
   staged={name,data,ticket:result.ticket,back,key:crypto.randomUUID(),title:result.title};
   modal(result.title,h`<div class="in-preview">
     <p>${result.rule}</p>
-    ${facts([...(p.reference?[["客户参考",p.reference]]:[]),["当前主责",p.owner||p.duty],["原始到件",stamp(detail.received_at||s.item?.received_at,true)],
+    ${name==="intake.delegate"?facts([["委托人",s.me.name],["办理范围",p.after.scope],["截止",p.after.until?stamp(p.after.until,true):"立即撤销"]]):
+      name==="intake.takeover"?facts([["原件",p.subject],["主责",p.owner],["结果",p.impact]]):facts([...(p.reference?[["客户参考",p.reference]]:[]),["当前主责",p.owner||p.duty],["原始到件",stamp(detail.received_at||s.item?.received_at,true)],
        ...(p.due_at?[["回复期限",stamp(p.due_at,true)]]:[]),
        ...(next?[[p.pending||detail.pending?"待接手人":"确认后主责",next]]:[]),
        ...(p.next_check?[["复查时间",stamp(p.next_check,true)]]:[])])}
@@ -191,6 +194,13 @@ async function preview(name,data,back){
     ${p.prior_sha?h`<small>对照原信 ${p.prior_sha}</small>`:null}
     ${p.sha?h`<small>原件指纹 ${p.sha}</small>`:null}
     <div class="in-summary">${changes.map(x=>h`<div><span>${label(x.field)}</span><b>${x.mode==="reject"?"退回 ":""}${p.before?.[x.field]!=null?text(x.field,p.before[x.field])+" → ":""}${text(x.field,x.value)}</b></div>`)}</div>
+    ${p.reuse?h`<section class="in-reuse"><b>本票核价 · 同时核实 ${p.reuse.length} 项</b>
+      ${p.reuse.map(x=>h`<details><summary>${x.label} · ${text(x.field,x.value)} · ${x.reviewer}</summary>
+        <p>${s.item.materials.find(m=>m.document===x.document)?.subject} · ${x.source} · v${x.source_version}</p>
+        <small>${x.quote} · ${x.purpose}</small></details>`)}
+      ${p.outstanding?.length?h`<p>补件仍须核对 · ${p.outstanding.map(k=>k==="pricing"?"核价依据":label(k)).join("、")}</p>`:null}
+      <p>待核 · ${p.remaining.map(label).join("、")||"无其他普通字段"}。${p.independent}</p></section>`:null}
+    ${data.evidence?h`<p>核结凭据 · ${data.evidence}</p>`:null}
     <p>${data.reason}</p><small>${p.effect||"只变更所选事项，未确认前不会生效。"}</small>
     <footer>${cmd("return","返回编辑")}${cmd("confirm","确认办理","","primary","check")}</footer>
   </div>`);
@@ -255,6 +265,9 @@ export async function submit(f,submitter){
     if(d.inquiry)return preview("inquiry."+(key==="offer"?"assign":key),{...proposal,id:d.inquiry,version:d.current.version},f);
     return preview("intake.transfer",{...proposal,decision:key},f);
   }
+  if(mode==="delegate")return preview("intake.delegate",{until:data.until?when(data.until):null,reason:data.reason},f);
+  if(mode==="takeover")return preview("intake.takeover",{id:key,version:Number(data.version),reason:data.reason},f);
+  if(mode==="resolve")return preview("intake.resolve",{...proposal,evidence:data.evidence},f);
   if(mode==="wait")return preview("intake.wait",{...proposal,next_check:when(data.next_check)},f);
 }
 
@@ -314,7 +327,7 @@ async function click(action,key){
     case "check-all":{
       const f=$("#in-edit");
       for(const k of fields)f.elements["use_"+k].checked=Boolean(f.elements[k].value);
-      s.dirty=true;
+      s.dirty=true;s.edits=(s.edits||0)+1;
       break;
     }
     case "reject":{
@@ -335,6 +348,20 @@ async function click(action,key){
       showInput({offer:"派发待接",accept:"确认接手",decline:"退回待接"}[key],"handover",
         key==="offer"?h`<label>待接手人<select name="to" required>${people(s,d.recommend.id)}</select></label>`:
           h`<p>${d.reference} · ${d.owner} → ${d.pending}</p><p>${key==="accept"?"确认后由你负责，原回复期限不变。":"退回后原经办人继续负责。"}</p>`,key);
+      break;
+    case "delegate":
+      if(dirtyCheck())showInput("我的读信委托","delegate",key==="revoke"?h`<p>撤销后不再为你启动读信。已发出的请求可能产生费用。</p>`:
+        h`<p>仅提取本人负责的普通询价来件。另须企业许可和逐件授权，不自动登记和派发。</p>
+          <label>截止时间（上海时间，30 天内）<input name="until" type="datetime-local" required></label>`);
+      break;
+    case "takeover":{
+      const [id,version]=key.split("/");
+      if(dirtyCheck())showInput("接管本次读信","takeover",h`<p>已发出的模型请求可能计费，迟到结果不再生效。</p>
+        <input type="hidden" name="version" value="${version}">`,id);
+      break;
+    }
+    case "resolve":
+      if(dirtyCheck())showInput("凭据核结","resolve",h`<label>核结凭据<input name="evidence" required maxlength="240"></label>`);
       break;
     case "wait":
       if(dirtyCheck())showInput("保留待核","wait",h`<label>下次复查（上海时间）<input name="next_check" type="datetime-local" required></label>`);
@@ -377,6 +404,7 @@ document.addEventListener("input",e=>{
     s.term=e.target.value;
     $("#in-list").innerHTML=queue(s);
   }else if(e.target.closest("#in-edit")){
+    s.edits=(s.edits||0)+1;
     s.dirty=true;
     const row=e.target.closest(".in-field");
     if(row&&e.target.type!=="checkbox")$(".in-check input",row).checked=true;
@@ -385,3 +413,32 @@ document.addEventListener("input",e=>{
 document.addEventListener("visibilitychange",()=>{
   if(!document.hidden&&s)poll().catch(error=>s?.fail(error));
 });
+
+export function current(){
+  return s;
+}
+
+export function locateOriginal(view){
+  const root=$("#work");
+  if(!root||root.dataset.item!==view.id||Number(root.dataset.version)!==view.version||
+    s?.dirty||s?.refreshing||$("#sheet").open||document.hidden||!$("#in-new").hidden)return null;
+  const targets=view.anchors.map(({document,source})=>{
+    const index=s.item.materials.findIndex(m=>m.document===document&&!m.sealed&&m.intact);
+    const loc=s.item.materials[index]?.locations.find(x=>x.key===source);
+    return {index,loc};
+  });
+  if(!targets.length||targets.some(t=>!t.loc?.text))return null;
+  const observed=[];
+  for(const index of new Set(targets.map(t=>t.index))){
+    const group=targets.filter(t=>t.index===index);
+    showLetter(index,null);
+    for(const t of group){
+      const node=document.getElementById("loc-"+t.loc.key);
+      if(!node?.getClientRects().length||!node.textContent.includes(t.loc.text))return null;
+      node.classList.add("primary-source");
+      if(t===group[0])node.scrollIntoView({block:"center"});
+      observed[targets.indexOf(t)]={document:s.item.materials[s.letter].document,source:node.id.slice(4)};
+    }
+  }
+  return {id:root.dataset.item,version:Number(root.dataset.version),anchors:observed,editor:String(s.edits||0)};
+}

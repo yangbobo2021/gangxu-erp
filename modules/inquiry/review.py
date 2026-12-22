@@ -96,17 +96,16 @@ QUANTITIES = {
 _WAIT = re.compile(
     r"暂停|暂缓|待[重新]*核|暂不|先别|先不|尚未|待确认|还没|有待|先停|另行通知|暂勿|未核|未确认|不要改|请勿改|仅供参考|未定|暂估|勿用|不作数|不得修改|别改"
 )
-_UNCHANGED = re.compile(r"不变|保持原样|维持原值|无需更改|未变")
 
 
 def unresolved(doc, numbers):
     fields = {h["field"] for h in numbers}
     open_fields = set()
-    for line in re.split(r"[。；;！!\n]", doc["body"]):
+    for line in re.split(r"[。；;，,！!\n]", doc["body"]):
         for key, mention in QUANTITIES.items():
             if not mention.search(line):
                 continue
-            if _WAIT.search(line) or (key not in fields and not _UNCHANGED.search(line)):
+            if _WAIT.search(line) or (key not in fields and not instructions.reaffirmed(line)):
                 open_fields.add(key)
     return open_fields
 
@@ -123,7 +122,9 @@ def check_quantities(q, doc, docs, values):
             or not same_reference(q, other)
         ):
             continue
-        numbers = observed(sources(other))
+        numbers = (
+            other["scoped_observations"] if "scoped_observations" in other else observed(sources(other))
+        )
         pending = unresolved(other, numbers)
         require(not (pending & values.keys()), "客户尚未确认该数量，请等待明确的新来件。")
         if other["id"] == doc["id"]:
@@ -215,7 +216,7 @@ def decisions(a, q, p, doc, clean, docs, *, amendment):
     if "service" in p.accept:
         instructions.validate_service(q, doc)
     condition = transfer(q, p, doc, clean, docs)
-    observations = observed(sources(doc))
+    observations = doc["scoped_observations"] if "scoped_observations" in doc else observed(sources(doc))
     check_quantities(q, doc, docs, {k: clean.get(k, getattr(q, k)) for k in p.accept if k in QUANTITIES})
     checks = q.checks.copy()
     for key in combined:

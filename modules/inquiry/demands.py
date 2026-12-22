@@ -274,8 +274,8 @@ def for_document(a, document):
 
 
 def replace_plan(a, member, substitute):
-    new = colleague(a, substitute)
     rows = list(_pool(a).filter(Q(job__owner_id=member) | Q(job__pending_id=member)).order_by("pk"))
+    new = colleague(a, substitute, FOLLOW | {FINANCE}) if rows else None
     versions = {str(d.pk): d.job.version for d in rows}
 
     def apply(reason):
@@ -370,3 +370,26 @@ def reconcile(d, document, duplicate, reason):
         "open" if any(x["status"] in ("pending", "possible_copy") for x in d.materials) else "linked"
     )
     return save(d, before, document, reason)
+
+
+def outstanding(a):
+    return _pool(a).exclude(job__state__in=("linked", "resolved")).defer("decisions", "materials")
+
+
+def resolve(d, evidence, reason):
+    before = snapshot(d)
+    d.job.state = "resolved"
+    d.job.pending = None
+    d.job.outcome = "核清无需办理"
+    return [save(d, before, evidence, reason)]
+
+
+def origins(a):
+    # The first-reply clock follows the customer work even when its presentation changes.
+    return {
+        str(q): str(d)
+        for q, d in _pool(a)
+        .filter(inquiry__isnull=False)
+        .order_by("-job__opened_at")
+        .values_list("inquiry_id", "id")
+    }

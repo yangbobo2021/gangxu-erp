@@ -20,6 +20,8 @@ class Member(models.Model):
     name = models.CharField(max_length=60)
     role = models.CharField(max_length=24)
     enabled = models.BooleanField(default=True)
+    # One expressly limited purpose. Older members have no inferred authority.
+    read_mandate = models.JSONField(default=dict)
     version = models.PositiveIntegerField(default=1)
 
 
@@ -71,7 +73,9 @@ class Run(models.Model):
     actor = models.ForeignKey(Member, on_delete=models.PROTECT)
     role = models.CharField(max_length=24)
     intent = models.CharField(max_length=32)
-    inquiry = models.UUIDField()
+    inquiry = models.UUIDField(null=True)
+    aliases = models.JSONField(default=list)
+    proposal = models.JSONField(default=dict)
     key = models.CharField(max_length=100)
     request_hash = models.CharField(max_length=64)
     request = models.JSONField()
@@ -85,7 +89,16 @@ class Run(models.Model):
     finished = models.DateTimeField(null=True)
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=["team", "actor", "key"], name="one_task_request")]
+        constraints = [
+            models.UniqueConstraint(fields=["team", "actor", "key"], name="one_task_request"),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(intent="work", inquiry__isnull=True, scope__has_key="targets")
+                    | models.Q(intent__in=["plan", "extract"], inquiry__isnull=False)
+                ),
+                name="typed_work_target",
+            ),
+        ]
         indexes = [models.Index(fields=["state", "created"])]
 
 

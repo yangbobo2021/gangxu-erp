@@ -1,7 +1,11 @@
 <!-- SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com> -->
 # 港序当前工作
 
-当前授权止于阶段 2 的 [Q03 · 主动接单](Q03.md)，沿 [IR-002](../specs/intents/002-inbound.md) 和 [DR-003](../specs/decisions/003-inbound.md) 复核。真实渠道与模型用受控库外报告，缺证不得签认。
+当前授权止于 [M1-R · 主动接单与现有运价协同](M1-R.md)，按 [IR-003](../specs/intents/003-collaboration.md) 和 [DR-004](../specs/decisions/004-collaboration.md) 接续。保留原受保护检查。合并后只签限定技术验收，禁止进入 M2。
+
+## M1 历史基线
+
+阶段 2 的 [Q03 · 主动接单](Q03.md) 沿 [IR-002](../specs/intents/002-inbound.md) 和 [DR-003](../specs/decisions/003-inbound.md) 复核。真实渠道与模型用受控库外报告，缺证不得签认。
 
 ## R0 历史基线
 

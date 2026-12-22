@@ -5,7 +5,7 @@ import hashlib
 import json
 import time
 
-from core import access
+from core import access, mandates
 from core.agent import RejectedProposal
 from modules.inquiry.api import demands, first
 from modules.mailroom.api import analysis
@@ -20,14 +20,24 @@ def _scope(a, r):
         for d in records
         for item in d.materials
     )
-    authorized = bool(party and "inquire" in party.get("roles", []) and active)
+    # A shared original never borrows the combined rights of different owners.
+    owners = {d.job.owner_id for d in records}
+    delegate = mandates.valid(a, next(iter(owners))) if len(owners) == 1 else {}
+    authorized = bool(delegate and party and "inquire" in party.get("roles", []) and active)
+    authorized &= all(
+        d.job.purpose == "inquiry" and (not d.inquiry_id or d.inquiry.owner_id == d.job.owner_id)
+        for d in records
+    )
     if any(m["amendment"] for d in records for m in d.materials if m["document"] == str(r.document_id)):
-        authorized &= "amend" in party.get("roles", [])
+        authorized &= "amend" in (party or {}).get("roles", [])
     return {
         "authorised": authorized,
+        "principal": delegate,
+        "owners": sorted(owners),
         "filed": any(
             m["document"] == str(r.document_id) and m["status"] == "filed"
-            for d in records for m in d.materials
+            for d in records
+            for m in d.materials
         ),
         "party_sha": hashlib.sha256(json.dumps(party, sort_keys=True).encode()).hexdigest(),
         "references": sorted({d.reference for d in records if d.reference}),
@@ -54,7 +64,9 @@ def _finish(team, ticket, state, detail, result, usage):
         r = analysis.current(a, ticket)
         if not r:
             return
-        if not analysis.live(a, r, _scope(a, r)):
+        if r.state == "stopping":
+            state, detail, result = "stopped", "本人已接管，未采用在途结果，已发请求仍可能计费。", {}
+        elif not analysis.live(a, r, _scope(a, r)):
             state, detail, result = "stale", "原件、人工决定或委托已变化，未采用迟到结果。", {}
         change = analysis.end(r, state, detail, result, usage)
         access.received(a, "read", [change])
@@ -64,6 +76,15 @@ def _permitted(team, ticket):
     with access.receiver(team) as a:
         r = analysis.current(a, ticket)
         return bool(r and analysis.live(a, r, _scope(a, r)))
+
+
+def _requested(team, ticket, usage):
+    with access.receiver(team) as a:
+        r = analysis.current(a, ticket)
+        if not r or not analysis.live(a, r, _scope(a, r)):
+            raise ValueError("inactive")
+        r.usage = usage
+        r.save(update_fields=["usage"])
 
 
 def step(team, engine, transport=None):
@@ -76,11 +97,17 @@ def step(team, engine, transport=None):
     state, detail = "off", "这份原件不在外部模型授权范围内，可继续手工办理。"
     try:
         allowed = transport is None or transport.permit(
-            ticket["sha"], context, lambda: _permitted(team, ticket)
+            ticket["sha"],
+            context,
+            lambda: _permitted(team, ticket),
+            principal=ticket["principal"],
+            attempt=ticket["attempt"],
+            work=ticket["work"],
+            reserve=lambda usage: _requested(team, ticket, usage),
         )
     except Exception:
         allowed = False
-    if allowed:
+    if allowed and _permitted(team, ticket):
         try:
             answer = engine.propose(first.skill(), context)
             usage = answer.invocation

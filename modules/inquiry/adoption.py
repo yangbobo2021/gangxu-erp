@@ -10,7 +10,7 @@ from uuid import UUID
 from pydantic import Field, StrictBool
 
 from core.contracts import Edit, Input, Text, Version, When, iso, require
-from . import first, instructions, review
+from . import first, instructions, measurements, review
 
 
 class Choice(Input):
@@ -29,6 +29,7 @@ class Confirm(Edit):
     documents: list[UUID] = Field(min_length=1, max_length=32)
     choices: list[Choice] = Field(max_length=20)
     to: Version | None = None
+    for_pricing: list[review.Key] = Field(default_factory=list, max_length=7)
 
 
 class Reconcile(Edit):
@@ -39,6 +40,10 @@ class Reconcile(Edit):
 class Transfer(Edit):
     decision: Literal["offer", "accept", "decline"]
     to: Version | None = None
+
+
+class Resolve(Edit):
+    evidence: Text
 
 
 class Wait(Edit):
@@ -126,7 +131,7 @@ def options(doc):
     for item in result.get("items", []):
         if item["source"] not in texts or item["value"] not in texts[item["source"]]:
             continue
-        if item["field"] in first.MEASURES or item["field"] not in LABELS:
+        if item["field"] in measurements.MEASURES or item["field"] not in LABELS:
             continue
         if item["field"] == "ready_at":
             value = _stamp(texts[item["source"]])
@@ -165,12 +170,39 @@ def identity(item):
 
 
 def _equivalent(field, value):
-    if field in first.MEASURES:
+    if field in measurements.MEASURES:
         try:
             return Decimal(value)
         except InvalidOperation:
             require(False, "请使用与原件单位相符的数字。")
     return value
+
+
+def outstanding(doc, current, chosen):
+    """Keep a field discrepancy distinct from an unknown instruction or an actual pause."""
+    if not doc["excerpt"]:
+        return ["pricing"]
+    candidates = [x for x in options(doc) if not x["prior"]]
+    fields = {
+        x["field"]
+        for x in candidates
+        if x["field"] in current["missing"]
+        or _equivalent(x["field"], x["value"]) != _equivalent(x["field"], current[x["field"]])
+    }
+    body = {"body": doc["excerpt"]}
+    if review.changes_transfer(body, candidates):
+        fields.add("preference")
+    fields.difference_update(chosen)
+    fields.update(review.unresolved(body, candidates))
+    if not fields and not chosen:
+        # An explicit continuation must be *later* than the original hold. Adding
+        # another hold here would make it impossible to review this very letter.
+        resuming = instructions.instructions(body)["continue"] and any(
+            "pricing" in h["fields"] and not h.get("intake") for h in current["holds"]
+        )
+        if not resuming:
+            fields.add("pricing")
+    return sorted(fields)
 
 
 def weight_warning(docs, gross):
@@ -181,7 +213,7 @@ def weight_warning(docs, gross):
         if doc["sealed"] or doc["status"] not in ("linked", "pending"):
             continue
         labels = {v["key"]: v["label"] for v in doc["locations"]}
-        for net, key in first.net_weights(source_map(doc)):
+        for net, key in measurements.net_weights(source_map(doc)):
             evidence.append((doc["received_at"], net, position, labels[key]))
     if evidence:
         _, net, position, label = max(evidence)
@@ -206,7 +238,7 @@ def assemble(docs, decisions):
             continue
         current_at = max(c["received_at"] for c in choices)
         latest = [c for c in choices if c["received_at"] == current_at]
-        if field in first.MEASURES and len({_equivalent(field, c["value"]) for c in choices}) > 1:
+        if field in measurements.MEASURES and len({_equivalent(field, c["value"]) for c in choices}) > 1:
             unresolved = len({_equivalent(field, c["value"]) for c in latest}) > 1
             differences[field] = dict(unresolved=unresolved, candidates=choices)
             if unresolved:
@@ -241,7 +273,7 @@ def _validate_value(item, loc, doc, options, rejected):
     require(key not in rejected, "该候选已被退回，需取得新的依据。")
     if item["mode"] == "accept":
         require(match and not match["prior"], "请核对候选及其原件位置。")
-    if field in first.MEASURES:
+    if field in measurements.MEASURES:
         same = [
             c
             for c in options
@@ -352,7 +384,7 @@ def verify(d, docs, decisions, selected, checked):
         if field == "gross_kg":
             issue = weight_warning(docs, decision["value"])
             require(not issue, issue)
-        if field in first.MEASURES or field == "ready_at":
+        if field in measurements.MEASURES or field == "ready_at":
             newer = [
                 v
                 for v in active_options
@@ -369,3 +401,43 @@ def verify(d, docs, decisions, selected, checked):
             ]
             require(not simultaneous, "同一时刻的依据有差异，请另核实。")
     return {k: v["value"] for k, v in chosen.items()}
+
+
+def reuse(a, p, decisions, accepted, docs):
+    fields = set(p.for_pricing)
+    require(
+        len(fields) == len(p.for_pricing) and fields <= accepted.keys() and "preference" not in fields,
+        "请仅选择本人已采信的普通业务字段，中转要求须单独核实。",
+    )
+    evidence = []
+    for key in p.for_pricing:
+        choice = decisions["accepted"][key]
+        doc = next(x for x in docs if x["document"] == choice["document"])
+        text = source_map(doc).get(choice["source"])
+        require(
+            text
+            and choice["actor"] == a.id
+            and choice["sha"] == doc["sha"]
+            and choice["reason"] == p.reason,
+            "请以当前原文重新核实。",
+        )
+        if key == "cargo":
+            require(choice["value"] in text, "手工命名与原文不一致，请单独核实。")
+        if key == "ready_at":
+            require(
+                _stamp(text) == iso(datetime.fromisoformat(choice["value"])),
+                "货好时间缺少确定依据，须另核。",
+            )
+        evidence.append(
+            choice
+            | dict(
+                label=LABELS[key],
+                purpose="本票询价条件核实",
+                reviewer=a.name,
+                unit={"boxes": "箱", "gross_kg": "kg", "volume_cbm": "m³", "ready_at": "上海时间"}.get(
+                    key, ""
+                ),
+                source_version=doc["reading"]["version"],
+            )
+        )
+    return evidence

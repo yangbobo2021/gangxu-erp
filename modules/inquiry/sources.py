@@ -8,6 +8,7 @@ from typing import Literal
 
 from pydantic import Field
 
+from . import measurements
 from core.agent import Skill
 from core.contracts import Input, Text
 
@@ -50,29 +51,16 @@ def sources(doc):
     return data
 
 
-PATTERNS = {
-    "gross_kg": r"(?<![\d.])(\d+(?:\.\d+)?)\s*(?:kg|千克|公斤)\b",
-    "volume_cbm": r"(?<![\d.])(\d+(?:\.\d+)?)\s*(?:m³|m3|立方米)",
-    "boxes": r"(?<![\d.])(\d+)\s*(?:箱|cartons?\b)",
-}
+PATTERNS = measurements.MEASURES
 
 
 def observed(texts):
-    result = []
-    for section, raw in texts.items():
-        for field, pat in PATTERNS.items():
-            for match in re.finditer(pat, raw, re.I):
-                result.append(
-                    {
-                        "field": field,
-                        "source": section,
-                        "value": match[1],
-                        "quote": match[0],
-                        "offset": match.start(),
-                        "page": 1 + raw[: match.start()].count("\f"),
-                    }
-                )
-    return result
+    return [
+        {k: m[k] for k in ("field", "source", "value", "quote", "offset")}
+        | {"page": 1 + texts[m["source"]][: m["offset"]].count("\f")}
+        for m in measurements.observe(texts)
+        if not m["prior"]
+    ]
 
 
 def locate(source, quote):
