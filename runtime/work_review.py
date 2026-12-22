@@ -39,34 +39,35 @@ class Arrival(Input):
     observed: dict
 
 
-class Goal(Input):
+Common = Literal["work", "late", "coverage", "date", "owner", "next", "limit", "joint", "unsupported"]
+Fields = Literal[Common, "missing"]
+Sources = Literal[Fields, "evidence", "changes"]
+Single = Literal[Sources, "open"]
+
+
+class Goal[T: str](Input):
     part: presentation.PartKey
-    tasks: list[
-        Literal[
-            "work",
-            "late",
-            "coverage",
-            "date",
-            "owner",
-            "next",
-            "missing",
-            "evidence",
-            "changes",
-            "open",
-            "limit",
-            "joint",
-            "unsupported",
-        ]
-    ] = Field(min_length=1, max_length=12)
+    tasks: list[T] = Field(min_length=1, max_length=12)
 
 
-class Plan(Input):
-    goals: list[Goal] = Field(min_length=1, max_length=12)
+class Plan[T: str](Input):
+    goals: list[Goal[T]] = Field(min_length=1, max_length=12)
 
 
-def skill():
+def skill(scope="demand", *, single=True):
     raw = Path(__file__).parent.joinpath("skills/review_work/SKILL.md").read_text()
-    return Skill.from_markdown("review_work", "核对本人待办、来件及原文", raw, Plan)
+    # Work lists contain duties, registered records add fields, only intake has the originals.
+    sources, _, _ = raw.partition("\n## 单封定位")
+    fields, _, _ = sources.partition("\n## 已选来件")
+    base, _, _ = fields.partition("\n## 已选业务记录")
+    if not len(base) < len(fields) < len(sources) < len(raw):
+        raise ValueError("核对工具的适用范围不完整。")
+    instructions, schema = {
+        "overview": (base, Plan[Common]),
+        "inquiries": (fields, Plan[Fields]),
+        "demand": (raw, Plan[Single]) if single else (sources, Plan[Sources]),
+    }[scope]
+    return Skill.from_markdown("review_work", "核对本人待办、来件及原文", instructions, schema)
 
 
 def _read(a, r):
@@ -129,7 +130,7 @@ def context(a, r):
         question=r["question"],
         parts=presentation.question_parts(r["question"]),
     )
-    return scope, skill(), data
+    return scope, skill(r["scope"], single=len(r["targets"]) == 1), data
 
 
 def _sources(item):

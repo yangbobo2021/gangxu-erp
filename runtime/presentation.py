@@ -197,7 +197,24 @@ class FullProposal(FullReview, Proposal):
     pass
 
 
-def skill(*, editable=False, can_filter=True):
+class FollowReview(FullReview):
+    displayed_part: PartKey | None = Field(
+        default=None,
+        description="只读追问当前并列的一组方案时，填指代 displayed 的问题编号。改问全体或另行点名请省略。",
+    )
+
+
+class FollowProposal(FollowReview, Proposal):
+    pass
+
+
+def displayed(tab, view):
+    if tab == "compare" and view and view["tab"] == "compare":
+        return (view.get("layout") or {}).get("members", [])
+    return []
+
+
+def skill(*, editable=False, can_filter=True, can_follow=False):
     md = Path(__file__).parent / "skills/desk/SKILL.md"
     public, boundary, editing = md.read_text().partition("\n## 草稿参数\n")
     if not boundary:
@@ -206,7 +223,13 @@ def skill(*, editable=False, can_filter=True):
     before, marker, rest = public.partition("\n## 限定行范围\n")
     if not marker:
         raise ValueError("缺少行筛选边界。")
-    if not can_filter:
+    if can_follow and not can_filter:
+        schema = FollowProposal if editable else FollowReview
+        public = (
+            before
+            + "\ndisplayed 是当前已展示的一组方案。只读追问这组时，填 displayed_part 指明对应的 Q 编号。不要用 codes、预填对象或单行焦点推断范围。改问其他方案、全部或要求编辑时省略。"
+        )
+    elif not can_filter:
         schema = FullProposal if editable else FullReview
         public = (
             before + '\n本轮不缩小行范围。省略 row_filter 或填字符串 "all"，按当前权限核对全部回价。'
@@ -559,6 +582,26 @@ def decide(a, facts, request, plan, prior):
     answer_all = isinstance(restriction, RowRestriction) and restriction.answer == "all"
     single = explicit_single(plan, rows)
     group, highlights = named_display(plan, rows)
+    displayed_subject = None
+    if part := getattr(plan, "displayed_part", None):
+        # Only a verified group on the current revision is referable. Never edit by reference.
+        members = displayed(request["tab"], prior)
+        displayed_subject = question_parts(request["question"]).get(part)
+        require(
+            members
+            and scope == "all"
+            and not ignored_filter
+            and not (single or group or "prefill" in tasks)
+            and not _ALL_ROWS.search(request["question"])
+            and not named_rates(request["question"], rows)
+            and any(
+                g.part == displayed_subject and {"compare", "owner", "arrange"} & set(g.tasks)
+                for g in plan.goals
+            ),
+            "请核对当前展示范围与本次问题。",
+        )
+        group = [r for r in rows if r["code"] in members]
+        require(len(group) == len(members))
     if single:
         require(not group and single in matching, "点名对象与筛选范围不符。")
         matching = [single]
@@ -715,6 +758,11 @@ def decide(a, facts, request, plan, prior):
     prior_subject = []
     for intent in plan.goals:
         entries = [operations.get(t, t) for t in intent.tasks]
+        if intent.part == displayed_subject and "arrange" in entries:
+            # A request for columns is also a read of the rows it refers to.
+            entries.append("compare")
+            if "checked_by" in plan.columns and "owner" not in tasks:
+                entries.append("owner")
         for task in dict.fromkeys(entries):
             if task == "unsupported" and len(set(intent.tasks)) > 1:
                 continue

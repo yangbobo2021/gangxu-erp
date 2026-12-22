@@ -51,6 +51,10 @@
 
 当用户跨设备或重启后接续时，系统应按当前权限恢复已保存的范围、决定和未完工作，隔离无法确认的旧授权、调用和提议。
 
+### collaboration-16
+
+当助理核对工作时，系统应只提供当前范围可核实的工具选项，明确要求但无法核实的部分仍须列为缺口 [[collaboration-8](#collaboration-8)]。
+
 ## 验证
 
 ### collaboration-12
@@ -68,3 +72,7 @@
 ### collaboration-15
 
 当使用不同角色、终端和新旧工作区交替办理时，系统验收应逐项核对原话和范围 [[collaboration-8](#collaboration-8)]、并发及停止 [[collaboration-9](#collaboration-9)]、页面落点 [[collaboration-10](#collaboration-10)] 和重开后的实际结果 [[collaboration-11](#collaboration-11)]。
+
+### collaboration-17
+
+当切换总览、询价和来件时，集成验收应比对实际提供的工具、越界提议、逐问缺口及页面指向 [[collaboration-16](#collaboration-16)]。
