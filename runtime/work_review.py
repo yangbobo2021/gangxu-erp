@@ -44,7 +44,7 @@ Common = Literal[
 ]
 Fields = Literal[Common, "missing"]
 Sources = Literal[Fields, "evidence", "changes"]
-Single = Literal[Sources, "open"]
+Single = Literal[Sources, "open", "stay"]
 
 
 class Goal[T: str](Input):
@@ -234,13 +234,20 @@ def formulate(a, job, plan):
     cards = []
     target = None
     requested = {k for goal in parsed.goals for k in goal.tasks}
+    # A missing clause may qualify any instruction. A separate, unsupported request
+    # still gets a gap, but cannot cancel an independently requested read-only focus.
+    hold_view = bool(gaps or requested & {"joint", "stay"}) or any(
+        "unsupported" in g.tasks and len(set(g.tasks)) > 1 for g in parsed.goals
+    )
     if req["scope"] == "overview" and requested & {"work", "late", "next", "owner"}:
         requested.add("coverage")
     for g in parsed.goals:
         for task in dict.fromkeys(g.tasks):
             lines = []
             if task == "limit":
-                lines = ["仅核对与展示，未登记、交办或外发。"]
+                lines = ["仅核对与展示，未登记、转交、改价或外发。"]
+            elif task == "stay":
+                lines = ["保留当前页面，未重新定位。"]
             elif task in {"joint", "unsupported"}:
                 gaps.append(
                     "联合办理未开放。" if task == "joint" else f"「{g.part}」不在当前核对能力内。"
@@ -298,7 +305,7 @@ def formulate(a, job, plan):
     return dict(
         cards=cards,
         gaps=gaps,
-        view=target if not gaps else None,
+        view=None if hold_view else target,
         day=facts["day"],
         effect="read_only",
         total=len(items),
