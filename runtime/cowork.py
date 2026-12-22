@@ -110,7 +110,7 @@ def history(a, uid, basis):
     jobs = queue.mine(a).filter(inquiry=uid, intent="plan").order_by("-created")[:12]
     records = []
     for job in jobs:
-        current = job.scope["basis"] == basis
+        current = job.scope.get("basis") == basis and job.scope.get("authority") == a.authority
         result = {
             "id": str(job.id),
             "question": job.request["question"],
@@ -216,7 +216,7 @@ def land(a, body):
     job = queue.get(a, p.id)
     require(job.state == "ready" and job.intent == "plan")
     facts, basis = snapshot(a, job.inquiry)
-    require(job.scope["basis"] == basis)
+    require(job.scope.get("basis") == basis and job.scope.get("authority") == a.authority)
     view = screen.validate(a, facts, p.observed.model_dump(mode="json"))
     require(view == job.result["view"], "实际页面与提议不一致，请手工核对。")
     if job.landing:

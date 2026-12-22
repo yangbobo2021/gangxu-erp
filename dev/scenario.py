@@ -10,6 +10,7 @@ from django.db import transaction
 
 from core.contracts import SHANGHAI
 from core.models import Member, Team
+from core.mandates import terms
 from modules.procurement.models import Supplier
 from modules.parties.models import Account, Agreement, Contact
 from runtime.operations import execute
@@ -80,6 +81,11 @@ def seed(passwords=None):
             login, password=passwords.get(login) if passwords else None
         )
         people[login] = Member.objects.create(team_id=team, user=user, name=name, role=role)
+    if passwords is None:
+        # Non-login test office only. An interactive office always starts without a grant.
+        person = people["su"]
+        person.read_mandate = terms(person, clock("18:00")) | {"since": clock("08:00").isoformat()}
+        person.save(update_fields=["read_mandate"])
     act(
         people["b"],
         "inquiry.register",

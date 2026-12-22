@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 """The same projections and previews serve the queue, detail page, and programmatic clients."""
 
-from core import jobs
+from core import jobs, mandates
 from core.contracts import (
     Action,
     Column,
@@ -137,6 +137,7 @@ def _review(a, p, *, owner=True):
                 sha=x.get("sha", ""),
                 current=x["status"],
                 version=x["reading"].get("version"),
+                authority=x["reading"].get("authority"),
                 contact=x.get("party", {}),
             )
             for x in docs
@@ -292,6 +293,7 @@ def confirm(a, p):
 
 ROLES = FOLLOW | {FINANCE}
 ACTIONS = (
+    mandates.DELEGATE,
     Action(
         "intake.reconcile",
         "核实转发归属",

@@ -8,7 +8,7 @@ from uuid import UUID
 
 from pydantic import Field
 
-from core import access
+from core import access, mandates
 from . import inbox, intake, buying, assistance, changes, discovery, readmodels, verification
 from modules.parties import api as parties
 from core.access import principal as principal
@@ -186,6 +186,7 @@ def identity(a):
         "members": access.colleagues(a),
         "sources": mail.available(a),
         "inbox": a.role in inbox.ROLES and mail.mailbox.configured(a),
+        "mandate": mandates.personal(a) if a.role in FOLLOW and mail.mailbox.configured(a) else None,
         "skills": list(assistance.discover(a)),
         "actions": [op.name for op in ACTIONS.values() if discovery.available_to(a, op)],
     }

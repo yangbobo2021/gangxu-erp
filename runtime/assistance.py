@@ -83,14 +83,14 @@ def start(a, body):
     require(len(request["key"]) <= 100, "请求标识过长。")
     digest = hashlib.sha256(json.dumps(request, sort_keys=True).encode()).hexdigest()
     basis, _, _ = context(a, request)
-    job = queue.enqueue(a, request, digest, basis)
+    job = queue.enqueue(a, request, digest, basis | {"authority": a.authority})
     return {"id": str(job.id), "state": job.state, "detail": job.detail}
 
 
 def check(a, job):
     allowed((a.team, a.id, a.role) == (job.team_id, job.actor_id, job.role))
     basis, skill, data = context(a, job.request, validate=job.state in {"queued", "running"})
-    require(job.scope == basis)
+    require(job.scope == (basis | {"authority": a.authority}))
     return skill, data
 
 
@@ -162,7 +162,16 @@ def format_issue(error):
     )
 
 
-def work_once(core: AgentCore):
+def _live(user, job):
+    with access.principal(user) as a:
+        current = queue.get(a, job.pk)
+        if current.state != "running":
+            return False
+        check(a, current)
+        return True
+
+
+def work_once(core: AgentCore, transport=None):
     job = queue.claim()
     if not job:
         return False
@@ -182,6 +191,9 @@ def work_once(core: AgentCore):
             )
 
         try:
+            if transport is not None:
+                transport.authorize(job, skill, data, lambda: _live(user, job))
+            require(_live(user, job))
             answer = core.propose(skill, data)
         except RejectedProposal as invalid:
             record(invalid.invocation)
@@ -189,6 +201,9 @@ def work_once(core: AgentCore):
         record(answer.invocation)
         proposals = skill.schema.model_validate(answer.data, context={"read_answer": True})
         with access.principal(user) as a:
+            job = queue.get(a, job.pk)
+            if job.state != "running":
+                return True
             check(a, job)
             try:
                 result = (

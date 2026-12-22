@@ -20,7 +20,7 @@ def principal(user):
         team = Team.objects.select_for_update().get(pk=org)
         m = Member.objects.filter(user_id=user.pk, team=team, enabled=True, user__is_active=True).first()
         allowed(m)
-        yield Actor(org, m.id, m.role, m.name, team.exercise_at or timezone.now())
+        yield Actor(org, m.id, m.role, m.name, team.exercise_at or timezone.now(), m.version)
 
 
 def active(team):
@@ -71,6 +71,7 @@ def _signature(a, name, digest, impact):
         "team": a.team,
         "role": a.role,
         "action": name,
+        "authority": a.authority,
         "payload": digest,
         "effects": impact,
     }

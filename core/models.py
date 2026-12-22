@@ -20,6 +20,8 @@ class Member(models.Model):
     name = models.CharField(max_length=60)
     role = models.CharField(max_length=24)
     enabled = models.BooleanField(default=True)
+    # One expressly limited purpose. Older members have no inferred authority.
+    read_mandate = models.JSONField(default=dict)
     version = models.PositiveIntegerField(default=1)
 
 

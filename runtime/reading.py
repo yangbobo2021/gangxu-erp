@@ -5,7 +5,7 @@ import hashlib
 import json
 import time
 
-from core import access
+from core import access, mandates
 from core.agent import RejectedProposal
 from modules.inquiry.api import demands, first
 from modules.mailroom.api import analysis
@@ -20,14 +20,24 @@ def _scope(a, r):
         for d in records
         for item in d.materials
     )
-    authorized = bool(party and "inquire" in party.get("roles", []) and active)
+    # A shared original never borrows the combined rights of different owners.
+    owners = {d.job.owner_id for d in records}
+    delegate = mandates.valid(a, next(iter(owners))) if len(owners) == 1 else {}
+    authorized = bool(delegate and party and "inquire" in party.get("roles", []) and active)
+    authorized &= all(
+        d.job.purpose == "inquiry" and (not d.inquiry_id or d.inquiry.owner_id == d.job.owner_id)
+        for d in records
+    )
     if any(m["amendment"] for d in records for m in d.materials if m["document"] == str(r.document_id)):
-        authorized &= "amend" in party.get("roles", [])
+        authorized &= "amend" in (party or {}).get("roles", [])
     return {
         "authorised": authorized,
+        "principal": delegate,
+        "owners": sorted(owners),
         "filed": any(
             m["document"] == str(r.document_id) and m["status"] == "filed"
-            for d in records for m in d.materials
+            for d in records
+            for m in d.materials
         ),
         "party_sha": hashlib.sha256(json.dumps(party, sort_keys=True).encode()).hexdigest(),
         "references": sorted({d.reference for d in records if d.reference}),
@@ -80,7 +90,7 @@ def step(team, engine, transport=None):
         )
     except Exception:
         allowed = False
-    if allowed:
+    if allowed and _permitted(team, ticket):
         try:
             answer = engine.propose(first.skill(), context)
             usage = answer.invocation

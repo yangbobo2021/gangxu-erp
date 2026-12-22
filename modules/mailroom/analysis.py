@@ -25,6 +25,9 @@ def _state(r):
         detail=r.detail,
         grant=r.grant,
         attempt=r.scope.get("attempt"),
+        principal=r.scope.get("principal", {}),
+        jobs=r.scope.get("jobs", {}),
+        owners=r.scope.get("owners", []),
         items=len(r.result.get("items", [])),
     )
 
@@ -66,9 +69,10 @@ def intact(r):
 def lease(a, r, scope):
     b = box(a)
     require(r.state == "queued")
+    r.scope = scope
     if scope.get("filed"):
         return end(r, "manual", "旧附件仅留档，未发起重复分析。"), None
-    if not b.model or r.grant != b.version or not scope["authorised"]:
+    if not b.enabled or not b.model or r.grant != b.version or not scope["authorised"]:
         return end(r, "off", "委托失效或发件身份不明确，请从原件手办。"), None
     if r.document.category != "client" or not intact(r):
         return end(r, "manual", "需复核原件和可用范围。"), None
@@ -110,7 +114,9 @@ def current(a, ticket):
 def live(a, r, scope):
     b = box(a)
     return (
-        b.model
+        scope["authorised"]
+        and b.enabled
+        and b.model
         and b.version == r.grant
         and intact(r)
         and r.scope == scope | {"attempt": r.scope["attempt"]}
