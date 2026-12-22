@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
-import {h,$,button,api} from "./ui.js";
+import {h,$,button,api,usageText} from "./ui.js";
 import {columns} from "./inquiry.js";
 const label=k=>({origin:"起运地",destination:"目的地",...columns})[k]||k;
 export const busy=r=>["queued","running"].includes(r?.state);
@@ -10,7 +10,7 @@ export function extraction(s,doc){
   return h`<div class="extraction" data-run="${run?.id||""}" data-state="${run?.state||"idle"}">
     <div class="between"><h3>助手提取</h3>${busy(run)?h`<span class="flag">处理中</span>`:button("提取候选","extract","",doc.id,"spark")}</div>
     <p role="status">${run?.detail||"仅核对本封来件与附件，不更改询价。"}</p>
-    ${run?.invocation?h`<small>${run.invocation.model} · ${run.invocation.tokens} tokens · 记录 ${run.id.slice(0,8)}</small>`:null}
+    ${run?.invocation?h`<small>${run.invocation.model} · ${usageText(run.invocation)} · 记录 ${run.id.slice(0,8)}</small>`:null}
     ${result?h`
       ${Object.entries(result.conflicts).map(([k,values])=>h`<p class="late">${label(k)}存在冲突　${values.join(" / ")}</p>`)}
       ${result.items.map((item,n)=>button(h`<b>${label(item.field)}</b><span>${item.value}</span><small>${item.source==="body"?"正文":"附件 P"+item.page}</small>`,"locate","candidate",n))}

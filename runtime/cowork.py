@@ -10,7 +10,7 @@ from pydantic import Field
 
 from core import queue
 from core.contracts import Input, Text, SHANGHAI, allowed, found, iso, require
-from . import discovery, presentation as screen
+from . import discovery, inbox, presentation as screen
 from modules.mailroom.api import mailbox
 
 
@@ -96,6 +96,12 @@ def snapshot(a, uid):
         facts["authority"] = a.authority
     if mailbox.configured(a):
         facts["channel"] = mailbox.box(a).version
+        pending = [h["link"] for h in q["holds"] if h.get("intake")]
+        if len(pending) == 1 and a.role in discovery.TOPICS["intake"].roles:
+            if demand := inbox.related(a, uid):
+                (item,) = read("intake", demand)
+                if original := inbox.pending_origin(item, q, pending[0]):
+                    facts["pending"] = original
     fingerprint = hashlib.sha256(
         json.dumps(facts, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
@@ -242,5 +248,6 @@ def land(a, body):
             "tab": view["tab"],
             "inquiry": str(job.inquiry),
             "effect": "view_only",
+            **{key: view[key] for key in ("draft", "fragment", "origin") if view.get(key)},
         },
     )

@@ -200,6 +200,7 @@ async function preview(name,data,back){
         <small>${x.quote} · ${x.purpose}</small></details>`)}
       ${p.outstanding?.length?h`<p>补件仍须核对 · ${p.outstanding.map(k=>k==="pricing"?"核价依据":label(k)).join("、")}</p>`:null}
       <p>待核 · ${p.remaining.map(label).join("、")||"无其他普通字段"}。${p.independent}</p></section>`:null}
+    ${p.outstanding?.includes("pricing")?h`<p class="in-amber">仅关联不会恢复核价。请取得较新的明确许可，在原件中逐项核实。</p>`:null}
     ${data.evidence?h`<p>核结凭据 · ${data.evidence}</p>`:null}
     <p>${data.reason}</p><small>${p.effect||"只变更所选事项，未确认前不会生效。"}</small>
     <footer>${cmd("return","返回编辑")}${cmd("confirm","确认办理","","primary","check")}</footer>

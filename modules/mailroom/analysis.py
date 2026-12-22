@@ -82,8 +82,9 @@ def lease(a, r, scope):
         return end(r, "off", detail + "未外调，请从原件手办。"), None
     if r.document.category != "client" or not intact(r):
         return end(r, "manual", "需复核原件和可用范围。"), None
-    inputs = {x["key"]: x["text"] for x in r.locations if x["text"]}
-    cells = {x["key"]: x["label"] for x in r.locations if "!" in x["label"] and x["part"]}
+    active = [x for x in r.locations if x["part"] not in scope.get("historical_parts", ())]
+    inputs = {x["key"]: x["text"] for x in active if x["text"]}
+    cells = {x["key"]: x["label"] for x in active if "!" in x["label"] and x["part"]}
     if (
         not inputs.get("body")
         or sum(len(x.encode()) for x in [*inputs.values(), *cells.values()]) > 9500

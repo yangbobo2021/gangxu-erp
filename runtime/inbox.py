@@ -1,6 +1,8 @@
 # SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 """The same projections and previews serve the queue, detail page, and programmatic clients."""
 
+import re
+
 from core import jobs, mandates
 from core.contracts import (
     Action,
@@ -425,3 +427,40 @@ COVERAGE = Topic(
 def related(a, pk):
     row = demands.visible(a).filter(inquiry_id=pk).first()
     return str(row.pk) if row else None
+
+
+def pending_origin(item, q, document):
+    """One exact, currently readable client passage. Never substitute an older signed link."""
+    if item["inquiry"] != q["id"] or item["reference"] != q["reference"]:
+        return None
+    doc = next((m for m in item["materials"] if m["document"] == document), None)
+    if (
+        not doc
+        or document not in item["available"]
+        or not doc.get("intact")
+        or doc["category"] != "client"
+    ):
+        return None
+    body = doc["original_body"]
+    excerpts = [s.strip() for s in re.split(r"[。；;！!\n]", doc["excerpt"]) if s.strip()]
+    weights = [
+        opt["quote"]
+        for opt in item["draft"]["options"]
+        if opt["document"] == document
+        and opt["field"] == "gross_kg"
+        and opt["source"] == "body"
+        and not opt["prior"]
+    ]
+    matches = [s for s in excerpts if not weights or any(w in s for w in weights)]
+    if len(matches) != 1 or len(matches[0]) > 500 or body.count(matches[0]) != 1:
+        return None
+    quote = matches[0]
+    start = body.index(quote)
+    return dict(
+        id=document,
+        subject=doc["subject"],
+        body=body,
+        received_at=doc["received_at"],
+        quote=quote,
+        fragment=dict(sha=doc["sha"], start=start, end=start + len(quote)),
+    )

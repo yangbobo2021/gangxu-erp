@@ -7,16 +7,33 @@ const categories={client:"客户来件",auto:"自动回执",forward:"内部转�
 export const freeSlots=s=>s.me.sources.filter(item=>!s.docs.some(m=>m.filename===item.name));
 const link=(id,no,label)=>h`<a href="/api/original/${id}/${no}" download>${icon("file",16)} ${label}</a>`;
 
+function pendingArticle(s,doc){
+  const {sha,start,end}=doc.fragment;
+  const body=[...doc.body];
+  return h`<article class="original" data-origin="${doc.id}" data-sha="${sha}">
+    <h3>${doc.subject}</h3><p>待核补件 · ${stamp(doc.received_at,true)} 上海</p>
+    <p class="hint caution">本次指向 ${s.q.reference}，尚未关联或采信。已暂停旧依据。</p>
+    <pre data-section="body">${body.slice(0,start).join("")}<mark>${body.slice(start,end).join("")}</mark>${body.slice(end).join("")}</pre>
+    <div class="actions"><a href="/api/intake-original/${doc.id}/0" download>${icon("file",16)} 下载原始邮件</a>
+      <a href="/inbox/${s.intake_id}">去主动收件核对</a></div>
+    <details><summary>核对指纹</summary><p>SHA-256　${sha}</p></details>
+  </article>`;
+}
+
 export function evidence(s) {
-  const current=s.docs.find(d=>d.id===s.selectedDoc)||s.docs.at(-1);
+  const pending=s.pendingSource;
+  const isPending=pending&&s.selectedDoc===pending.id;
+  const current=isPending?pending:s.docs.find(d=>d.id===s.selectedDoc)||s.docs.at(-1)||pending;
   const canEdit=s.me.sources.some(slot=>slot.name===current?.filename);
   return h`<section class="panel space">
     <div class="between"><h2>关联原件 · ${s.docs.length}</h2>
     ${freeSlots(s).length?button("关联来件","evidence-form","","mail.link","plus"):null}</div>
     ${current?h`<div class="doc-grid"><nav class="doc-nav">
+      ${pending?h`<button class="${current.id===pending.id?"chosen":""}" data-act="select-doc" data-id="${pending.id}">
+        <span>待核补件 · ${stamp(pending.received_at,true)}</span><b>${pending.subject}</b></button>`:null}
       ${s.docs.map(m=>h`<button class="${current.id===m.id?"chosen":""}" data-act="select-doc" data-id="${m.id}">
         <span>${categories[m.category]} · ${stamp(m.received_at,true)}</span><b>${m.filename}</b>${m.thread_notice?h`<small class="late">关联待核</small>`:null}</button>`)}
-      </nav><article class="original" data-origin="${current.id}">
+      </nav>${current===pending?pendingArticle(s,pending):h`<article class="original" data-origin="${current.id}">
         <h3>${current.subject}</h3><p>${current.sender} · ${stamp(current.received_at,true)} 上海</p>
         ${current.thread_notice?h`<p class="hint caution">关联待核 · ${current.thread_notice}</p>`:null}
         ${tools(s,current)}
@@ -31,7 +48,7 @@ export function evidence(s) {
         <details><summary>核对消息与指纹</summary><p>消息标识　${current.message_id}</p>
           <p>根消息　${current.root}</p><p>SHA-256　${current.sha}</p></details>
         ${canEdit?button("纠正关联","evidence-form","text","mail.unlink"):null}
-      </article></div>`:h`<div class="empty">${icon("file",36)}<h3>当前没有可见原件</h3><p>只显示当前机构、角色与演练时点可见的来件。</p></div>`}
+      </article>`}</div>`:h`<div class="empty">${icon("file",36)}<h3>当前没有可见原件</h3><p>只显示当前机构、角色与演练时点可见的来件。</p></div>`}
   </section>`;
 }
 export function evidenceForm(s,op){

@@ -15,10 +15,13 @@ from modules.parties.api import correspondent
 def _scope(a, r):
     party = correspondent(a, r.document.sender)
     records = list(demands.for_document(a, r.document_id))
-    active = any(
-        item["document"] == str(r.document_id) and item["status"] == "pending"
-        for d in records
-        for item in d.materials
+    materials = [item for d in records for item in d.materials if item["document"] == str(r.document_id)]
+    active = any(item["status"] == "pending" for item in materials)
+    # Skip a known attachment only when all related demands agree on its history.
+    archived = (
+        set.intersection(*(set(m.get("historical_parts", [])) for m in materials))
+        if materials
+        else set()
     )
     # A shared original never borrows the combined rights of different owners.
     owners = {d.job.owner_id for d in records}
@@ -28,17 +31,14 @@ def _scope(a, r):
         d.job.purpose == "inquiry" and (not d.inquiry_id or d.inquiry.owner_id == d.job.owner_id)
         for d in records
     )
-    if any(m["amendment"] for d in records for m in d.materials if m["document"] == str(r.document_id)):
+    if any(m["amendment"] for m in materials):
         authorized &= "amend" in (party or {}).get("roles", [])
     return {
         "authorised": authorized,
         "principal": delegate,
         "owners": sorted(owners),
-        "filed": any(
-            m["document"] == str(r.document_id) and m["status"] == "filed"
-            for d in records
-            for m in d.materials
-        ),
+        "filed": any(m["status"] == "filed" for m in materials),
+        **({"historical_parts": sorted(archived)} if archived else {}),
         "party_sha": hashlib.sha256(json.dumps(party, sort_keys=True).encode()).hexdigest(),
         "references": sorted({d.reference for d in records if d.reference}),
         "jobs": {str(d.pk): d.job.version for d in records},

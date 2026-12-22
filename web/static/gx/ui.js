@@ -36,6 +36,7 @@ const icons={
   file:"M14 3H5v18h14V8l-5-5z M14 3v5h5 M9 13h6 M9 17h4",
   more:"M5 12h1 M11.5 12h1 M18 12h1"
 };
+export const usageText=u=>Number.isInteger(u?.tokens)?u.tokens+" tokens":"用量待核";
 export const icon=(name,size=18)=>h`<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round"><path d="${icons[name]}"/></svg>`;
 export const brand=()=>h`<span class="brand"><img src="/assets/gx/mark.svg" width="36" height="36" alt="">港序 <span>GANGXU</span></span>`;
 export const stamp=(value,day=false)=>value ? value.slice(day?5:11,16).replace("T"," ") : "—";

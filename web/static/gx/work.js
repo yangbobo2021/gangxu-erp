@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 // Only this window can acknowledge its own rendered original. Saved history never auto-plays.
-import {api,h,$,icon,roles,stamp} from "./ui.js";
+import {api,h,$,icon,roles,stamp,usageText} from "./ui.js";
 import * as incoming from "./intake.js";
 import {cmd} from "./intake-view.js";
 
@@ -50,7 +50,7 @@ function duties(d){
     </section>`)}`:null}`;
 }
 function usage(u){
-  return u?.model?h`<small>${u.model==="fixture"?"受控替身":u.model} · ${u.tokens??"用量待查"} tokens</small>`:null;
+  return u?.model?h`<small>${u.model==="fixture"?"受控替身":u.model} · ${usageText(u)}</small>`:null;
 }
 function grouped(cards){
   const map=new Map();

@@ -100,6 +100,9 @@ def _stamp(text):
     return ""
 
 
+PRICING_PAUSE = "客户暂停或变更了报价要求，需取得新依据"
+
+
 def alerts(doc):
     if doc["sealed"]:
         return list(doc["issues"])
@@ -111,7 +114,7 @@ def alerts(doc):
     if review.needs_clarification({"body": text}):
         problems.append(review.CLARIFICATION)
     if instructions.instructions({"body": text})["pause"]:
-        problems.append("客户暂停或变更了报价要求，需取得新依据")
+        problems.append(PRICING_PAUSE)
     if doc["category"] != "client":
         problems.append("请核实原始发件人和本次指令")
     if not doc.get("party") or "inquire" not in doc["party"].get("roles", []):
@@ -194,15 +197,31 @@ def outstanding(doc, current, chosen):
         fields.add("preference")
     fields.difference_update(chosen)
     fields.update(review.unresolved(body, candidates))
+    policy = instructions.instructions(body)
+    if PRICING_PAUSE in doc["issues"] or policy["pause"]:
+        fields.add("pricing")
     if not fields and not chosen:
-        # An explicit continuation must be *later* than the original hold. Adding
-        # another hold here would make it impossible to review this very letter.
-        resuming = instructions.instructions(body)["continue"] and any(
-            "pricing" in h["fields"] and not h.get("intake") for h in current["holds"]
+        # A linked continuation is evidence, never authority. Do not make the later
+        # letter its own blocker when the earlier one is still in the intake tray.
+        resuming = policy["continue"] and any(
+            "pricing" in h["fields"] and h["received_at"] < doc["received_at"] for h in current["holds"]
         )
         if not resuming:
             fields.add("pricing")
-    return sorted(fields)
+    return unsatisfied(fields, doc["received_at"], current["checks"])
+
+
+def unsatisfied(fields, received_at, checks):
+    """Only a strictly newer signed measurement settles an earlier quantity hold."""
+    return sorted(
+        key
+        for key in fields
+        if not (
+            key in review.QUANTITIES
+            and checks.get(key, {}).get("decision") in {"accepted", "corrected"}
+            and checks[key]["received_at"] > received_at
+        )
+    )
 
 
 def weight_warning(docs, gross):
@@ -359,10 +378,21 @@ def verify(d, docs, decisions, selected, checked):
         require(selected == set(pending), "首次登记须同时核对原信和全部补件。")
     for doc in scope:
         issues = alerts(doc)
+        if d.inquiry_id and doc["intact"] and PRICING_PAUSE in issues:
+            # The only exception is to *link* a pause. Nothing in it is adopted.
+            require(
+                not any(
+                    key in checked and item["document"] == doc["document"]
+                    for key, item in decisions.get("accepted", {}).items()
+                ),
+                "暂停指令仅可关联，请从新的明确依据另核实字段。",
+            )
+            issues.remove(PRICING_PAUSE)
         require(not issues, "、".join(issues))
         require(doc["party"]["customer_code"] == d.customer_code, "客户或联系人授权已变化。")
     draft = assemble(scope, decisions)
-    require(not draft["issues"], "、".join(draft["issues"]))
+    errors = [item for item in draft["issues"] if not (d.inquiry_id and item == PRICING_PAUSE)]
+    require(not errors, "、".join(errors))
     # Stored work survives between devices. Only fields explicitly included now may take effect.
     chosen = {
         k: v

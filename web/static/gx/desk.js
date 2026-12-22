@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 // Persist the editable surface separately from the inquiry and its signed action previews.
-import {api,h,$,button,icon,notify,stamp} from "./ui.js";
-import {standard} from "./comparison.js";
+import {api,h,$,button,icon,notify,stamp,usageText} from "./ui.js";
+import {standard,shown} from "./comparison.js";
 import {editor} from "./pricing.js";
 import {busy} from "./extract.js";
 import {windowID,close as closeWork,open as workOpen} from "./work.js";
@@ -26,13 +26,13 @@ function receipt(run){
   return h`<article class="turn" data-state="${run.state}" data-id="${run.id}">
     <div class="question">${run.question}</div>
     <small>${inv?inv.model==="fixture"?"受控替身":inv.model:"任务"} · ${run.id.slice(0,8)}
-      ${inv?" · "+inv.tokens+" tokens":null}</small>
+      ${inv?" · "+usageText(inv):null}</small>
     <p role="status" class="stage">${busy(run)?icon("sync",15):icon("spark",15)}
       ${run.detail}</p>
     ${run.result?h`<div class="cards">
       ${groupedCards(run.result.cards).map(card=>h`<section>
         <div class="between"><b>${card.parts.join("　")}</b>
-        ${card.tab?button("看"+names[card.tab],card.origin?"source-go":"jump","text",card.origin||card.tab):null}</div>
+        ${card.draft?button("看草稿","see-draft","text",card.draft.id):card.tab?button("看"+names[card.tab],card.origin?"source-go":"jump","text",card.origin||card.tab):null}</div>
         ${card.lines.map(line=>h`<p>${line}</p>`)}
       </section>`)}
       ${refs.length?h`<section class="proof-links"><b>核对比选依据</b>
@@ -101,8 +101,11 @@ function readForm(){
   return f?{link:f.dataset.link,...Object.fromEntries(new FormData(f))}:null;
 }
 function view(s){
-  const layout=s.compare?.temporary?(({scope,panels,sort,columns,only})=>({scope,panels,sort,columns,only}))(s.compare):null;
-  return {tab:s.tab,layout,link:s.rate||null,marked:s.marked||[],origin:s.selectedDoc||null,
+  const layout=s.compare?.temporary?(({scope,panels,sort,columns,only,members})=>({scope,panels,sort,columns,only,members}))(s.compare):null;
+  const draft=s.tab==="drafts"&&(s.drafts.find(d=>d.id===s.draft)||s.drafts[0]);
+  const fragment=s.pendingSource?.id===s.selectedDoc?s.pendingSource?.fragment:undefined;
+  return {tab:s.tab,layout,link:s.rate||null,marked:s.marked||[],origin:s.selectedDoc||null,fragment,
+          draft:draft?{id:draft.id,sequence:draft.sequence,version:draft.version}:undefined,
           working:readForm()||s.working||null};
 }
 function inspect(s,proposed){
@@ -111,7 +114,23 @@ function inspect(s,proposed){
   if(root.dataset.inquiry!==s.q.id||root.dataset.version!==String(s.q.version)||tab!==proposed.tab)
     throw Error("页面对象发生变化，未回报成功。");
   const observed={tab,layout:null,link:null,marked:[],origin:null,working:readForm()};
-  if(tab==="sources")observed.origin=$(".original")?.dataset.origin||null;
+  if(tab==="sources"){
+    const article=$(".original",root);
+    observed.origin=article?.dataset.origin||null;
+    if(proposed.fragment){
+      const node=$("pre[data-section=body]",article), mark=$("mark",node);
+      if(!mark?.getClientRects().length||node.textContent!==s.pendingSource.body||
+         mark.textContent!==s.pendingSource.quote)throw Error("补件原文或高亮未正确显示。");
+      const start=[...node.textContent.split(mark.textContent)[0]].length;
+      observed.fragment={sha:article.dataset.sha,start,end:start+[...mark.textContent].length};
+    }
+  }
+  if(tab==="drafts"&&proposed.draft){
+    const selected=$(".draft-row[aria-pressed=true]",root), detail=$("aside[data-draft]",root);
+    if(!detail?.getClientRects().length||selected?.dataset.id!==detail.dataset.draft)
+      throw Error("选中的草稿与明细不符，未回报成功。");
+    observed.draft={id:detail.dataset.draft,sequence:Number(detail.dataset.sequence),version:Number(detail.dataset.version)};
+  }
   if(tab==="compare"){
     const picked=$(".offer[aria-pressed=true]");
     observed.link=picked?.dataset.id||null;
@@ -127,11 +146,12 @@ function inspect(s,proposed){
       observed.marked=proposed.marked;
       const layout={columns:[...offers.querySelectorAll(".offer.head [data-key]")].map(el=>el.dataset.key),
         panels:panels.map(n=>n.dataset.panel),sort:$(".filters .active",offers).dataset.id,scope:offers.dataset.scope};
-      if(proposed.layout.only){
-        const codes=[...offers.querySelectorAll(".offer[data-code]")].map(el=>el.dataset.code);
-        if(codes.length!==1||codes[0]!==proposed.layout.only)throw Error("实际行与点名范围不一致。");
-        layout.only=codes[0];
-      }
+      const codes=[...offers.querySelectorAll(".offer[data-code]")].map(el=>el.dataset.code);
+      const expected=shown(s,proposed.layout).map(row=>row.code);
+      if(codes.length!==expected.length||codes.some((k,i)=>k!==expected[i]))
+        throw Error("实际行或顺序与比选要求不一致。");
+      if(proposed.layout.only)layout.only=codes[0];
+      if(proposed.layout.members?.length)layout.members=codes;
       observed.layout=layout;
 
     }else if(s.rates.length||!$(".procurement-empty"))throw Error("比选表未能展示。");
@@ -143,6 +163,7 @@ function setView(s,v){
   s.marked=v?.marked||[];
   s.rate=v?.link;
   s.selectedDoc=v?.origin;
+  s.draft=v?.draft?.id;
   s.working=v?.working;
 }
 export function openDesk(s,newObject,basisChanged){
@@ -160,7 +181,9 @@ export function handlers(s,render,go,fail,snapshot){
     s.viewChanged=false;s.dirty=false;s.tab=v.tab;
     history.pushState({},"","/inquiries/"+s.q.id+"#"+s.tab);
     render();
-    if(innerWidth<=980&&s.assisting){
+    const exact=v.fragment?$(".original mark"):v.draft?$("aside[data-draft]"):null;
+    if(exact)exact.scrollIntoView({block:"center"});
+    else if(innerWidth<=980&&s.assisting){
       const focus=$(".writing[open]")||$(".offer[aria-pressed=true]")||$(".original")||$(".tabs");
       focus?.scrollIntoView({block:"start"});
     }else window.scrollTo(0,0);
