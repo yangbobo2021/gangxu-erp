@@ -10,7 +10,7 @@ from uuid import UUID
 from pydantic import Field, StrictBool
 
 from core.contracts import Edit, Input, Text, Version, When, iso, require
-from . import first, instructions, review
+from . import first, instructions, measurements, review
 
 
 class Choice(Input):
@@ -131,7 +131,7 @@ def options(doc):
     for item in result.get("items", []):
         if item["source"] not in texts or item["value"] not in texts[item["source"]]:
             continue
-        if item["field"] in first.MEASURES or item["field"] not in LABELS:
+        if item["field"] in measurements.MEASURES or item["field"] not in LABELS:
             continue
         if item["field"] == "ready_at":
             value = _stamp(texts[item["source"]])
@@ -170,7 +170,7 @@ def identity(item):
 
 
 def _equivalent(field, value):
-    if field in first.MEASURES:
+    if field in measurements.MEASURES:
         try:
             return Decimal(value)
         except InvalidOperation:
@@ -186,7 +186,7 @@ def weight_warning(docs, gross):
         if doc["sealed"] or doc["status"] not in ("linked", "pending"):
             continue
         labels = {v["key"]: v["label"] for v in doc["locations"]}
-        for net, key in first.net_weights(source_map(doc)):
+        for net, key in measurements.net_weights(source_map(doc)):
             evidence.append((doc["received_at"], net, position, labels[key]))
     if evidence:
         _, net, position, label = max(evidence)
@@ -211,7 +211,7 @@ def assemble(docs, decisions):
             continue
         current_at = max(c["received_at"] for c in choices)
         latest = [c for c in choices if c["received_at"] == current_at]
-        if field in first.MEASURES and len({_equivalent(field, c["value"]) for c in choices}) > 1:
+        if field in measurements.MEASURES and len({_equivalent(field, c["value"]) for c in choices}) > 1:
             unresolved = len({_equivalent(field, c["value"]) for c in latest}) > 1
             differences[field] = dict(unresolved=unresolved, candidates=choices)
             if unresolved:
@@ -246,7 +246,7 @@ def _validate_value(item, loc, doc, options, rejected):
     require(key not in rejected, "该候选已被退回，需取得新的依据。")
     if item["mode"] == "accept":
         require(match and not match["prior"], "请核对候选及其原件位置。")
-    if field in first.MEASURES:
+    if field in measurements.MEASURES:
         same = [
             c
             for c in options
@@ -357,7 +357,7 @@ def verify(d, docs, decisions, selected, checked):
         if field == "gross_kg":
             issue = weight_warning(docs, decision["value"])
             require(not issue, issue)
-        if field in first.MEASURES or field == "ready_at":
+        if field in measurements.MEASURES or field == "ready_at":
             newer = [
                 v
                 for v in active_options
