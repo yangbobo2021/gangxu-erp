@@ -208,6 +208,10 @@ def format_issue(error):
             loc = item["loc"]
             number = f"第 {loc[1] + 1} 段" if len(loc) > 1 and isinstance(loc[1], int) else "片段"
             reason = number + "缺少查询、视图操作或办理限制"
+        elif name == "sale":
+            reason = "预填售价应为纯数字，最多两位小数"
+            if item["type"] == "string_type":
+                reason += "，返回类型不符"
         elif name == "columns" and item["type"] == "too_long":
             reason = f"比选最多 {item['ctx']['max_length']} 列"
         else:

@@ -159,8 +159,15 @@ class Proposal(InquiryReview):
     prefill_code: str | None = Field(default=None, description="仅预填时，给出唯一目标方案编号")
     sale: Sale | IntegerPrice | None = Field(
         default=None,
-        description="预填售价，原话中的纯数字。不带币种、千位分隔符或单位。没有指定时省略。",
+        description="只给原话中售价的纯数字字符串，最多两位小数，不含币种或单位。未指定时省略。",
     )
+
+    @field_validator("sale", mode="before")
+    @classmethod
+    def decimal_literal(cls, value):
+        # JSON may decode a decimal amount as a number. Never round to fit the
+        # contract. Exact agreement with the question is checked separately.
+        return str(value) if type(value) is float else value
 
 
 class FullReview(InquiryReview):

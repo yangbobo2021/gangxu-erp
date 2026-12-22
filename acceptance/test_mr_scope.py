@@ -60,3 +60,20 @@ class NamedRate(TestCase):
         ):
             job, _ = self.ask(PLAN, question, "outside" + str(n))
             self.assertFalse(job.get("result", {}).get("view", {}).get("working"), question)
+
+    def test_numeric_tool_price_is_exact_and_anchored_to_the_request(self):
+        for i, price in enumerate([868.0, 868.37]):
+            text = QUESTION.replace("868", str(price) if i else "868")
+            reply, _ = self.ask(PLAN | {"sale": price}, text, "decimal-" + str(i))
+            self.assertEqual(reply["state"], "ready")
+            self.assertEqual(reply["result"]["view"]["working"]["sale"], f"{price:.2f}")
+
+    def test_invalid_or_unanchored_price_does_not_create_a_prefill(self):
+        for i, value in enumerate([868.375, 868.21, "868 USD", True, "868.000"]):
+            with self.subTest(value=value):
+                reply, _ = self.ask(PLAN | {"sale": value}, QUESTION, "invalid-" + str(i))
+                self.assertEqual(reply["state"], "failed")
+                self.assertNotIn("result", reply)
+                self.assertNotIn("868", reply["detail"])
+                if value == "868 USD":
+                    self.assertIn("纯数字", reply["detail"])
