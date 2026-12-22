@@ -8,17 +8,20 @@ export function handoff(s){
   const row=s.help.find(open);
   const canAsk=!row&&s.q.owner_id===s.me.id&&s.me.actions.includes("buy.request")&&
     !s.q.holds.length&&(!s.rates.length||s.rates.some(r=>r.eligible&&!r.checked));
+  const stale=r=>r.basis!==s.q.basis||s.q.holds.length>0||
+    r.checks.some(c=>!s.rates.some(x=>x.link===c.link&&x.checked&&x.binding===c.binding));
   const actions=row&&s.me.actions.includes("buy.respond")?
-    row.state==="offered"&&row.pending_id===s.me.id?["accept","decline"]:
-    row.state==="accepted"&&row.owner_id===s.me.id?["return","release"]:[]:[];
+    row.state==="offered"&&row.pending_id===s.me.id?stale(row)?["decline"]:["accept","decline"]:
+    row.state==="accepted"&&row.owner_id===s.me.id?stale(row)?["release"]:["return","release"]:[]:[];
   const selected=s.rates.find(x=>x.choice_version);
   if(!canAsk&&!s.help.length&&!selected)return null;
   return h`<section class="panel handoff"><div class="between"><b>对客跟进 · ${s.q.owner}</b>
     ${canAsk?button("请同事核价","help","","request","people"):null}
     ${selected?button("选用与依据","chain","text","selection","stack"):null}</div>
-    ${s.help.map((r,i)=>h`<div class="help-row">
+    ${s.help.map(r=>h`<div class="help-row">
       <span>核价 · ${r.owner}　${states[r.state]} ${r.pending} · ${stamp(r.due_at,true)} 前</span>
-      ${!i?actions.map((k,j)=>button(steps[k],"help",j?"":"primary",k)):null}
+      ${stale(r)?h`<strong>${open(r)?"核价依据已变，请退回后由对客主责重新安排。":"历史协助 · 原结果不能沿用，请按当前依据核实。"}</strong>`:null}
+      ${r===row?actions.map((k,j)=>button(steps[k],"help",j?"":"primary",k)):null}
       ${button("协助履历","chain","text","help/"+r.id)}
       ${r.checks.map(c=>h`<small>${c.code} · USD ${c.cost} · 核价回执 ${c.receipt.slice(0,8)}</small>`)}
     </div>`)}</section>`;

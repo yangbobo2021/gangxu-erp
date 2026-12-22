@@ -505,18 +505,18 @@ def revise_received(a, pk, values, documents, reason):
     holds = [h for h in q.holds if not (h.get("intake") and h["link"] in source_ids)]
     # Receiving evidence or correcting an input never signs a previous rate decision.
     for source in documents:
-        unreviewed = {o["field"] for o in adoption.options(source)} - set(values)
-        if not source["excerpt"] or unreviewed or not values:
+        unreviewed = adoption.outstanding(source, snapshot(q), values)
+        if unreviewed:
             holds.append(
                 dict(
                     link=source["link"],
                     source=source["sha"],
                     filename=source["subject"],
-                    fields=["pricing"],
+                    fields=unreviewed,
                     received_at=source["received_at"],
                     at=iso(a.at),
                     observations=[],
-                    notes={"pricing": "关联补件仍需逐项核实。"},
+                    notes={key: "关联补件仍需逐项核实。" for key in unreviewed},
                     clarification="关联补件仍需逐项核实。",
                 )
             )

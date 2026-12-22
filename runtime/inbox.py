@@ -307,7 +307,13 @@ def confirm(a, p):
         require(p.to is None, "关联原件不转责。")
         current = inquiry.read(a, d.inquiry_id)
         require(current["customer_code"] == d.customer_code and current["reference"] == d.reference)
-        guard |= dict(target=current["id"], before={k: current[k] for k in accepted})
+        guard |= dict(
+            target=current["id"],
+            before={k: current[k] for k in accepted},
+            outstanding=sorted(
+                {k for doc in sources for k in adoption.outstanding(doc, current, accepted)}
+            ),
+        )
         inquiry.Register.model_validate(
             {k: current[k] for k in inquiry.Register.model_fields if k != "to"} | accepted
         )

@@ -178,6 +178,33 @@ def _equivalent(field, value):
     return value
 
 
+def outstanding(doc, current, chosen):
+    """Keep a field discrepancy distinct from an unknown instruction or an actual pause."""
+    if not doc["excerpt"]:
+        return ["pricing"]
+    candidates = [x for x in options(doc) if not x["prior"]]
+    fields = {
+        x["field"]
+        for x in candidates
+        if x["field"] in current["missing"]
+        or _equivalent(x["field"], x["value"]) != _equivalent(x["field"], current[x["field"]])
+    }
+    body = {"body": doc["excerpt"]}
+    if review.changes_transfer(body, candidates):
+        fields.add("preference")
+    fields.difference_update(chosen)
+    fields.update(review.unresolved(body, candidates))
+    if not fields and not chosen:
+        # An explicit continuation must be *later* than the original hold. Adding
+        # another hold here would make it impossible to review this very letter.
+        resuming = instructions.instructions(body)["continue"] and any(
+            "pricing" in h["fields"] and not h.get("intake") for h in current["holds"]
+        )
+        if not resuming:
+            fields.add("pricing")
+    return sorted(fields)
+
+
 def weight_warning(docs, gross):
     if gross is None:
         return ""

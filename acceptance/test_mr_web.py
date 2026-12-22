@@ -180,3 +180,41 @@ class OneDesk(Browser):
                 other.goto(self.live_server_url + "/inquiries/" + uid + "#compare")
                 expect(other.locator(".offer[data-code]")).to_have_count(1)
                 expect(other.locator(".writing [name=sale]")).to_have_value("891.70")
+
+    def test_completed_help_is_not_current_after_amendment(self):
+        from dev.journey import offered, make_drafts, row
+        from dev.scenario import act, attach
+        from .test_adopt import edit
+
+        def setup():
+            uid, _ = offered(self.people)
+            seller, buyer = self.people["lin"], self.people["zhou"]
+            pk = act(
+                seller,
+                "buy.request",
+                edit(row(seller, uid), to=buyer.id, due_at=clock("14:30").isoformat()),
+            )["object"]
+
+            def respond(decision, version):
+                act(
+                    buyer,
+                    "buy.respond",
+                    dict(id=pk, version=version, decision=decision, reason="核对两家报价"),
+                )
+
+            respond("accept", 1)
+            make_drafts(self.people, uid)
+            respond("return", 2)
+            return uid
+
+        uid = self.db(setup)
+        self.login("lin")
+        p = self.p
+        p.goto(self.live_server_url + "/inquiries/" + uid + "#compare")
+        expect(p.locator(".help-row")).to_contain_text("已交回")
+        expect(p.locator(".help-row")).not_to_contain_text("历史协助")
+        self.db(lambda: clock("11:30", advance=True))
+        self.db(lambda: attach(self.people["lin"], uid, 10))
+        p.reload()
+        expect(p.locator(".help-row")).to_contain_text("历史协助")
+        expect(p.locator(".help-row")).to_contain_text("627.60")

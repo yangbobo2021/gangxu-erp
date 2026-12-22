@@ -198,6 +198,7 @@ async function preview(name,data,back){
       ${p.reuse.map(x=>h`<details><summary>${x.label} · ${text(x.field,x.value)} · ${x.reviewer}</summary>
         <p>${s.item.materials.find(m=>m.document===x.document)?.subject} · ${x.source} · v${x.source_version}</p>
         <small>${x.quote} · ${x.purpose}</small></details>`)}
+      ${p.outstanding?.length?h`<p>补件仍须核对 · ${p.outstanding.map(k=>k==="pricing"?"核价依据":label(k)).join("、")}</p>`:null}
       <p>待核 · ${p.remaining.map(label).join("、")||"无其他普通字段"}。${p.independent}</p></section>`:null}
     ${data.evidence?h`<p>核结凭据 · ${data.evidence}</p>`:null}
     <p>${data.reason}</p><small>${p.effect||"只变更所选事项，未确认前不会生效。"}</small>
