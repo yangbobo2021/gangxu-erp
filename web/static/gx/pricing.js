@@ -45,7 +45,7 @@ export function drafts(s){
       <div class="between minor-title"><h2>客户版校对</h2><small>仅供内部使用</small></div>
       <pre class="wrap customer-copy">${chosen.customer_text}</pre>
     </section>
-    <aside class="panel space" data-draft="${chosen.id}">
+    <aside class="panel space" data-draft="${chosen.id}" data-version="${chosen.version}" data-sequence="${chosen.sequence}">
       <h2>${chosen.code} · 第 ${chosen.sequence} 版</h2>
       ${!chosen.current?h`<p class="hint caution">仅保留历史。查看当前回价并重新核实后再起草。</p>`:null}
       <div class="price"><small>预计毛利 · USD</small><strong>${chosen.profit}</strong><span>　${chosen.margin_pct}%</span></div>

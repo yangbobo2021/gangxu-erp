@@ -25,6 +25,7 @@ def page(a, body):
         "events": [],
         "party": None,
         "docs": [],
+        "pendingSource": None,
         "extractions": {},
         "rates": [],
         "drafts": [],
@@ -43,6 +44,7 @@ def page(a, body):
         facts, basis = cowork.snapshot(a, uid)
         response["desk"] = cowork.state(a, uid, basis) | {"records": cowork.history(a, uid, basis)}
         response["events"] = operations.events(a, {"kind": "inquiry", "object": uid})["events"]
+        response["pendingSource"] = facts.get("pending")
         for key in ("docs", "rates", "drafts"):
             response[key] = facts[key]
         if "party.confirm" in me["actions"]:

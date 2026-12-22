@@ -13,7 +13,7 @@ from pydantic import AliasChoices, Field, StringConstraints, field_validator, mo
 from pydantic.json_schema import SkipJsonSchema
 
 from core.agent import Skill
-from core.contracts import SELL, LEAD, Input, Text, allowed, found, require
+from core.contracts import SELL, LEAD, Input, Text, Version, allowed, found, require
 
 Tab = Literal["summary", "compare", "sources", "drafts", "history"]
 Task = Literal[
@@ -226,12 +226,26 @@ class Working(Input):
     reason: str = Field(default="", max_length=240)
 
 
+class DraftFocus(Input):
+    id: UUID
+    sequence: Version
+    version: Version
+
+
+class Fragment(Input):
+    sha: str = Field(pattern=r"^[a-f0-9]{64}$")
+    start: int = Field(strict=True, ge=0)
+    end: Version
+
+
 class View(Input):
     tab: Tab
     layout: Layout | None = None
     link: UUID | None = None
     marked: list[UUID] = Field(default=[], max_length=10)
     origin: UUID | None = None
+    fragment: Fragment | None = Field(default=None, exclude_if=lambda v: v is None)
+    draft: DraftFocus | None = Field(default=None, exclude_if=lambda v: v is None)
     working: Working | None = None
 
 
@@ -266,7 +280,19 @@ def validate(a, facts, view):
     if view["link"]:
         found(rows.get(view["link"]))
     require(set(view["marked"]) <= set(rows))
-    if view["origin"]:
+    if focus := view.get("draft"):
+        allowed("drafts" in facts["tabs"])
+        require(
+            view["tab"] == "drafts"
+            and any(all(d[k] == v for k, v in focus.items()) for d in facts["drafts"]),
+            "当前草稿与拟查看的版本不一致。",
+        )
+    if piece := view.get("fragment"):
+        doc = facts.get("pending")
+        require(
+            doc and view["origin"] == doc["id"] and piece == doc["fragment"], "补件指向或片段已变化。"
+        )
+    elif view["origin"]:
         require(view["origin"] in {m["id"] for m in facts["docs"]})
     w = view["working"]
     if w:
@@ -485,6 +511,25 @@ def comparison_scope(question, plan):
     return "all", True
 
 
+def draft_focus(facts, scope, plan):
+    """Bind a request to one real draft, regardless of ordering or layout."""
+    drafts = [d for d in facts["drafts"] if not scope or d["link"] in {r["link"] for r in scope}]
+    if not drafts:
+        return None
+    if len(scope) == 1:
+        statement = " ".join(g.part for g in plan.goals if "open" in g.tasks or "arrange" in g.tasks)
+        editions = set(re.findall(r"第\s*(\d+)\s*版", statement))
+        if editions:
+            drafts = [d for d in drafts if str(d["sequence"]) in editions]
+            require(len(drafts) == 1, "未能唯一确定所要查看的草稿版本。")
+        elif re.search(r"(?:打开|查看|切到|看)[^，。！？]{0,18}(?:上一版|旧稿|旧版)", statement):
+            drafts = sorted(drafts, key=lambda d: d["sequence"], reverse=True)[1:2]
+            require(drafts, "没有可核实的上一版。")
+        else:
+            drafts.sort(key=lambda d: d["sequence"], reverse=True)
+    return {k: drafts[0][k] for k in ("id", "sequence", "version")}
+
+
 def decide(a, facts, request, plan, prior):
     plan, gaps = bind_goals(request["question"], plan)
     tasks = {task for item in plan.goals for task in item.tasks}
@@ -622,22 +667,40 @@ def decide(a, facts, request, plan, prior):
                 "valid_before": "",
                 "reason": "",
             }
-    origin = None
-    if tab == "sources":
-        docs = facts["docs"]
-        origin = (
-            focus[0]["link"]
-            if focus
-            else next((d["id"] for d in reversed(docs) if d["category"] == "client"), None)
-        )
-        if not origin:
-            gaps.append("当前没有可定位的原件。")
+    scoped = named_rates(
+        " ".join(g.part for g in plan.goals if {"open", "arrange", "changes"} & set(g.tasks)), rows
+    )
+    asked = named_rates(" ".join(g.part for g in plan.goals if "open" in g.tasks), rows)
+    selected_draft = draft_focus(facts, asked or scoped, plan) if tab == "drafts" else None
+    if tab == "drafts" and scoped and not selected_draft:
+        gaps.append("点名方案没有可核对的草稿。")
+        tab = "summary"
+    # Do not silently fall back to an unrelated linked letter for a pending amendment.
+    pending = None
+    source = (
+        focus[0]["link"]
+        if focus
+        else next((d["id"] for d in reversed(facts["docs"]) if d["category"] == "client"), None)
+    )
+    waiting = any(h.get("intake") for h in q["holds"])
+    if waiting and not focus and ("source" in tasks or tab == "sources"):
+        pending = facts.get("pending")
+        source = pending["id"] if pending else None
+        if not source:
+            gaps.append("待核来件没有唯一可见的原文片段，请由本票负责人到主动收件核实。")
+            if tab == "sources":
+                tab = "summary"
+    origin = source if tab == "sources" else None
+    if tab == "sources" and not origin:
+        gaps.append("当前没有可定位的原件。")
     view = View(
         tab=tab,
         layout=layout,
         link=current["link"] if current else None,
         marked=[r["link"] for r in focus] if layout else [],
         origin=origin,
+        fragment=pending["fragment"] if pending and origin else None,
+        draft=selected_draft,
         working=work,
     )
     checked = validate(a, facts, view.model_dump(mode="json"))
@@ -674,6 +737,10 @@ def decide(a, facts, request, plan, prior):
                     subjects = rows
                 for rate in subjects:
                     compared[rate["link"]] = rate
+            if task == "changes":
+                subjects = (
+                    [] if _ALL_ROWS.search(intent.part) else named_rates(intent.part, rows) or scoped
+                )
             if task == "arrange":
                 if layout:
                     order = {"cost": "总成本", "days": "预计天数"}[layout["sort"]]
@@ -688,18 +755,24 @@ def decide(a, facts, request, plan, prior):
                 lines.insert(0, "未找到独立的行筛选要求，未应用筛选。以下核对本票全部回价。")
             if task == "open":
                 destination = tab
-            target = (
-                focus[0]["link"]
-                if focus
-                else next((d["id"] for d in reversed(facts["docs"]) if d["category"] == "client"), None)
-            )
+            if task == "source" and waiting and not focus:
+                if pending:
+                    lines = [
+                        f"待核补件指向 {reference}，未替换正式值。",
+                        pending["subject"] + " · " + pending["fragment"]["sha"][:12],
+                        "原文「" + pending["quote"] + "」",
+                    ]
+                else:
+                    destination = None
+                    lines = ["有未关联来件，无法唯一定位当前可见的原文。"]
             cards.append(
                 {
                     "part": intent.part,
                     "kind": task,
                     "lines": lines,
                     "tab": destination,
-                    "origin": target if task == "source" else origin if task == "open" else None,
+                    "origin": source if task == "source" else origin if task == "open" else None,
+                    **({"draft": selected_draft} if destination == "drafts" and selected_draft else {}),
                 }
             )
     references = comparison_sources(facts, compared.values()) if compared else []
@@ -779,8 +852,8 @@ def explain(task, a, facts, focus, work):
     if notes:
         condition += "。" + "。".join(notes)
     if task == "compare":
-        rows = facts["rates"]
-        lines = [f"{condition}。共 {len(rows)} 份，{sum(r['eligible'] for r in rows)} 份可核价。"]
+        label = "本次范围共" if len(focus) != len(facts["rates"]) else "共"
+        lines = [f"{condition}。{label} {len(focus)} 份，{sum(r['eligible'] for r in focus)} 份可核价。"]
         for r in focus:
             verdict = (
                 ("已选用" if r["selected"] else "已核价" if r["checked"] else "可核价")
@@ -796,13 +869,22 @@ def explain(task, a, facts, focus, work):
         return lines, "compare"
     if task == "changes":
         current = [
-            f"{condition}。毛重 {q['gross_kg']} kg，要求版本 {q['basis']}，待核变动 {len(q['holds'])} 项。"
+            f"{q['reference']} · {condition}。毛重 {q['gross_kg']} kg，要求版本 {q['basis']}，待核变动 {len(q['holds'])} 项。"
         ]
         for d in facts["drafts"]:
+            if focus and not any(r["link"] == d["link"] for r in focus):
+                continue
             state = "当前有效" if d["current"] else "历史不可沿用"
             current.append(
                 f"{d['code']} 第 {d['sequence']} 版 · {state} · 采购 {d['cost']} · 预计毛利 USD {d['profit']}"
             )
+            if diff := d["delta"]:
+                current.append(
+                    f"{d['code']} 第 {d['sequence']} 版较上一版 · USD "
+                    f"成本变化 {Decimal(diff['cost']):+.2f} · 预计毛利变化 {Decimal(diff['profit']):+.2f}"
+                )
+        if len(current) == 1:
+            current.append("没有可核对的草稿。")
         return current, "drafts"
     if not work:
         return ["暂无预填。请指定一份已核价的回价，由主责销售或主管核对。"], "compare"

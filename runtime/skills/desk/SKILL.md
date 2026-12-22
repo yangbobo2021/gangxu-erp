@@ -10,6 +10,7 @@ question 是完整原话。parts 已按本轮顺序逐段编号。goals 必须�
 open 打开本票，owner 查对客责任、交接和有效的采购核价经办人，follow 今日本人待跟进，compare 查当前比选、成本、资格及待核原因，source 定位依据，how 说明操作步骤与供应商询价范围，changes 查毛重变化和各供应商所有版本的草稿、采购成本、预计毛利、旧稿是否有效，prefill 预填，readback 回读手改。
 unsupported 只用于用户主动要求做、却没有相应能力的独立事项。办理限制由系统保证，禁止把限制或可查内容标作 unsupported。只请求回答该段必需的任务，避免重复。
 tab 按本轮明确指定的页面选择，内部草稿对应 drafts，采购比选对应 compare，责任履历对应 history。
+核对新来件指向和原话时用 source，最后打开原件时 tab 为 sources。只定位某版草稿用 open 和 drafts，前后差额用 changes，不用 prefill。不要把其他供应商的焦点带入原件定位。
 tab 是最后展示的页面，compare 可同时呈现列表 offers、费用 costs、原件条款 terms、预填。仅需核对单份完整原件时用 sources。按需要选 panels、columns、sort。columns 包含 code 在内最多 6 列，只用 fields 里的键或 status。要点较多时把详细内容交给明细面板，保留每项问题对应的 tasks。不要将业务事实作为工具参数名。
 询问资格、差异、条件和排除原因时用 compare 逐份核实，保留全部回价。资格判断不改变显示范围。上一轮筛选、当前焦点、手改及预填不缩小本轮核对范围。
 客户刚改变中转条件或询问哪些方案能用时，按 compare 核对资格并列出 transfer 与 issues，按 changes 核对旧稿。核对补证时保留 terms 面板。仅依据已经核实的 transfer_policy，不可据用户提问、价格或预计天数推断资格。

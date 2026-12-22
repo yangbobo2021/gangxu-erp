@@ -32,7 +32,7 @@ function receipt(run){
     ${run.result?h`<div class="cards">
       ${groupedCards(run.result.cards).map(card=>h`<section>
         <div class="between"><b>${card.parts.join("　")}</b>
-        ${card.tab?button("看"+names[card.tab],card.origin?"source-go":"jump","text",card.origin||card.tab):null}</div>
+        ${card.draft?button("看草稿","see-draft","text",card.draft.id):card.tab?button("看"+names[card.tab],card.origin?"source-go":"jump","text",card.origin||card.tab):null}</div>
         ${card.lines.map(line=>h`<p>${line}</p>`)}
       </section>`)}
       ${refs.length?h`<section class="proof-links"><b>核对比选依据</b>
@@ -102,7 +102,10 @@ function readForm(){
 }
 function view(s){
   const layout=s.compare?.temporary?(({scope,panels,sort,columns,only,members})=>({scope,panels,sort,columns,only,members}))(s.compare):null;
-  return {tab:s.tab,layout,link:s.rate||null,marked:s.marked||[],origin:s.selectedDoc||null,
+  const draft=s.tab==="drafts"&&(s.drafts.find(d=>d.id===s.draft)||s.drafts[0]);
+  const fragment=s.pendingSource?.id===s.selectedDoc?s.pendingSource?.fragment:undefined;
+  return {tab:s.tab,layout,link:s.rate||null,marked:s.marked||[],origin:s.selectedDoc||null,fragment,
+          draft:draft?{id:draft.id,sequence:draft.sequence,version:draft.version}:undefined,
           working:readForm()||s.working||null};
 }
 function inspect(s,proposed){
@@ -111,7 +114,23 @@ function inspect(s,proposed){
   if(root.dataset.inquiry!==s.q.id||root.dataset.version!==String(s.q.version)||tab!==proposed.tab)
     throw Error("页面对象发生变化，未回报成功。");
   const observed={tab,layout:null,link:null,marked:[],origin:null,working:readForm()};
-  if(tab==="sources")observed.origin=$(".original")?.dataset.origin||null;
+  if(tab==="sources"){
+    const article=$(".original",root);
+    observed.origin=article?.dataset.origin||null;
+    if(proposed.fragment){
+      const node=$("pre[data-section=body]",article), mark=$("mark",node);
+      if(!mark?.getClientRects().length||node.textContent!==s.pendingSource.body||
+         mark.textContent!==s.pendingSource.quote)throw Error("补件原文或高亮未正确显示。");
+      const start=[...node.textContent.split(mark.textContent)[0]].length;
+      observed.fragment={sha:article.dataset.sha,start,end:start+[...mark.textContent].length};
+    }
+  }
+  if(tab==="drafts"&&proposed.draft){
+    const selected=$(".draft-row[aria-pressed=true]",root), detail=$("aside[data-draft]",root);
+    if(!detail?.getClientRects().length||selected?.dataset.id!==detail.dataset.draft)
+      throw Error("选中的草稿与明细不符，未回报成功。");
+    observed.draft={id:detail.dataset.draft,sequence:Number(detail.dataset.sequence),version:Number(detail.dataset.version)};
+  }
   if(tab==="compare"){
     const picked=$(".offer[aria-pressed=true]");
     observed.link=picked?.dataset.id||null;
@@ -144,6 +163,7 @@ function setView(s,v){
   s.marked=v?.marked||[];
   s.rate=v?.link;
   s.selectedDoc=v?.origin;
+  s.draft=v?.draft?.id;
   s.working=v?.working;
 }
 export function openDesk(s,newObject,basisChanged){
@@ -161,7 +181,9 @@ export function handlers(s,render,go,fail,snapshot){
     s.viewChanged=false;s.dirty=false;s.tab=v.tab;
     history.pushState({},"","/inquiries/"+s.q.id+"#"+s.tab);
     render();
-    if(innerWidth<=980&&s.assisting){
+    const exact=v.fragment?$(".original mark"):v.draft?$("aside[data-draft]"):null;
+    if(exact)exact.scrollIntoView({block:"center"});
+    else if(innerWidth<=980&&s.assisting){
       const focus=$(".writing[open]")||$(".offer[aria-pressed=true]")||$(".original")||$(".tabs");
       focus?.scrollIntoView({block:"start"});
     }else window.scrollTo(0,0);
