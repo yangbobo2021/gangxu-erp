@@ -332,6 +332,7 @@ def verify(a, p, doc, docs, *, amendment):
             # check_quantities has already ruled out contradictory peer evidence.
             keys = [k for k in keys if k not in accepted or k not in review.QUANTITIES]
         else:
+            keys = adoption.unsatisfied(keys, issue["received_at"], {k: checked[k] for k in accepted})
             require(not set(keys).intersection(p.accept), "请先按客户新来件核实变化。")
         if keys:
             holds.append(instructions.remaining(issue, keys))
@@ -509,6 +510,14 @@ def revise_received(a, pk, values, documents, reason):
     for source in documents:
         unreviewed = adoption.outstanding(source, snapshot(q), values)
         if unreviewed:
+            notes = {
+                key: "请取得明确恢复核价的来件，再逐项核实。"
+                if key == "pricing"
+                else "请取得明确数量，再逐项核实。"
+                if key in review.QUANTITIES
+                else "关联补件仍需逐项核实。"
+                for key in unreviewed
+            }
             holds.append(
                 dict(
                     link=source["link"],
@@ -518,8 +527,8 @@ def revise_received(a, pk, values, documents, reason):
                     received_at=source["received_at"],
                     at=iso(a.at),
                     observations=[],
-                    notes={key: "关联补件仍需逐项核实。" for key in unreviewed},
-                    clarification="关联补件仍需逐项核实。",
+                    notes={key: notes[key] for key in unreviewed},
+                    clarification="".join(dict.fromkeys(notes.values())),
                 )
             )
     return _update(
@@ -595,11 +604,19 @@ def carry(a, q, evidence, materials, reason, *, linked=None):
                 amendment=doc["amendment"],
             )
     if linked:
+        checks = {x["field"]: target.checks[x["field"]] for x in evidence}
+        holds = []
+        for h in q.holds:
+            if h.get("intake"):
+                holds.append(h)
+            elif remaining := adoption.unsatisfied(h["fields"], h["received_at"], checks):
+                holds.append(instructions.remaining(h, remaining))
         return _update(
             q,
             reason,
             ",".join(sorted(x["document"] for x in evidence)),
             basis=q.basis + 1,
+            holds=holds,
             checks=target.checks,
         )()
     return review.missing(target.checks)

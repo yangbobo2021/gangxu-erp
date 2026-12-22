@@ -210,7 +210,7 @@ function editor(s){
   return h`<form id="in-edit" data-inbox="review">
     ${d.inquiry?h`<section class="in-scope"><strong>本次关联</strong>
       ${d.materials.map((doc,i)=>doc.status==="pending"&&!doc.sealed?h`<label class="in-check"><input type="checkbox" name="original" value="${doc.document}" ${d.available.length===1?"checked":""}>${number(i)} · ${doc.subject}</label>`:null)}
-      <small>只修改勾选的字段。仅关联原件时，询价原值保留。</small></section>`:null}
+      <small>只修改勾选的字段。暂停指令只关联原件，不勾选字段。收到明确恢复来件后关联，再到原件页单独核实恢复。</small></section>`:null}
     <div class="in-flex in-note"><span>${d.inquiry?"逐项选择要修改的值":"勾选已核实的字段"}</span>
       ${cmd("check-all","选用有值项","","in-small")}</div>
     ${Object.keys(d.draft.labels).map(k=>fieldRow(d,k))}
