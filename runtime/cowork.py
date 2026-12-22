@@ -214,8 +214,11 @@ def context(a, req, *, validate=True):
         "focus": [r["code"] for r in facts["rates"] if r["link"] == view.get("link")],
         "can_prefill": screen.can_edit(a, q),
     }
+    can_filter = bool(screen.filter_evidence(data["parts"]))
+    if not can_filter and (members := screen.displayed(req["tab"], view)):
+        data["displayed"] = members
     skill = screen.skill(
-        editable=data["can_prefill"], can_filter=bool(screen.filter_evidence(data["parts"]))
+        editable=data["can_prefill"], can_filter=can_filter, can_follow="displayed" in data
     )
     return scope, skill, data
 
