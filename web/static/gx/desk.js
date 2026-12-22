@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 // Persist the editable surface separately from the inquiry and its signed action previews.
-import {api,h,$,button,icon,notify,stamp} from "./ui.js";
-import {standard} from "./comparison.js";
+import {api,h,$,button,icon,notify,stamp,usageText} from "./ui.js";
+import {standard,shown} from "./comparison.js";
 import {editor} from "./pricing.js";
 import {busy} from "./extract.js";
 import {windowID,close as closeWork,open as workOpen} from "./work.js";
@@ -26,7 +26,7 @@ function receipt(run){
   return h`<article class="turn" data-state="${run.state}" data-id="${run.id}">
     <div class="question">${run.question}</div>
     <small>${inv?inv.model==="fixture"?"受控替身":inv.model:"任务"} · ${run.id.slice(0,8)}
-      ${inv?" · "+inv.tokens+" tokens":null}</small>
+      ${inv?" · "+usageText(inv):null}</small>
     <p role="status" class="stage">${busy(run)?icon("sync",15):icon("spark",15)}
       ${run.detail}</p>
     ${run.result?h`<div class="cards">
@@ -101,7 +101,7 @@ function readForm(){
   return f?{link:f.dataset.link,...Object.fromEntries(new FormData(f))}:null;
 }
 function view(s){
-  const layout=s.compare?.temporary?(({scope,panels,sort,columns,only})=>({scope,panels,sort,columns,only}))(s.compare):null;
+  const layout=s.compare?.temporary?(({scope,panels,sort,columns,only,members})=>({scope,panels,sort,columns,only,members}))(s.compare):null;
   return {tab:s.tab,layout,link:s.rate||null,marked:s.marked||[],origin:s.selectedDoc||null,
           working:readForm()||s.working||null};
 }
@@ -127,11 +127,12 @@ function inspect(s,proposed){
       observed.marked=proposed.marked;
       const layout={columns:[...offers.querySelectorAll(".offer.head [data-key]")].map(el=>el.dataset.key),
         panels:panels.map(n=>n.dataset.panel),sort:$(".filters .active",offers).dataset.id,scope:offers.dataset.scope};
-      if(proposed.layout.only){
-        const codes=[...offers.querySelectorAll(".offer[data-code]")].map(el=>el.dataset.code);
-        if(codes.length!==1||codes[0]!==proposed.layout.only)throw Error("实际行与点名范围不一致。");
-        layout.only=codes[0];
-      }
+      const codes=[...offers.querySelectorAll(".offer[data-code]")].map(el=>el.dataset.code);
+      const expected=shown(s,proposed.layout).map(row=>row.code);
+      if(codes.length!==expected.length||codes.some((k,i)=>k!==expected[i]))
+        throw Error("实际行或顺序与比选要求不一致。");
+      if(proposed.layout.only)layout.only=codes[0];
+      if(proposed.layout.members?.length)layout.members=codes;
       observed.layout=layout;
 
     }else if(s.rates.length||!$(".procurement-empty"))throw Error("比选表未能展示。");

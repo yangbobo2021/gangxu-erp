@@ -203,7 +203,13 @@ def format_issue(error):
     for item in error.errors(include_url=False, include_input=False):
         name = next((p for p in reversed(item["loc"]) if p in labels), None)
         if item["type"] == "extra_forbidden":
-            reason = "含未声明的参数"
+            loc = item["loc"]
+            prefix = (
+                f"第 {loc[1] + 1} 段"
+                if len(loc) > 1 and loc[0] == "goals" and isinstance(loc[1], int)
+                else ""
+            )
+            reason = prefix + "含未声明的参数"
         elif name == "tasks" and item["type"] in {"missing", "too_short"}:
             loc = item["loc"]
             number = f"第 {loc[1] + 1} 段" if len(loc) > 1 and isinstance(loc[1], int) else "片段"

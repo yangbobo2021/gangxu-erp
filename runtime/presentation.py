@@ -46,7 +46,7 @@ class Goal(Input):
     tasks: list[Task] = Field(
         min_length=1,
         max_length=12,
-        description="每段必选。表格、筛选、排序、焦点和面板用 arrange，禁止代办用 no_execution，保留编辑用 keep_draft。可多选。",
+        description="仅含 part 和 tasks。表格、筛选、排序、焦点和面板用 arrange，禁止代办用 no_execution，保留编辑用 keep_draft。可多选。",
     )
 
     @model_validator(mode="before")
@@ -74,6 +74,8 @@ class TableOptions(Input):
 class Layout(TableOptions):
     scope: RowFilter = "all"
     only: Text | None = None
+    # Omitted for old single-row and full-table snapshots.
+    members: list[Text] = Field(default=[], max_length=10, exclude_if=lambda values: not values)
 
 
 class RowRestriction(Input):
@@ -94,7 +96,9 @@ class InquiryReview(TableOptions):
         description="资格核对用 all，含不可用原因。仅当用户明确要求排除其他行时，提供筛选对象和原话。",
     )
     goals: list[Goal] = Field(
-        min_length=1, max_length=12, description="逐个分配 parts 的全部编号，每个恰好一次，按原序。"
+        min_length=1,
+        max_length=12,
+        description="按原序分配全部编号，每个恰好一次。每项只有 part 和 tasks。筛选等参数放在工具顶层。",
     )
     tab: Tab = "summary"
     codes: list[str] = Field(
@@ -244,6 +248,20 @@ def validate(a, facts, view):
             picked = [r for r in facts["rates"] if r["code"] == code]
             require(len(picked) == 1 and view["link"] == picked[0]["link"])
             require(set(view["marked"]) <= {view["link"]})
+        if members := layout.get("members"):
+            require(not layout.get("only") and 2 <= len(set(members)) == len(members))
+            eligible = layout["scope"]
+            selected = [
+                r
+                for r in facts["rates"]
+                if r["code"] in members
+                and (eligible == "all" or r["eligible"] == (eligible == "eligible"))
+            ]
+            keys = {r["link"] for r in selected}
+            require(len(selected) == len(members) and {r["code"] for r in selected} == set(members))
+            require(
+                view["link"] in keys and set(view["marked"]) <= keys, "实际选中的回价不在点名范围内。"
+            )
     rows = {r["link"]: r for r in facts["rates"]}
     if view["link"]:
         found(rows.get(view["link"]))
@@ -334,11 +352,46 @@ def explicit_single(plan, rows):
             r"^\s*(?:请)?(?:只|仅)(?:给我)?(?:看|显示|列出|保留|展示)\s*([甲乙丙]|[a-zA-Z]+-\d+)(?![0-9a-zA-Z-])",
             goal.part,
         )
-        if name and not re.search(r"全部|所有|每一", goal.part):
+        if name and not goal.part.rstrip().endswith("、") and not _ALL_ROWS.search(goal.part):
             matched = named_rates(goal.part, rows)
             if len(matched) == 1 and matched == named_rates(name[1], rows):
                 return matched[0]
     return None
+
+
+_ALL_ROWS = re.compile(r"(?:全部|所有|每(?:一|份|行|个|家)|全体|整张表|全表)")
+_MARK = re.compile(r"(?:高亮|标出|标记|突出|焦点|聚焦|点亮)")
+_TOGETHER = re.compile(
+    r"(?:对[照比]|比较|并[排列]|一起|同[屏表]|列出|[摆放]到|按(?:成本|时效)|排序|[只仅](?:看|留|展示|显示|保留))"
+)
+
+
+def named_display(plan, rows):
+    """Keep explicit row sets, emphasis and editing independent. No provider-supplied IDs."""
+    members, marks = [], []
+    # A list linked by the Chinese item separator may occupy multiple tool parts.
+    text, tasks = "", set()
+    for goal in plan.goals:
+        text += goal.part
+        tasks.update(goal.tasks)
+        if text.rstrip().endswith("、"):
+            continue
+        clause, kinds = text, tasks
+        text, tasks = "", set()
+        if not kinds.intersection({"arrange", "compare"}) or re.search(
+            r"不要|不必|不用|别|禁止|无需", clause
+        ):
+            continue
+        mark = _MARK.search(clause)
+        naming = clause[: mark.start()] if mark else clause
+        if mark:
+            marks.extend(r for r in named_rates(clause[mark.end() :], rows) if r not in marks)
+        candidates = named_rates(naming, rows)
+        if len(candidates) < 2 or _ALL_ROWS.search(naming) or not _TOGETHER.search(naming):
+            continue
+        require(not members or candidates == members, "本次包含不同的并列范围，请分别核对。")
+        members = candidates
+    return members, marks
 
 
 def draft_target(plan, question, rows, marked):
@@ -459,19 +512,34 @@ def decide(a, facts, request, plan, prior):
     scope, ignored_filter = comparison_scope(request["question"], plan)
     matching = [r for r in rows if scope == "all" or r["eligible"] == (scope == "eligible")]
     answer_all = isinstance(restriction, RowRestriction) and restriction.answer == "all"
-    selected = explicit_single(plan, rows)
-    if selected:
-        require(selected in matching, "点名对象与筛选范围不符。")
-        matching = [selected]
+    single = explicit_single(plan, rows)
+    group, highlights = named_display(plan, rows)
+    if single:
+        require(not group and single in matching, "点名对象与筛选范围不符。")
+        matching = [single]
+    if group:
+        require(all(row in matching for row in group), "指定回价与筛选条件冲突。")
+        matching = sorted(
+            group,
+            key=lambda r: (
+                not r["eligible"],
+                Decimal(r.get(plan.sort) or 0) if r["eligible"] else r["code"],
+            ),
+        )
     comparison = rows if answer_all else matching
     focus = []
     for code in dict.fromkeys(plan.codes):
         matches = [r for r in rows if r["code"] == code]
         require(len(matches) == 1, "回价编号不存在或有歧义。")
         focus.extend(matches)
-    if selected:
+    if single:
         require(not focus or focus == matching, "展示范围与点名不一致。")
-        focus = [selected]
+        focus = [single]
+    if highlights:
+        require(all(row in matching for row in highlights), "突出项不在指定的回价范围内。")
+        focus = highlights
+    elif group and len(focus) > 1:
+        focus = []
     keep_draft = "keep_draft" in tasks
     wants_draft = "prefill" in tasks and not keep_draft
     if ignored_filter and wants_draft:
@@ -493,12 +561,14 @@ def decide(a, facts, request, plan, prior):
     current = None
     shown = []
     if tab == "compare":
-        cols = list(dict.fromkeys(["code", *plan.columns]))
+        # The code column already includes the supplier label.
+        cols = list(dict.fromkeys(["code", *(k for k in plan.columns if k != "supplier")]))
         require(len(cols) <= 6)
         layout = {
             "columns": cols,
             "scope": scope,
-            "only": selected["code"] if selected else None,
+            "only": single["code"] if single else None,
+            "members": [r["code"] for r in matching] if group else [],
             "sort": plan.sort,
             "panels": list(dict.fromkeys(["offers", *plan.panels])),
         }
@@ -544,7 +614,7 @@ def decide(a, facts, request, plan, prior):
             gaps.append("目标方案不在本次比选中或尚未核价，未预填。")
         elif not gaps:
             current = target
-            if target not in focus:
+            if not highlights and target not in focus:
                 focus.append(target)
             work = {
                 "link": target["link"],
@@ -579,6 +649,7 @@ def decide(a, facts, request, plan, prior):
     if tab != "compare":
         # Only the comparison has a customizable table. Other tabs use their own return link.
         operations["arrange"] = "open"
+    prior_subject = []
     for intent in plan.goals:
         entries = [operations.get(t, t) for t in intent.tasks]
         for task in dict.fromkeys(entries):
@@ -588,7 +659,16 @@ def decide(a, facts, request, plan, prior):
             subjects = focus
             if task in {"compare", "owner"}:
                 named = named_rates(intent.part, rows)
-                subjects = named or (comparison if task == "compare" or selected else rows)
+                if _ALL_ROWS.search(intent.part) and group:
+                    subjects = rows
+                    prior_subject = []
+                elif named:
+                    subjects = named
+                    prior_subject = named if len(named) == 1 else []
+                elif group:
+                    subjects = prior_subject or comparison
+                else:
+                    subjects = comparison if task == "compare" or single else rows
             if task == "compare":
                 if ignored_filter:
                     subjects = rows
@@ -597,8 +677,8 @@ def decide(a, facts, request, plan, prior):
             if task == "arrange":
                 if layout:
                     order = {"cost": "总成本", "days": "预计天数"}[layout["sort"]]
-                    selected = f"当前查看 {current['code']}" if current else "未选中任何行"
-                    lines = [f"比选显示 {len(shown)} 份，按{order}排序，{selected}。"]
+                    pointer = f"当前查看 {current['code']}" if current else "未选中任何行"
+                    lines = [f"比选显示 {len(shown)} 份，按{order}排序，{pointer}。"]
                 else:
                     lines = ["当前没有可用的比选表。"]
                 destination = "compare" if "compare" in facts["tabs"] else None

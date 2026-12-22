@@ -9,7 +9,9 @@ export const standard={title:"供应商比选",columns:["code","cost","days","tr
 export const focused=s=>s.rates.find(r=>r.link===s.rate)||s.rates[0];
 
 export function shown(s,view=standard){
-  const selected=s.rates.filter(r=>(!view.only||r.code===view.only)&&(view.scope==="all"||(view.scope==="eligible"?r.eligible:!r.eligible)));
+  const selected=s.rates.filter(r=>(!view.only||r.code===view.only)&&
+    (!view.members?.length||view.members.includes(r.code))&&
+    (view.scope==="all"||(view.scope==="eligible"?r.eligible:!r.eligible)));
   return selected.sort((a,b)=>Number(b.eligible)-Number(a.eligible)||
       (a.eligible&&b.eligible?Number(a[view.sort])-Number(b[view.sort]):a.code.localeCompare(b.code)));
 }
