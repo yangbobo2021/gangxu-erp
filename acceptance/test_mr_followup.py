@@ -94,3 +94,37 @@ class FollowUp(TestCase):
             self.assertEqual(r["state"], "failed")
             self.assertNotIn("result", r)
         self.assertEqual(self.use(cowork.resume, dict(inquiry=self.uid))["view"], self.view)
+
+    def test_layout_and_buyer_in_separate_parts(self):
+        req = dict(
+            inquiry=self.uid,
+            intent="plan",
+            key=uuid4().hex,
+            tab="compare",
+            question="售价不要动。这里的两家分别要几天，负责核价的是谁？",
+            revision=self.state["revision"],
+            basis=self.state["basis"],
+        )
+        pk = self.use(assistance.start, req)["id"]
+        data = proposal(
+            [("", ["keep_draft"]), ("", ["arrange"]), ("", ["owner"])],
+            codes=[],
+            displayed_part="Q2",
+            columns=["code", "supplier", "days", "checked_by"],
+            sort="days",
+        )
+        self.assertTrue(assistance.work_once(Observe(data)))
+        job = self.use(assistance.progress, dict(id=pk))
+        self.assertEqual(job["state"], "ready")
+        r = job["result"]
+        self.assertFalse(r["unanswered"])
+        self.assertEqual(r["view"]["layout"]["members"], ["B-29", "A-71"])
+        self.assertEqual(r["view"]["working"], self.view["working"])
+        times = str([c["lines"] for c in r["cards"] if "几天" in c["part"]])
+        owners = str([c["lines"] for c in r["cards"] if "谁" in c["part"]])
+        for s in ("2 天", "4 天", "B-29", "A-71"):
+            self.assertIn(s, times)
+        for s in ("核价经办人", "B-29", "A-71"):
+            self.assertIn(s, owners)
+        self.assertNotIn("C-03", str(r))
+        self.assertEqual(Receipt.objects.count(), self.before)
