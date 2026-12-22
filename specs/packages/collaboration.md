@@ -59,6 +59,10 @@
 
 当用户核对时限时，系统应在对应问题下逐项给出当前范围内可核实的完整期限和下次复查时点，区分业务日与跨日时点 [[collaboration-8](#collaboration-8)]。
 
+### collaboration-20
+
+当本人明确要求定位当前一封原件时，系统应在不办理正式操作的前提下独立核对落点，区分禁止办理、独立的未支持请求及限制定位的条件，遇到漏段、联合办理、定位条件不明或禁止切换时保持原页 [[collaboration-8](#collaboration-8)] [[collaboration-10](#collaboration-10)]。
+
 ## 验证
 
 ### collaboration-12
@@ -84,3 +88,7 @@
 ### collaboration-19
 
 当多个事项跨午夜且复查与到期不同步时，集成验收应按来件时间逐问比对期限、复查和选定范围 [[collaboration-18](#collaboration-18)]。
+
+### collaboration-21
+
+当用户同时提出原文定位、连续限制和其他请求时，集成验收应逐段核对限制与缺口、两处可见原文、页面回执及未变化的业务事实 [[collaboration-20](#collaboration-20)]。
