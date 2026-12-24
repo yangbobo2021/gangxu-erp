@@ -8,13 +8,19 @@ export const day=value=>stamp(value,true);
 export const stateText={price:"待定价",hold:"待复核",priced:"内部稿已存",returned:"核价已交回",
   offered:"送选待接",accepted:"选稿中",stale:"送选待处理",sentback:"已退回销售",selected:"内部选用完成",historical:"历史选用"};
 
+export function reviewLink(s){
+  if(!s.review_state)return null;
+  const label={rates:s.q.owner_id===s.me.id?"核对内部售价":"查看核价交回进度",
+    returned:"查看送选退回原因",done:"查看选用记录"}[s.review_state]||"回到指定稿办理";
+  return h`<a class="review-link" href="/decisions/${s.q.id}">${label}</a>`;
+}
 const edition=(o,d)=>o.label+"第 "+d.sequence+" 版";
 const match=(d,r)=>d.options.find(o=>o.link===r.scope.link)||{...r.scope,label:r.scope.code,supplier:"送选时记录"};
 const terms=d=>d.transfer==="缺直飞证明"?"直飞未证实，不能向客户承诺直飞。":d.transfer==="需要中转"?"该方案需要中转，不能承诺直飞。":d.transfer;
 const back=()=>action("返回修改","revise");
 const confirm=label=>action(label,"commit","primary","","check");
 const cancel=()=>action("取消","cancel");
-const reasonField=(label,value="")=>h`<label>${label}<textarea name="reason" maxlength="240" required rows="2">${value}</textarea></label>`;
+const reasonField=(label,value="")=>h`<label>${label}<textarea name="reason" aria-label="${label}" maxlength="240" required rows="2">${value}</textarea></label>`;
 
 export function draftSummary(o,d,send=false,proof=true,unsent=false){
   return h`<section class="price-editor summary-draft">
@@ -84,14 +90,29 @@ export function handoff(s){
       ${!finished&&(!returned||seller)?action("查看交接记录","history","text","","file"):null}`;
 }
 
+const phase=(r,e)=>e.version===1?"指定送选":e.version===r.version&&r.outcome?r.outcome:"接手选稿";
+
+export function reviewHistory(s){
+  const r=s.review_log;
+  if(!r)return null;
+  return h`<section class="panel space" aria-label="内部送选履历">
+    <div class="between"><h2>内部送选 · ${r.scope.code} 第 ${r.scope.sequence} 版</h2>${reviewLink(s)}</div>
+    <p>${r.requester} 指定 ${r.reviewer} 选稿 · ${day(r.due_at)} 前交回 · 客户由 ${s.q.owner} 跟进</p>
+    <ol class="timeline">${[...r.events].reverse().map(e=>h`<li>
+      <div class="between"><strong>${e.actor} · ${phase(r,e)}</strong><small>${day(e.at)}</small></div>
+      <p>${e.reason}</p><small>回执 ${e.receipt}</small></li>`)}
+    ${r.previous.map(v=>h`<li><strong>此前 · ${v.code} 第 ${v.sequence} 版 · ${v.outcome}</strong>
+      <p>${v.actor} · ${v.reason}</p><small>${day(v.at)} · 回执 ${v.receipt}</small></li>`)}</ol>
+    </section>`;
+}
+
 export function trail(d){
   const r=d.review,x=r.scope;
-  const label=e=>e.version===1?"指定送选":e.version===r.version&&r.outcome?r.outcome:"接手选稿";
   modal(r.state==="done"?"内部选用回执":"交接记录",h`<div class="decision-proof">
     <h3>${d.reference} · ${x.code} 第 ${x.sequence} 版</h3>
     <p>${+x.gross_kg} kg · 售价 USD ${x.sale} · 成本 ${x.cost} · 预计毛利 ${x.profit}</p>
     <p>${terms(x)}　${day(r.due_at)} 前交回</p>
-    ${[...r.events].reverse().map(e=>h`<section class="trail-step"><b>${e.actor} · ${label(e)}</b>
+    ${[...r.events].reverse().map(e=>h`<section class="trail-step"><b>${e.actor} · ${phase(r,e)}</b>
       <p>${e.reason}</p><small>${day(e.at)} · 回执 ${e.receipt}</small></section>`)}
     <section class="trail-step"><b>改价依据</b><p>${x.draft_reason}</p>
       <small>存稿回执 ${x.draft_receipt}</small><small>核价回执 ${x.check_receipt}</small>
@@ -150,7 +171,7 @@ export function respond(s,key,reason){
       accept?"接手后由你判断是否选用，尚未选择任何稿。":"本次不选用，原稿不变。"+data.reason;
     return h`${draftSummary(match(d,r),ticket.scope,false,false)}
       <p>${note}</p><p>${day(ticket.due_at)} 前交回 · ${d.owner} 仍对客负责。</p>
-      ${pick?h`<label class="selection-reason">选用理由<textarea rows="2" required maxlength="240" name="pick_reason">${data.reason}</textarea></label>`:null}
+      ${pick?h`<label class="selection-reason">选用理由<textarea aria-label="选用理由" rows="2" required maxlength="240" name="pick_reason">${data.reason}</textarea></label>`:null}
       <footer>${accept||pick?cancel():back()}${confirm("确认"+name)}</footer>`;
   }];
 }

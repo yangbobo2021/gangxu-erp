@@ -141,7 +141,36 @@ function original(s,id){
   const doc=s.docs.find(x=>x.id===id);
   if(!doc)return h`<p>当前无权查看或没有匹配原件，请重新核实。</p>`;
   return h`<div class="decision-original"><b>${doc.subject}</b><small>${day(doc.received_at)} · ${doc.sender}</small>
-    <pre>${doc.body}</pre><a download href="/api/original/${doc.id}/0">下载邮件原件</a></div>`;
+    <pre>${doc.body}</pre>
+    ${doc.parts.map(part=>h`<details><summary>${part.name} · 核对附件</summary>
+      <pre>${part.text}</pre><a download href="/api/original/${doc.id}/${part.number}">下载此附件</a></details>`)}
+    <a download href="/api/original/${doc.id}/0">下载邮件原件</a></div>`;
+}
+
+// Show only accepted versions backed by the corresponding, still visible mail.
+async function origin(s){
+  const history=await api("events",{kind:"inquiry",object:s.item.inquiry});
+  if(s!==app)return;
+  if(history.events.at(-1)?.version!==s.q.version)throw Error("询价已变化，请先刷新核对。");
+  const links=new Map();
+  function include(check,label){
+    if(!check||!["accepted","corrected"].includes(check.decision))return;
+    const doc=s.docs.find(m=>m.id===check.link&&m.sha===check.source&&m.version===check.link_version);
+    if(!doc)return;
+    if(!links.has(doc.id))links.set(doc.id,new Set());
+    links.get(doc.id).add(label);
+  }
+  const now=s.q.checks.gross_kg;
+  if(now)include(now,"本次核定 · "+Number(now.value)+" kg");
+  for(const event of history.events.reverse()){
+    const check=event.after.checks?.gross_kg;
+    if(check&&check.link!==now?.link)include(check,"此前核定 · "+Number(check.value)+" kg");
+  }
+  include(s.q.checks.preference,"客户运输要求");
+  modal("客户原件 · 重量与运输要求",h`<div class="weight-sources">
+    ${!now||!links.has(now.link)?h`<p>当前毛重缺少可访问的核定原件，请重新核实。</p>`:null}
+    ${[...links].map(([id,titles])=>h`<section><h3>${[...titles].join("　/　")}</h3>${original(s,id)}</section>`)}
+    </div>`);
 }
 
 function originalDialog(s,id){modal("当时核价依据",original(s,id));}
@@ -213,6 +242,7 @@ function synchronize(s,discard=false){
 }
 
 async function previewSave(s,f){
+  if(f.elements.sale.readOnly)return;
   const values=Object.fromEntries(new FormData(f));
   const edit=s.generation;
   if(s.conflict)return refused(s,Error("本票或其他设备的手改已变化。"),true);
@@ -319,19 +349,43 @@ async function reload(s){
 
 // Keep a waiting person informed. Never replace a form, a pending confirmation or an open source.
 function canWatch(s){
-  return app===s&&s.item&&!document.hidden&&!s.editor&&!s.dirty&&!s.comparing&&
+  return app===s&&s.item&&!document.hidden&&!s.dirty&&!s.conflict&&(s.editor||!s.comparing)&&
     !$("#sheet[open]")&&!$(".decision-main details[open]");
+}
+function showRemote(s,data){
+  const d=data.item,r=d.review;
+  if(data.desk.revision===s.desk.revision&&data.desk.basis===s.desk.basis&&
+     d.state===s.item.state&&r?.receipt===s.item.review?.receipt)return;
+  const progress={offered:"已送选，"+r?.reviewer+"待接手",accepted:r?.reviewer+"正在选稿",
+    selected:r?.reviewer+"已内部选用",sentback:"本次已退回销售",stale:"送选依据已变化"};
+  const note=(progress[d.state]||(d.state==="priced"&&!data.desk.view?.working?
+    "另一端已保存内部稿":"另一端或业务依据已变化"))+" · 这里保留本机输入。";
+  if(s.syncText===note)return;
+  syncStatus(s,note);
+  if(r&&r.receipt!==s.item.review?.receipt){
+    // Preserve the local values for comparison but retire the actions on this stale form.
+    const form=$("#price-form");
+    for(const input of form.querySelectorAll("input"))input.readOnly=true;
+    $(".decision-row",form)?.remove();
+    $(".decision-lead").innerHTML=h`<div class="decision-kicker">${r.scope.code} 第 ${r.scope.sequence} 版 · 最新进度</div>
+      <h1>${progress[d.state]||stateText[d.state]}</h1>
+      <p>下方仅保留本机原输入供对照。请打开最新进度核对指定稿和责任。</p>`;
+    $(".decision-status").outerHTML=receipt(data);
+    form.querySelector("[data-synced]").innerHTML=h`<span>${progress[d.state]||stateText[d.state]}</span>
+      ${action("查看最新进度","readCurrent","primary","","sync")}`;
+  }else $("[data-synced]")?.insertAdjacentHTML("beforeend",action("查看最新进度","readCurrent","text","","sync"));
 }
 async function watch(s){
   clearTimeout(timer);
-  const mine=epoch;
+  const mine=epoch,edit=s.generation;
   try{
     if(!canWatch(s))return;
     const data=await api("board",{inquiry:s.item.inquiry});
-    if(epoch!==mine||!canWatch(s))return;
+    if(epoch!==mine||edit!==s.generation||!canWatch(s))return;
     if(data.item.seller!==s.item.seller||data.actor!==s.me.id)return window.location.reload();
     const changed=JSON.stringify(data.item)!==JSON.stringify(s.item)||data.desk.revision!==s.desk.revision;
-    if(changed)install(s,data);
+    if(s.editor)showRemote(s,data);
+    else if(changed)install(s,data);
     else {s.at=data.at;const clock=$(".decision-bread>div:last-child span");if(clock)clock.textContent="上海　"+day(s.at);}
     if($("[data-wait-error]"))$("[data-wait-error]").textContent="";
   }catch(e){
@@ -348,7 +402,7 @@ async function choose(s,key,id){
   const d=s.item,o=d?.options.find(x=>x.link===id);
   switch(key){
     case "inspect":return refused(s,Error("本票或其他设备的手改已变化。"),true);
-    case "readCurrent":await reload(s);$("#sheet").close();return;
+    case "readCurrent":s.comparing=false;await reload(s);$("#sheet").close();return;
     case "retry":return synchronize(s);
     case "history":return trail(d);
     case "original":return originalDialog(s,id);
@@ -356,7 +410,7 @@ async function choose(s,key,id){
     case "accept":case "pick":return preview(s,...respond(s,key));
     case "revise":s.staged=null;return s.revise();
     case "basis":return o?basis(s,o):originalDialog(s,id);
-    case "origin":return modal("客户原件 · 重量与运输要求",h`${[...new Set([s.q.checks.gross_kg?.link,s.q.checks.preference?.link])].filter(Boolean).map(i=>original(s,i))}`);
+    case "origin":return origin(s);
     case "evidence":return modal("核价交回 · "+d.checker,h`<div class="decision-proof">
        <p>${day(d.checked_at)}　当前计费条件按本票最新确认结果判断。</p>
        ${d.checks.map(c=>h`<h3>${c.code}　USD ${c.cost}</h3><small>核价回执 ${c.receipt}</small>${action("原始回价","basis","text",c.link)}`)}

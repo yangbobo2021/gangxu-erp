@@ -67,6 +67,8 @@
 .price-editor input,.decision-form input,.decision-form select,.decision-form textarea{background:white;font-size:15px;min-height:42px}
 .price-editor [name=sale]{font-size:18px;font-weight:600;color:#125f55}
 .price-editor [data-synced]{font-size:13px}
+.price-editor input[readonly]{background:var(--soft);color:var(--muted);cursor:text}
+.price-editor [data-synced]:has(.primary){display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between}
 .price-editor .decision-row{margin:14px 0 0}
 [data-estimate]{display:flex;align-items:center;justify-content:space-between;background:#103e3c;color:white;border-radius:12px;padding:14px 18px;margin-block:17px;gap:12px}
 [data-estimate]>div{flex:1;min-width:0}
@@ -174,3 +176,8 @@
 .resolve-change span,.resolve-change b,.resolve-change small{display:block;margin:0 0 5px}
 .resolve-change>div:last-child{background:#edf8f3;color:#115f54}
 .resolve-change p,.resolve-change span{font-size:13px}
+
+.weight-sources section+section{border-top:1px solid var(--line);padding-top:16px}
+.weight-sources h3{color:var(--sea)}
+.decision-original details{margin-bottom:10px}
+.decision-original small{display:block}

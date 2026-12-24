@@ -31,6 +31,9 @@ def page(a, body):
         "drafts": [],
         "desk": None,
         "help": [],
+        "review_state": None,
+        "review_log": None,
+        "requires_review": False,
     }
     if current and me["inbox"]:
         response["intake_id"] = inbox.related(a, current["id"])
@@ -38,7 +41,12 @@ def page(a, body):
         uid = current["id"]
         if a.role in COST:
             response["requires_review"] = reviews.protected(a, uid)
-            response["can_review"] = decisions.involved(a, uid)
+            assignment = next(decisions.assignments(a, uid), None)
+            if assignment:
+                review = assignment[2]
+                response["review_state"] = review.job.state if review else "rates"
+                if review:
+                    response["review_log"] = decisions.review_history(a, review, current["owner_id"])
             response["help"] = [
                 helpdesk.snapshot(h)
                 for h in helpdesk.records(a).filter(inquiry=uid).order_by("-job__opened_at")

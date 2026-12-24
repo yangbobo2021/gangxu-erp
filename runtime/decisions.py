@@ -84,7 +84,9 @@ def options(q, offers, h, drafts):
     return results
 
 
-def handoff(a, q, drafts, h, r, work):
+def review_history(a, r, owner_id):
+    """Expose the same receipt trail to authorized participants on both surfaces."""
+    allowed(a.id in (r.reviewer_id, owner_id))
     events = access.history(a, "draft_review", str(r.job_id))["events"]
     latest = events[-1]
     info = reviews.snapshot(r) | {k: latest[k] for k in ("receipt", "at", "actor", "reason")}
@@ -94,7 +96,7 @@ def handoff(a, q, drafts, h, r, work):
     info["instruction"] = events[0]["reason"]
     info["previous"] = []
     for old in reviews.records(a).filter(inquiry=r.inquiry, pk__lt=r.pk).order_by("-pk"):
-        if a.id not in (old.reviewer_id, old.requester_id, q["owner_id"]):
+        if a.id not in (old.reviewer_id, old.requester_id, owner_id):
             continue
         result = access.history(a, "draft_review", str(old.job_id))["events"][-1]
         info["previous"].append(
@@ -106,6 +108,11 @@ def handoff(a, q, drafts, h, r, work):
                 **{k: result[k] for k in ("receipt", "at", "actor", "reason")},
             )
         )
+    return info
+
+
+def handoff(a, q, drafts, h, r, work):
+    info = review_history(a, r, q["owner_id"])
     if r.job.state == "done":
         selected = any(d["id"] == r.scope["draft"] and d["selected"] for d in drafts)
         return ("selected" if selected else "historical"), info

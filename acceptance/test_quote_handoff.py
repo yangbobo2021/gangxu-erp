@@ -40,7 +40,7 @@ class DecisionHandoff(Browser):
     def send(self, label):
         self.button(f"送选{label}第 2 版")
         expect(self.p.get_by_label("选用人", exact=True)).to_have_value(str(self.people["zhou"].pk))
-        self.p.get_by_label("给选用人的说明").fill("仅判断这份内部稿，请核对时效")
+        self.p.get_by_label("给选用人的说明", exact=True).fill("仅判断这份内部稿，请核对时效")
         self.button("预览送选")
         expect(self.p.locator("dialog")).to_contain_text("周明")
         self.assertEqual(
@@ -99,6 +99,16 @@ class DecisionHandoff(Browser):
             expect(p.locator("dialog")).to_contain_text("内部毛利与时效取舍")
             expect(p.locator("dialog")).to_contain_text("采用已核时效，不承诺直飞")
             self.button("关闭", p)
+            p.goto(self.live_server_url + "/inquiries/" + self.uid + "#history")
+            log = p.get_by_role("region", name="内部送选履历")
+            expect(log).to_contain_text("B-29 第 2 版")
+            expect(log).to_contain_text("林悦 · 指定送选")
+            expect(log).to_contain_text("周明 · 接手选稿")
+            expect(log).to_contain_text("采用已核时效，不承诺直飞")
+            expect(log).to_contain_text(str(receipt.id))
+            self.shot("history-" + str(p.viewport_size["width"]), p)
+            log.get_by_role("link", name="查看选用记录").click()
+            expect(p.locator("h1")).to_contain_text("已选用乙第 2 版")
 
         def evidence():
             self.assertEqual(Selection.objects.get().facts["code"], "B-29")
@@ -150,6 +160,11 @@ class DecisionHandoff(Browser):
         self.assertEqual(self.before, self.db(self.unchanged))
 
     def test_standard_views_cannot_approve_or_switch_drafts(self):
+        self.review.goto(self.live_server_url + "/inquiries/" + self.uid + "#compare")
+        expect(self.review.get_by_role("link", name="查看核价交回进度")).to_be_visible()
+        expect(self.review.get_by_role("link", name="回到指定稿办理")).to_have_count(0)
+        self.review.get_by_role("link", name="查看核价交回进度").click()
+        expect(self.review.locator("h1")).to_contain_text("核价已交回")
         self.save("B-29", "乙", "881")
         self.send("乙")
         self.accept()
@@ -190,3 +205,51 @@ class DecisionHandoff(Browser):
         expect(self.p.get_by_label("内部售价（USD）")).to_have_value("904.21")
         self.assertEqual(self.db(lambda: Draft.objects.count()), 3)
         self.assertFalse(self.db(lambda: Job.objects.filter(purpose="draft_review").exists()))
+
+    def test_weight_history_shows_clarification_without_leaving_the_decision(self):
+        for page in (self.p, self.review):
+            self.button("改重原文", page)
+            panel = page.get_by_role("dialog")
+            for line in (
+                "本次核定 · 245 kg",
+                "此前核定 · 125 kg",
+                "客户运输要求",
+                "2026-12-29 09:00",
+                "120 kg",
+                "直达优先",
+            ):
+                expect(panel).to_contain_text(line)
+            expect(panel).not_to_contain_text("6 箱印刷品")
+            self.assertEqual(panel.get_by_role("link", name="下载邮件原件").count(), 3)
+            panel.get_by_text("weights.txt · 核对附件").click()
+            expect(panel.get_by_text("TOTAL: 125 kg")).to_be_visible()
+            self.shot("weight-proof-" + str(page.viewport_size["width"]), page)
+            self.button("关闭", page)
+            expect(page.locator("h1")).to_be_visible()
+
+    def test_open_desktop_preserves_input_but_no_longer_claims_unsent_after_phone_handoff(self):
+        self.button("调整 B-29 售价")
+        price = self.p.get_by_label("内部售价（USD）")
+        price.fill("917.93")
+        expect(self.p.locator("[data-synced]")).to_contain_text("本人编辑已同步")
+        phone = self.new_page(390, 844)
+        self.login("lin", phone)
+        expect(phone.get_by_label("内部售价（USD）")).to_have_value("917.93")
+        self.button("预览保存", phone)
+        self.button("确认保存乙稿", phone)
+        self.button("送选乙第 2 版", phone)
+        self.button("预览送选", phone)
+        self.button("确认送选", phone)
+        expect(phone.locator("h1")).to_have_text("等待周明接手")
+        expect(self.p.locator("[data-synced]")).to_contain_text("周明待接手", timeout=9000)
+        expect(self.p.locator("[data-synced]")).not_to_contain_text("未送选")
+        expect(price).to_have_value("917.93")
+        expect(price).not_to_be_editable()
+        expect(self.p.locator(".decision-status")).to_contain_text("送选待接")
+        expect(self.p.locator("h1")).to_contain_text("周明待接手")
+        expect(self.p.get_by_role("button", name="预览保存")).to_have_count(0)
+        self.shot("desktop-new-progress")
+        self.button("查看最新进度")
+        expect(self.p.locator("h1")).to_have_text("等待周明接手")
+        self.assertEqual(self.before, self.db(self.unchanged))
+        self.assertFalse(self.db(lambda: Selection.objects.exists()))
