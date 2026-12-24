@@ -57,6 +57,8 @@ def fields(a, t):
 
 
 def available_to(a, op):
+    if op.name == "draft.submit" and not procurement.reviews.accepting():
+        return False
     return a.role in op.roles and (not op.name.startswith("intake.") or mail.mailbox.configured(a))
 
 

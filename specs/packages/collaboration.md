@@ -95,6 +95,10 @@
 
 当送选进展变化时，系统应按本人权限在原工作项显示当前责任、期限、正式稿版、下一决定或结果回执，区分内部选用和未履行的客户回复，不传递私人输入。
 
+### collaboration-34
+
+当升级或暂停送选时，系统应保留旧记录和在途责任 [[collaboration-27](#collaboration-27)]，阻止暂停后新送选及撤表丢失既有交接。
+
 ## 验证
 
 ### collaboration-12
@@ -140,3 +144,7 @@
 ### collaboration-33
 
 当旧入口、他稿、双端重交或中途故障干预选用时，集成验收应对照实际作用、未选版本和唯一事务 [[collaboration-28](#collaboration-28)]，另核停权、过期、改重或替补时失效与恢复 [[collaboration-29](#collaboration-29)]。
+
+### collaboration-35
+
+当核对升级和暂停送选时，集成验收应比对历史回执、恢复后的在途工作和已有记录的回退保护 [[collaboration-34](#collaboration-34)]。

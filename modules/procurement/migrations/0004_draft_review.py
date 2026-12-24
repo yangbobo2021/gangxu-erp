@@ -1,6 +1,16 @@
 # SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 import django.db.models.deletion
 from django.db import migrations, models
+from django.db.migrations.exceptions import IrreversibleError
+
+
+def guard_rollback(apps, schema_editor):
+    # In the same migration transaction as DROP. A writer cannot race this check.
+    with schema_editor.connection.cursor() as cursor:
+        cursor.execute("LOCK TABLE procurement_draftreview IN ACCESS EXCLUSIVE MODE")
+        cursor.execute("SELECT 1 FROM procurement_draftreview LIMIT 1")
+        if cursor.fetchone():
+            raise IrreversibleError("已有指定稿送选，请保留当前表与回执，使用完整备份恢复。")
 
 
 class Migration(migrations.Migration):
@@ -42,4 +52,5 @@ class Migration(migrations.Migration):
                 "permissions": [("decide_draft", "独立确认指定内部稿")],
             },
         ),
+        migrations.RunPython(migrations.RunPython.noop, guard_rollback),
     ]

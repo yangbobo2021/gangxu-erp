@@ -145,6 +145,7 @@ def rows(a, pk=None):
             dict(
                 inquiry=q["id"],
                 review=review,
+                accepting=reviews.accepting(),
                 reviewers=list(reviews.qualified(a).exclude(pk=a.id).values("id", "name"))
                 if seller
                 else [],
@@ -173,8 +174,8 @@ def rows(a, pk=None):
     return sorted(results, key=lambda x: (x["due_at"] or "z", x["inquiry"]))
 
 
-KEYS = "inquiry reference customer owner seller version basis state checker checked_at receipt options due_at replied_at route gross_kg preference transfer_policy service checks review reviewers next_check"
-LABELS = "询价 客户参考 客户 对客主责 本人定价 当前版本 本票依据 当前环节 核价人 交回时间 交回回执 比选明细 回复期限 已回复时间 航线 毛重 客户原话 中转要求 服务范围 核价凭据 送选记录 可送选人 对客复查"
+KEYS = "inquiry reference customer owner seller version basis state checker checked_at receipt options due_at replied_at route gross_kg preference transfer_policy service checks review reviewers next_check accepting"
+LABELS = "询价 客户参考 客户 对客主责 本人定价 当前版本 本票依据 当前环节 核价人 交回时间 交回回执 比选明细 回复期限 已回复时间 航线 毛重 客户原话 中转要求 服务范围 核价凭据 送选记录 可送选人 对客复查 可新送选"
 TOPIC = Topic(
     "decisions",
     "我的工作项",

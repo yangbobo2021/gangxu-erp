@@ -118,9 +118,16 @@ def draft(a, p):
             and datetime.fromisoformat(w["valid_before"]).replace(tzinfo=SHANGHAI) == p.valid_before,
             "当前内容与同步的编辑不一致。",
         )
+    impact = plan.impact.copy()
     if desk:
-        return Plan(plan.title, plan.impact | {"edit_revision": desk.revision}, plan.apply)
-    return plan
+        impact["edit_revision"] = desk.revision
+    latest = procurement.reviews.records(a).filter(inquiry=p.id, scope__link=str(p.link)).last()
+    if latest:
+        impact["review_job"] = str(latest.job_id)
+        impact["review_version"] = latest.job.version
+        if latest.job.state in ("offered", "accepted"):
+            impact["notice"] = "保存新版本会让当前送选失效，需重新交办。"
+    return Plan(plan.title, impact, plan.apply)
 
 
 def drafts(a, pk):

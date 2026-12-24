@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
+from django.conf import settings
 from django.db.models import Q
 
 from core import access, jobs
@@ -36,6 +37,10 @@ class Submit(Edit):
 
 class Respond(Edit):
     decision: Literal["accept", "decline", "return", "recall"]
+
+
+def accepting():
+    return not settings.GX_DRAFT_REVIEW_PAUSED
 
 
 def qualified(a):
@@ -166,6 +171,7 @@ def _bound(a, q, drafts, h, draft):
 
 def submit(a, p, q, drafts, h, deadline):
     allowed(a.id == q["owner_id"] and a.id != p.to)
+    require(accepting(), "维护期间暂停新送选。可保留稿件或继续办理在途送选。")
     require(p.version == q["version"])
     target = qualified(a).filter(pk=p.to).first()
     allowed(target)

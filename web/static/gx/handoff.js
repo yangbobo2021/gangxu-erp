@@ -30,12 +30,12 @@ export function draftSummary(o,d,send=false,proof=true,unsent=false){
 
 export function saved(s,again=false){
   const d=s.item,current=d.options.filter(o=>o.current);
-  const allowed=d.reviewers.length>0;
+  const allowed=d.accepting&&d.reviewers.length>0;
   const seen=new Set(d.review?[d.review.scope.draft,...d.review.previous.map(v=>v.draft)]:[]);
   return h`${again?h`<h3 class="again">重新安排</h3>`:h`<div class="decision-lead">
       <div class="decision-kicker">${icon("check",16)} <span>已保存，尚未送选</span></div>
       <h1>核对内部稿</h1><p>${current.length>1?"选一份交给同事。其他稿保留，不能一并选用。":"你可以先停在这里，也可以把这一稿交给同事判断是否选用。"}</p></div>`}
-    ${!allowed?h`<p class="handoff-warning">没有在岗且具备选用资格的同事，请先联系主管。客户仍由你跟进。</p>`:null}
+    ${!d.accepting?h`<p class="handoff-warning">维护期间暂停新送选。内部稿已保留，请继续跟进客户。</p>`:!allowed?h`<p class="handoff-warning">没有在岗且具备选用资格的同事，请先联系主管。客户仍由你跟进。</p>`:null}
     ${current.map(o=>draftSummary(o,o.current,allowed,true,again&&!seen.has(o.current.id)))}
     ${action("继续调整","compare","", "","back")}`;
 }

@@ -142,6 +142,41 @@ class DraftReviewFlow(ReviewFixture, TestCase):
         self.assertFalse(Selection.objects.exists())
         self.assertFalse(Draft.objects.filter(picked_at__isnull=False).exists())
 
+    def test_maintenance_blocks_new_orders_but_allows_recovery_and_completion(self):
+        with principal(self.lin.user) as a:
+            ticket = operations.execute(a, "draft.submit", "preview", dict(data=self.order))["ticket"]
+        with override_settings(GX_DRAFT_REVIEW_PAUSED=True):
+            self.assertFalse(self.decision(self.lin)["accepting"])
+            with principal(self.lin.user) as a:
+                self.assertNotIn("draft.submit", operations.catalog(a, {})["actions"])
+                with self.assertRaises(Problem):
+                    operations.execute(
+                        a, "draft.submit", "commit", dict(data=self.order, key="paused", ticket=ticket)
+                    )
+        payload = self.accept()
+        with override_settings(GX_DRAFT_REVIEW_PAUSED=True):
+            with self.assertRaises(Problem):
+                act(self.buyer, "buy.select", self.saved["A-71"])
+            act(self.buyer, "buy.select", payload)
+            self.assertEqual(self.decision(self.lin)["state"], "selected")
+
+    def test_sales_preview_before_handoff_cannot_quietly_replace_sent_draft(self):
+        submit = edit(
+            self.q,
+            "保留客户偏好",
+            link=self.order["link"],
+            sale="909",
+            valid_before=clock("12:00", 27).isoformat(),
+        )
+        with principal(self.lin.user) as a:
+            ticket = operations.execute(a, "draft.save", "preview", dict(data=submit))["ticket"]
+        self.invite()
+        with principal(self.lin.user) as a, self.assertRaises(Problem):
+            operations.execute(
+                a, "draft.save", "commit", dict(data=submit, key="crossed", ticket=ticket)
+            )
+        self.assertEqual(self.decision(self.buyer)["state"], "offered")
+
     def test_newer_draft_does_not_redirect_selection(self):
         p = self.accept()
         ticket = self.preview(p)
