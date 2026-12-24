@@ -4,7 +4,7 @@
 from datetime import datetime
 from decimal import Decimal
 from core import queue
-from core.contracts import Action, Plan, PROCURE, SELL, SHANGHAI, found, require
+from core.contracts import Action, COST, Plan, PROCURE, SELL, SHANGHAI, found, require
 from modules.pricing import api as pricing
 from modules.inquiry import api as inquiry
 from modules.mailroom import api as mail
@@ -31,8 +31,8 @@ def rows(a, pk):
     return evaluate(a, pk)[2]
 
 
-def target(a, p):
-    q, party, rates = evaluate(a, p.id)
+def target(a, p, facts=None):
+    q, party, rates = facts or evaluate(a, p.id)
     require(q["version"] == p.version)
     offer = found(next((r for r in rates if r["link"] == str(p.link)), None))
     require(offer["eligible"], "暂不能采用：" + "、".join(offer["issues"]))
@@ -54,13 +54,44 @@ def check(a, p):
     return plan
 
 
+def review_inputs(a, uid, facts=None):
+    q, _, rates = facts or evaluate(a, uid)
+    drafts = pricing.rows(a, q, rates, procurement.chosen(a, uid))
+    h = next(iter(procurement.helpdesk.latest(a, uid).values()), None)
+    return q, drafts, h
+
+
+def submit(a, p):
+    from .tracking import reply_deadline
+
+    q, drafts, h = review_inputs(a, p.id)
+    return procurement.reviews.submit(a, p, q, drafts, h, reply_deadline(q))
+
+
+def answer(a, p):
+    item = procurement.reviews.one(a, p.id)
+    return procurement.reviews.respond(a, p, item, *review_inputs(a, item.inquiry))
+
+
 def select(a, p):
-    q, _, offer = target(a, p)
+    facts = evaluate(a, p.id)
+    q, _, offer = target(a, p, facts)
+    close = None
+    if procurement.reviews.protected(a, p.id):
+        close = procurement.reviews.finish(a, p, *review_inputs(a, p.id, facts))
+    else:
+        require(p.review is None and p.review_version is None, "本票无匹配的送选。")
     choice = procurement.select(a, p, q, offer)
     if p.draft is None:
         require(p.draft_version is None, "请指定草稿。")
         return choice
     mark = pricing.choose(a, p, q, offer)
+    if close:
+        return Plan(
+            close.title,
+            choice.impact | mark.impact | close.impact,
+            lambda: choice.apply() + mark.apply() + close.apply(),
+        )
     return Plan(choice.title, choice.impact | mark.impact, lambda: choice.apply() + mark.apply())
 
 
@@ -98,6 +129,22 @@ def drafts(a, pk):
 
 
 ACTIONS = (
+    Action(
+        "draft.submit",
+        "指定稿送选",
+        SELL,
+        procurement.reviews.Submit,
+        submit,
+        "请指定一位有资格的同事，仅判断本次交办的当前稿。",
+    ),
+    Action(
+        "draft.respond",
+        "接手、拒接或退还指定稿",
+        COST,
+        procurement.reviews.Respond,
+        answer,
+        "只交接本次内部选稿，原销售对客责任不变。",
+    ),
     Action("draft.save", "保存草稿", SELL, pricing.Save, draft, "只生成内部草稿，不能用于正式出具。"),
     Action("buy.check", "核价", PROCURE, procurement.Decision, check, "仅核实本票当前版本的指定回价。"),
     Action(

@@ -9,7 +9,7 @@ from core import access, jobs
 from core.contracts import Column, Change, FOLLOW, FINANCE, BUY, LEAD, Topic, iso
 from modules.inquiry import api as inquiry
 from modules.mailroom.api import mailbox
-from modules.procurement.api import helpdesk
+from modules.procurement.api import helpdesk, reviews
 
 INTERVAL = timedelta(minutes=30)
 PURPOSES = {
@@ -83,6 +83,15 @@ def _current(a):
         yield _task(
             "help", h.job_id, h.scope["reference"], "核对已有运价", jobs.details(h.job), str(h.inquiry)
         )
+    for r in reviews.active(a):
+        yield _task(
+            "draft_review",
+            r.job_id,
+            r.scope["reference"],
+            f"内部选用 · {r.scope['code']} 第 {r.scope['sequence']} 版",
+            jobs.details(r.job),
+            str(r.inquiry),
+        )
     for gap in mailbox.missing(a):
         deadline = iso(gap.expected_at)
         yield _task(
@@ -123,7 +132,7 @@ def _schedule(a, last):
         role = roster.get(item["owner_id"], {}).get("role")
         if item["purpose"] in {PURPOSES["finance"], PURPOSES["escalation"]}:
             qualified = role == FINANCE
-        elif item["kind"] == "help" and item["state"] == "accepted":
+        elif item["kind"] in ("help", "draft_review") and item["state"] == "accepted":
             qualified = role in {LEAD, BUY}
         else:
             qualified = role in FOLLOW
@@ -153,7 +162,7 @@ def tick(team):
     # Use the same short office transaction as handovers and stoppages. No model or network.
     with access.receiver(team, install=True) as a:
         last = access.last_reviews(a)
-        changes = []
+        changes = reviews.return_revoked(a)
         for key, item, anchor, check, supervisor in _schedule(a, last):
             prev = last.pop(key, None)
             if check > a.at:
@@ -200,6 +209,17 @@ def tick(team):
         return len(changes)
 
 
+def decision_clocks(a):
+    """Project only the clocks for a named party, even after transferring responsibility."""
+    ids = {str(r.job_id) for r in reviews.active(a) if a.id in (r.requester_id, r.reviewer_id)}
+    return {
+        item["id"]: {"next_check": item["next_check"], "level": item["level"]}
+        for _, item, *_ in _schedule(a, access.last_reviews(a))
+        if (item["kind"] == "draft_review" and item["id"] in ids)
+        or (item["kind"] == "inquiry" and item["owner_id"] == a.id)
+    }
+
+
 def rows(a, pk=None):
     items = []
     for _, item, *_ in _schedule(a, access.last_reviews(a)):
@@ -209,9 +229,9 @@ def rows(a, pk=None):
             continue
         if a.role == FINANCE and item["purpose"] != PURPOSES["finance"]:
             continue
-        if a.role == BUY and item["kind"] != "help":
+        if a.role == BUY and item["kind"] not in ("help", "draft_review"):
             continue
-        if item["kind"] == "help" and a.role not in {LEAD, BUY, "sales"}:
+        if item["kind"] in ("help", "draft_review") and a.role not in {LEAD, BUY, "sales"}:
             continue
         items.append(item)
     return sorted(items, key=lambda t: (t["due_at"], t["id"]))

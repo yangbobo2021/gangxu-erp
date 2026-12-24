@@ -17,7 +17,7 @@ from modules.inquiry import api as inquiry
 from modules.mailroom import api as mail
 from core.contracts import FOLLOW, PROCURE, COST
 from modules.pricing import api as pricing
-from modules.procurement.api import helpdesk
+from modules.procurement.api import helpdesk, reviews
 
 
 class Suspend(Input):
@@ -29,9 +29,12 @@ class Suspend(Input):
 def suspend(a, p):
     member = access.suspension(a, p.member, p.substitute, p.reason)
     help_versions, hand_back = helpdesk.substitute(a, p.member, p.substitute, p.reason)
+    review_versions, close = reviews.substitute(a, p.member, p.substitute, p.reason)
     move_member = member.apply
     member = Plan(
-        member.title, member.impact | {"help": help_versions}, lambda: hand_back() + move_member()
+        member.title,
+        member.impact | {"help": help_versions, "draft_reviews": review_versions},
+        lambda: hand_back() + close() + move_member(),
     )
     transfer = inquiry.replace_person(a, p.member, p.substitute, p.reason)
     if not mail.mailbox.configured(a):
@@ -124,7 +127,12 @@ def execute(a, name, mode, body):
     allowed(a.role in action.roles)
     envelope = (Request if mode == "preview" else Confirmation).model_validate(body)
     payload = action.input.model_validate(envelope.data)
-    normalized = json.dumps(payload.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+    values = payload.model_dump(mode="json")
+    if name == "buy.select" and values["review"] is None and values["review_version"] is None:
+        # Preserve the digest of already committed, unscoped selections.
+        values.pop("review")
+        values.pop("review_version")
+    normalized = json.dumps(values, sort_keys=True, separators=(",", ":"))
     digest = hashlib.sha256(normalized.encode()).hexdigest()
     if mode == "commit":
         result = access.previous(a, envelope.key, name, digest)
@@ -136,13 +144,20 @@ def execute(a, name, mode, body):
 
         def move():
             effects = hand.apply()
-            return effects + helpdesk.changes_for_handover(a, effects[0].after, payload.reason)
+            after = effects[0].after
+            return (
+                effects
+                + helpdesk.changes_for_handover(a, after, payload.reason)
+                + reviews.for_owner(a, after["id"], after["owner_id"], payload.reason)
+            )
 
         assisting = {
             str(h.pk): h.job.version
             for h in helpdesk.active(a).filter(inquiry=payload.id, job__state="offered")
         }
-        plan = Plan(hand.title, hand.impact | ({"waiting_help": assisting} if assisting else {}), move)
+        active = {str(r.job_id): r.job.version for r in reviews.active(a).filter(inquiry=payload.id)}
+        impact = hand.impact | ({"waiting_help": assisting} if assisting else {})
+        plan = Plan(hand.title, impact | ({"draft_reviews": active} if active else {}), move)
     if name == "inquiry.register" and mail.mailbox.configured(a):
         intake.check_manual(a, payload)
     if mode == "preview":
@@ -166,6 +181,12 @@ class Trail(Input):
 
 def events(a, body):
     req = Trail.model_validate(body)
+    if req.kind == "draft_review":
+        allowed(a.role in COST)
+        r = reviews.one(a, req.object)
+        q = inquiry.read(a, r.inquiry)
+        allowed(a.id in (r.requester_id, r.reviewer_id, q["owner_id"]))
+        return access.history(a, req.kind, str(req.object))
     if req.kind == "help":
         allowed(a.role in COST)
         h = helpdesk.one(a, req.object)

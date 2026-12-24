@@ -7,6 +7,7 @@ from email.message import EmailMessage
 from email.policy import SMTP
 from email.utils import make_msgid
 from django.conf import settings
+from django.contrib.auth.models import Permission
 from django.db import transaction
 from django.utils import timezone
 
@@ -54,6 +55,14 @@ def returned(people, *, live=False):
     team.exercise_at = None if live else now
     team.save(update_fields=["exercise_at"])
     duty, seller, buyer = (people[k] for k in ("su", "lin", "zhou"))
+    # This office designates a reviewer expressly. Checking freight is not a grant.
+    buyer.user.user_permissions.add(
+        Permission.objects.get(
+            content_type__app_label="procurement",
+            content_type__model="draftreview",
+            codename="decide_draft",
+        )
+    )
     intake.configure("SHA-A", enabled=True, model=False, reason="单独的本地虚构练习，不接外部邮箱")
 
     def deliver(subject, text, minutes, packing=False):

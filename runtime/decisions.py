@@ -4,32 +4,24 @@
 from core import access
 from core.contracts import COST, SELL, Column, Topic, allowed
 from modules.pricing import api as pricing
-from modules.procurement.api import helpdesk, chosen
+from modules.inquiry import api as inquiry
+from modules.procurement.api import helpdesk, chosen, reviews
 from . import buying, tracking
-
-
-def returned(a, pk=None):
-    items = helpdesk.records(a).filter(job__state="done")
-    if pk:
-        items = items.filter(inquiry=pk)
-    return items
 
 
 def involved(a):
     if a.role not in COST:
         return False
-    return (
-        returned(a).filter(requester_id=a.id).exists() or returned(a).filter(job__owner_id=a.id).exists()
-    )
-
-
-def latest(a, pk=None):
-    result = {}
-    items = list(returned(a, pk))
-    order = access.completion_order(a, "help", [h.pk for h in items])
-    for h in sorted(items, key=lambda item: order[str(item.pk)], reverse=True):
-        result.setdefault(h.inquiry, h)
-    return result
+    assigned = helpdesk.returned(a)
+    if (
+        assigned.filter(job__owner_id=a.id).exists()
+        or reviews.records(a).filter(reviewer_id=a.id).exists()
+    ):
+        return True
+    if a.role not in SELL:
+        return False
+    owned = {q["id"] for q in inquiry.all_rows(a) if q["owner_id"] == a.id}
+    return assigned.filter(inquiry__in=owned).exists()
 
 
 def compact(draft):
@@ -56,19 +48,11 @@ def compact(draft):
     }
 
 
-def options(a, q, offers, h):
-    drafts = pricing.rows(a, q, offers, chosen(a, q["id"]))
-    checks = {c["link"]: c for c in h.checks}
+def options(q, offers, h, drafts):
     results = []
     for index, r in enumerate(sorted(offers, key=lambda o: o["code"])):
-        c = checks.get(r["link"])
-        verified = bool(
-            c
-            and h.basis == q["basis"]
-            and r["checked"]
-            and c["binding"] == r["binding"]
-            and c["version"] == r["check_version"]
-        )
+        c = helpdesk.verified(h, q, r["link"], r["binding"], r["check_version"])
+        verified = bool(c and r["checked"])
         prior = [d for d in drafts if d["link"] == r["link"]]
         current = prior.pop(0) if verified and prior and prior[0]["current"] else None
         previous = compact(prior[0]) if prior else None
@@ -100,24 +84,57 @@ def options(a, q, offers, h):
     return results
 
 
+def handoff(a, q, drafts, h, r, work):
+    events = access.history(a, "draft_review", str(r.job_id))["events"]
+    latest = events[-1]
+    info = reviews.snapshot(r) | {k: latest[k] for k in ("receipt", "at", "actor", "reason")}
+    info["events"] = [
+        {k: e[k] for k in ("receipt", "actor", "reason", "at", "action", "version")} for e in events
+    ]
+    info["instruction"] = events[0]["reason"]
+    if r.job.state == "done":
+        selected = any(d["id"] == r.scope["draft"] and d["selected"] for d in drafts)
+        return ("selected" if selected else "historical"), info
+    if r.job.state == "returned":
+        return "sentback", info
+    info["issue"] = reviews.invalidity(a, r, q, drafts, h)
+    if task := work.get(str(r.job_id)):
+        info["next_check"] = task["next_check"]
+        info["level"] = task["level"]
+    return ("stale" if info["issue"] else r.job.state), info
+
+
 def rows(a, pk=None):
     allowed(a.role in COST)
     results = []
-    for uid, h in latest(a, pk).items():
+    work = tracking.decision_clocks(a)
+    for uid, h in helpdesk.latest(a, pk).items():
         q, _, offers = buying.evaluate(a, uid)
         seller = a.id == q["owner_id"] and a.role in SELL
-        if not seller and a.id != h.job.owner_id:
+        r = reviews.records(a).filter(inquiry=uid).last()
+        if not seller and a.id != h.job.owner_id and not (r and a.id == r.reviewer_id):
             continue
-        choices = options(a, q, offers, h)
+        if r and not seller and a.id != r.reviewer_id:
+            continue
+        drafts = pricing.rows(a, q, offers, chosen(a, q["id"]))
+        choices = options(q, offers, h, drafts)
         check = access.history(a, "help", str(h.pk))["events"][-1]
         state = "price" if any(o["verified"] for o in choices) else "hold"
         if any(o["current"] for o in choices):
             state = "priced"
         if not seller:
             state = "returned"
+        review = None
+        if r:
+            state, review = handoff(a, q, drafts, h, r, work)
         results.append(
             dict(
                 inquiry=q["id"],
+                review=review,
+                reviewers=list(reviews.qualified(a).exclude(pk=a.id).values("id", "name"))
+                if seller
+                else [],
+                next_check=work.get(q["id"], {}).get("next_check"),
                 reference=q["reference"],
                 customer=q["customer"],
                 owner=q["owner"],
@@ -142,8 +159,8 @@ def rows(a, pk=None):
     return sorted(results, key=lambda x: (x["due_at"] or "z", x["inquiry"]))
 
 
-KEYS = "inquiry reference customer owner seller version basis state checker checked_at receipt options due_at replied_at route gross_kg preference transfer_policy service checks"
-LABELS = "询价 客户参考 客户 对客主责 本人定价 当前版本 本票依据 当前环节 核价人 交回时间 交回回执 比选明细 回复期限 已回复时间 航线 毛重 客户原话 中转要求 服务范围 核价凭据"
+KEYS = "inquiry reference customer owner seller version basis state checker checked_at receipt options due_at replied_at route gross_kg preference transfer_policy service checks review reviewers next_check"
+LABELS = "询价 客户参考 客户 对客主责 本人定价 当前版本 本票依据 当前环节 核价人 交回时间 交回回执 比选明细 回复期限 已回复时间 航线 毛重 客户原话 中转要求 服务范围 核价凭据 送选记录 可送选人 对客复查"
 TOPIC = Topic(
     "decisions",
     "我的工作项",
@@ -152,5 +169,5 @@ TOPIC = Topic(
     {k: Column(label) for k, label in zip(KEYS.split(), LABELS.split(), strict=True)},
     COST,
     rows,
-    ("draft.save",),
+    ("draft.save", "draft.submit", "draft.respond", "buy.select"),
 )

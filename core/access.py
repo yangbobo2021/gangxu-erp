@@ -27,6 +27,22 @@ def active(team):
     return Member.objects.filter(team_id=team, enabled=True, user__is_active=True)
 
 
+def granted(team, app, model, permission):
+    """A reissued permission is a new assignment, even with the same codename."""
+    from django.contrib.auth import get_user_model
+    from django.db.models import OuterRef, Subquery
+
+    grants = get_user_model().user_permissions.through.objects.filter(
+        user_id=OuterRef("user_id"),
+        permission__content_type__app_label=app,
+        permission__content_type__model=model,
+        permission__codename=permission,
+    )
+    return (
+        active(team).annotate(grant_id=Subquery(grants.values("pk")[:1])).filter(grant_id__isnull=False)
+    )
+
+
 def colleagues(a):
     return list(active(a.team).order_by("id").values("id", "name", "role"))
 

@@ -4,7 +4,7 @@
 from uuid import UUID
 
 from core.contracts import COST, Input, READ, iso
-from modules.procurement.api import helpdesk
+from modules.procurement.api import helpdesk, reviews
 from . import assistance, cowork, operations, inbox
 
 
@@ -37,6 +37,7 @@ def page(a, body):
     if current:
         uid = current["id"]
         if a.role in COST:
+            response["requires_review"] = reviews.protected(a, uid)
             response["help"] = [
                 helpdesk.snapshot(h)
                 for h in helpdesk.records(a).filter(inquiry=uid).order_by("-job__opened_at")

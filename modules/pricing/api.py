@@ -73,7 +73,7 @@ def rows(a, q, rates, chosen):
     lookup = {r["link"]: r for r in rates}
     result = []
     latest = set()
-    for d in _set(a, q["id"]).order_by("-created_at", "id"):
+    for d in _set(a, q["id"]).order_by("-created_at", "-sequence", "id"):
         offer = lookup.get(str(d.link))
         valid = d.link not in latest and current(d, q, offer, a.at)
         latest.add(d.link)
