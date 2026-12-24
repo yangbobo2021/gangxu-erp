@@ -20,7 +20,7 @@ const terms=d=>d.transfer==="缺直飞证明"?"直飞未证实，不能向客户
 const back=()=>action("返回修改","revise");
 const confirm=label=>action(label,"commit","primary","","check");
 const cancel=()=>action("取消","cancel");
-const reasonField=(label,value="")=>h`<label>${label}<textarea name="reason" aria-label="${label}" maxlength="240" required rows="2">${value}</textarea></label>`;
+const reasonField=(label,value="")=>h`<label>${label}<textarea name="reason" aria-label="${label}" maxlength="240" required rows="4">${value}</textarea></label>`;
 
 export function draftSummary(o,d,send=false,proof=true,unsent=false){
   return h`<section class="price-editor summary-draft">
@@ -171,7 +171,7 @@ export function respond(s,key,reason){
       accept?"接手后由你判断是否选用，尚未选择任何稿。":"本次不选用，原稿不变。"+data.reason;
     return h`${draftSummary(match(d,r),ticket.scope,false,false)}
       <p>${note}</p><p>${day(ticket.due_at)} 前交回 · ${d.owner} 仍对客负责。</p>
-      ${pick?h`<label class="selection-reason">选用理由<textarea aria-label="选用理由" rows="2" required maxlength="240" name="pick_reason">${data.reason}</textarea></label>`:null}
+      ${pick?h`<label class="selection-reason">选用理由<textarea aria-label="选用理由" rows="4" required maxlength="240" name="pick_reason">${data.reason}</textarea></label>`:null}
       <footer>${accept||pick?cancel():back()}${confirm("确认"+name)}</footer>`;
   }];
 }

@@ -6,6 +6,7 @@ from playwright.sync_api import expect
 
 from core.models import Event, Job, Receipt
 from dev.returned import returned
+from dev.scenario import clock
 from modules.inquiry.models import Demand, Inquiry
 from modules.pricing.models import Draft
 from modules.procurement.models import Selection
@@ -237,10 +238,15 @@ class DecisionHandoff(Browser):
         expect(phone.get_by_label("内部售价（USD）")).to_have_value("917.93")
         self.button("预览保存", phone)
         self.button("确认保存乙稿", phone)
+        phone.get_by_role("button", name="送选乙第 2 版").evaluate(
+            "el => el.scrollIntoView({block: 'start'})"
+        )
         self.button("送选乙第 2 版", phone)
         self.button("预览送选", phone)
         self.button("确认送选", phone)
         expect(phone.locator("h1")).to_have_text("等待周明接手")
+        expect(phone.locator("h1")).to_be_in_viewport(ratio=1)
+        self.shot("phone-after-confirm", phone)
         expect(self.p.locator("[data-synced]")).to_contain_text("周明待接手", timeout=9000)
         expect(self.p.locator("[data-synced]")).not_to_contain_text("未送选")
         expect(price).to_have_value("917.93")
@@ -248,8 +254,37 @@ class DecisionHandoff(Browser):
         expect(self.p.locator(".decision-status")).to_contain_text("送选待接")
         expect(self.p.locator("h1")).to_contain_text("周明待接手")
         expect(self.p.get_by_role("button", name="预览保存")).to_have_count(0)
+        self.db(lambda: clock("12:11", 24, advance=True))
+        expect(self.p.locator(".decision-bread")).to_contain_text("12:11", timeout=9000)
         self.shot("desktop-new-progress")
         self.button("查看最新进度")
         expect(self.p.locator("h1")).to_have_text("等待周明接手")
         self.assertEqual(self.before, self.db(self.unchanged))
         self.assertFalse(self.db(lambda: Selection.objects.exists()))
+
+    def test_compare_both_rate_originals_in_one_sheet_and_read_the_entire_mobile_reason(self):
+        p = self.review
+        self.button("核对已交回内容", p)
+        sheet = p.get_by_role("dialog")
+        for code in ("A-71", "B-29"):
+            entry = sheet.locator("summary").filter(has_text=code)
+            expect(entry).to_contain_text("原始回价")
+            entry.click()
+        expect(sheet.get_by_role("link", name="下载邮件原件")).to_have_count(2)
+        expect(sheet.locator("details[open]")).to_have_count(2)
+        expect(sheet).to_contain_text("USD 2.50")
+        expect(sheet).to_contain_text("USD 2.80")
+        self.shot("buyer-originals", p)
+        self.button("关闭", p)
+        mobile = self.new_page(390, 844)
+        self.login("lin", mobile)
+        self.button("调整 B-29 售价", mobile)
+        why = mobile.get_by_label("保存理由", exact=True)
+        text = "仅供内部核价。客户接受中转，仍需核实航班、舱位、货好日期与实际时效。乙稿成本更高，客户更看重运输时效，须在正式对客前再次核实。"
+        why.fill(text)
+        expect(mobile.locator("[data-synced]")).to_contain_text("已同步")
+        expect(why).to_have_value(text)
+        self.assertEqual(why.evaluate("x=>x.tagName"), "TEXTAREA")
+        self.assertTrue(why.evaluate("x=>x.scrollHeight<=x.clientHeight+1"))
+        self.shot("mobile-sales-reason", mobile)
+        self.assertEqual(self.before, self.db(self.unchanged))

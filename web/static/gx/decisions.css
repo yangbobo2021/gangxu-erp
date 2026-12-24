@@ -67,7 +67,7 @@
 .price-editor input,.decision-form input,.decision-form select,.decision-form textarea{background:white;font-size:15px;min-height:42px}
 .price-editor [name=sale]{font-size:18px;font-weight:600;color:#125f55}
 .price-editor [data-synced]{font-size:13px}
-.price-editor input[readonly]{background:var(--soft);color:var(--muted);cursor:text}
+.price-editor :is(input,textarea)[readonly]{background:var(--soft);color:var(--muted);cursor:text}
 .price-editor [data-synced]:has(.primary){display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between}
 .price-editor .decision-row{margin:14px 0 0}
 [data-estimate]{display:flex;align-items:center;justify-content:space-between;background:#103e3c;color:white;border-radius:12px;padding:14px 18px;margin-block:17px;gap:12px}
@@ -170,7 +170,10 @@
 }
 
 .selection-reason{display:block;margin-top:14px}
-.selection-reason textarea{resize:vertical;line-height:1.55}
+.selection-reason textarea,.decision-form textarea,.price-editor textarea{field-sizing:content;min-height:5.8em;max-height:18rem;min-width:0;font-size:16px;line-height:1.55;resize:vertical}
+.rate-proof{border-top:1px solid var(--line);padding-block:12px}
+.rate-proof summary{color:var(--sea);font-weight:600;line-height:1.65}
+.rate-proof[open] summary{margin-bottom:10px}
 .resolve-change{margin:16px 0}
 .resolve-change>div{border:1px solid #e3e9e6;border-radius:12px;padding:14px;overflow-wrap:anywhere}
 .resolve-change span,.resolve-change b,.resolve-change small{display:block;margin:0 0 5px}

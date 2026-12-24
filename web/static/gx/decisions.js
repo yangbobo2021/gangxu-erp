@@ -111,7 +111,7 @@ function editor(s){
       <div class="price-fields">${field("内部售价（USD）","sale",w.sale,"number",h`inputmode="decimal" step=".01" min=".01" max="9999999999.99"`)}
         ${field("内部有效截止 · 上海","valid_before",w.valid_before,"datetime-local",h`max="${o.valid_before.slice(0,16)}"`)}</div>
       <div data-estimate aria-live="polite">${estimate(s.trial)}</div>
-      ${field("保存理由","reason",w.reason,"text",h`maxlength="240"`)}
+      <label>保存理由<textarea name="reason" aria-label="保存理由" rows="4" maxlength="240" required>${w.reason}</textarea></label>
       <p data-synced aria-live="polite">${s.syncText}</p>
       <div class="decision-row">${action("放弃本次修改","discard","text")}
         <button class="primary" type="submit">预览保存 ${icon("chevron",16)}</button></div>
@@ -175,14 +175,22 @@ async function origin(s){
 
 function originalDialog(s,id){modal("当时核价依据",original(s,id));}
 
-function basis(s,o){
-  modal(o.code+" · 核价依据",h`<div class="decision-proof">
+function basisContent(s,o){
+  return h`<div class="decision-proof">
     <h3>${o.supplier}　${o.transfer}</h3>
     ${o.verified?h`<p>每公斤 USD ${o.per_kg} × ${o.chargeable} kg + 安检 USD ${o.security}</p>
     <strong>合计 USD ${o.cost}</strong>　${s.item.checker} 已核
     <small>核价回执 ${o.receipt}</small>`:h`<p>${o.issues.join("，")||"本轮尚未核实"}</p>`}
     ${o.previous?h`<p>上一版基于 ${+o.previous.gross_kg} kg，采购成本 ${o.previous.cost}，售价 ${o.previous.sale}，预计毛利 ${o.previous.profit} 美元。</p>`:null}
-    ${original(s,o.link)}</div>`);
+    ${original(s,o.link)}</div>`;
+}
+
+function originals(s,c){
+  const o=s.item.options.find(v=>v.link===c.link&&v.receipt===c.receipt);
+  return h`<details class="rate-proof">
+    <summary>${c.code} · ${o?.supplier||"交回时记录"} · USD ${c.cost}　原始回价</summary>
+    ${o?basisContent(s,o):h`<p>仅供回查，此项已不符合当前核价依据。</p><small>核价回执 ${c.receipt}</small>${original(s,c.link)}`}
+  </details>`;
 }
 
 function previewContent(s,impact){
@@ -323,7 +331,7 @@ async function commit(s){
   $("#sheet").close();
   const label={"draft.save":"已保存内部稿","draft.submit":"已发出送选邀请","buy.select":"已内部选用"}[r.action]||"已记录交接";
   notify(label+" · 回执 "+r.receipt.slice(0,8));
-  await reload(s);
+  await reload(s,true);
 }
 
 function install(s,data){
@@ -339,12 +347,14 @@ function install(s,data){
   render(s);
 }
 
-async function reload(s){
+async function reload(s,reveal=false){
   const mine=++epoch;
   const id=location.pathname.startsWith("/decisions/")?location.pathname.split("/")[2]:"";
   const data=await api("board",id?{inquiry:id}:{});
   if(app!==s||epoch!==mine)return;
   install(s,data);
+  // Only a user-requested transition may move the viewport. Background updates never do.
+  if(reveal)window.scrollTo({top:0,behavior:"instant"});
 }
 
 // Keep a waiting person informed. Never replace a form, a pending confirmation or an open source.
@@ -365,7 +375,7 @@ function showRemote(s,data){
   if(r&&r.receipt!==s.item.review?.receipt){
     // Preserve the local values for comparison but retire the actions on this stale form.
     const form=$("#price-form");
-    for(const input of form.querySelectorAll("input"))input.readOnly=true;
+    for(const input of form.querySelectorAll("input,textarea"))input.readOnly=true;
     $(".decision-row",form)?.remove();
     $(".decision-lead").innerHTML=h`<div class="decision-kicker">${r.scope.code} 第 ${r.scope.sequence} 版 · 最新进度</div>
       <h1>${progress[d.state]||stateText[d.state]}</h1>
@@ -386,7 +396,9 @@ async function watch(s){
     const changed=JSON.stringify(data.item)!==JSON.stringify(s.item)||data.desk.revision!==s.desk.revision;
     if(s.editor)showRemote(s,data);
     else if(changed)install(s,data);
-    else {s.at=data.at;const clock=$(".decision-bread>div:last-child span");if(clock)clock.textContent="上海　"+day(s.at);}
+    s.at=data.at;
+    const clock=$(".decision-bread>div:last-child span");
+    if(clock)clock.textContent="上海　"+day(s.at);
     if($("[data-wait-error]"))$("[data-wait-error]").textContent="";
   }catch(e){
     if(s!==app||epoch!==mine)return;
@@ -402,18 +414,18 @@ async function choose(s,key,id){
   const d=s.item,o=d?.options.find(x=>x.link===id);
   switch(key){
     case "inspect":return refused(s,Error("本票或其他设备的手改已变化。"),true);
-    case "readCurrent":s.comparing=false;await reload(s);$("#sheet").close();return;
+    case "readCurrent":s.comparing=false;await reload(s,true);$("#sheet").close();return;
     case "retry":return synchronize(s);
     case "history":return trail(d);
     case "original":return originalDialog(s,id);
     case "send":case "decline":case "return":case "recall":return request(s,key,o);
     case "accept":case "pick":return preview(s,...respond(s,key));
     case "revise":s.staged=null;return s.revise();
-    case "basis":return o?basis(s,o):originalDialog(s,id);
+    case "basis":return o?modal(o.code+" · 核价依据",basisContent(s,o)):originalDialog(s,id);
     case "origin":return origin(s);
     case "evidence":return modal("核价交回 · "+d.checker,h`<div class="decision-proof">
        <p>${day(d.checked_at)}　当前计费条件按本票最新确认结果判断。</p>
-       ${d.checks.map(c=>h`<h3>${c.code}　USD ${c.cost}</h3><small>核价回执 ${c.receipt}</small>${action("原始回价","basis","text",c.link)}`)}
+       ${d.checks.map(c=>originals(s,c))}
        <small>交回回执 ${d.receipt}</small></div>`);
     case "edit":{
       const old=o.current||o.previous;
