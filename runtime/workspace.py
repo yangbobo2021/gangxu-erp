@@ -5,7 +5,7 @@ from uuid import UUID
 
 from core.contracts import COST, Input, READ, iso
 from modules.procurement.api import helpdesk, reviews
-from . import assistance, cowork, operations, inbox
+from . import assistance, cowork, operations, inbox, decisions
 
 
 class Load(Input):
@@ -38,6 +38,7 @@ def page(a, body):
         uid = current["id"]
         if a.role in COST:
             response["requires_review"] = reviews.protected(a, uid)
+            response["can_review"] = decisions.involved(a, uid)
             response["help"] = [
                 helpdesk.snapshot(h)
                 for h in helpdesk.records(a).filter(inquiry=uid).order_by("-job__opened_at")
@@ -113,7 +114,6 @@ def board(a, body):
     """Return the decision and the current person's editor under one office lock."""
     from core.contracts import allowed, found
     from modules.pricing import api as pricing
-    from . import decisions
 
     allowed(a.role in COST)
     req = Load.model_validate(body)

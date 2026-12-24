@@ -142,7 +142,7 @@ export function respond(s,key,reason){
   const d=s.item,r=d.review,x=r.scope,accept=key==="accept",pick=key==="pick";
   const name=pick?"内部选用":accept?"接手":replyWords[key];
   const data=pick?{id:d.inquiry,version:d.version,link:x.link,draft:x.draft,draft_version:x.draft_version,
-    review:r.job,review_version:r.version,reason:"已核对指定稿的价格、时效及航线限制，仅内部选用"}:
+    review:r.job,review_version:r.version,reason:reason||"按本次送选范围内部选用 "+x.code+" 第 "+x.sequence+" 版，保留航线和舱位限制"}:
     {id:r.job,version:r.version,decision:key,reason:reason||"接手本次内部选稿，不承担对客回复"};
   return [pick?"buy.select":"draft.respond",data,"核对"+name+"范围",i=>{
     const ticket=pick?i.review:i.before;
@@ -150,6 +150,7 @@ export function respond(s,key,reason){
       accept?"接手后由你判断是否选用，尚未选择任何稿。":"本次不选用，原稿不变。"+data.reason;
     return h`${draftSummary(match(d,r),ticket.scope,false,false)}
       <p>${note}</p><p>${day(ticket.due_at)} 前交回 · ${d.owner} 仍对客负责。</p>
+      ${pick?h`<label class="selection-reason">选用理由<textarea rows="2" required maxlength="240" name="pick_reason">${data.reason}</textarea></label>`:null}
       <footer>${accept||pick?cancel():back()}${confirm("确认"+name)}</footer>`;
   }];
 }

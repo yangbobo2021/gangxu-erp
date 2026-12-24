@@ -166,3 +166,11 @@
  .handoff-instruction{font-size:13px;padding:12px}
  .handoff-instruction p{line-height:1.6}
 }
+
+.selection-reason{display:block;margin-top:14px}
+.selection-reason textarea{resize:vertical;line-height:1.55}
+.resolve-change{margin:16px 0}
+.resolve-change>div{border:1px solid #e3e9e6;border-radius:12px;padding:14px;overflow-wrap:anywhere}
+.resolve-change span,.resolve-change b,.resolve-change small{display:block;margin:0 0 5px}
+.resolve-change>div:last-child{background:#edf8f3;color:#115f54}
+.resolve-change p,.resolve-change span{font-size:13px}

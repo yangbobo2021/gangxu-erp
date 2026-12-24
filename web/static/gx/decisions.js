@@ -158,14 +158,19 @@ function basis(s,o){
 
 function previewContent(s,impact){
   const o=s.item.options.find(x=>x.link===s.editor.link);
-  return h`${draftSummary(o,impact,false,false)}<p>仅保存这一稿，不会交办、选用或对外发送。</p>
-    <p>保存理由　${s.editor.reason}</p><footer>${action("返回修改","cancel")}
+  return h`${draftSummary(o,impact,false,false)}${impact.notice?h`<p class="handoff-warning">${impact.notice}</p>`:null}<p>仅保存这一稿，不会交办、选用或对外发送。</p>
+    <p>保存理由　${s.editor.reason}</p><small>送选后，这条理由随正式稿提供给指定同事。</small><footer>${action("返回修改","cancel")}
       ${action("确认保存"+o.label+"稿","commit","primary","","check")}</footer>`;
 }
 
 function error(s,e){
   if(app!==s)return;
+  dismissNotice();
   if([401,403].includes(e.status))return s.fail(e);
+  if(e.status===409&&s.editor){
+    s.conflict=true;syncStatus(s,"编辑或业务依据已变化 · 本机输入已保留，本次未保存。");
+    $("[data-synced]")?.insertAdjacentHTML("beforeend",action("对照最新内容","inspect","text"));
+  }
   const out=$("#sheet[open] .error")||$(".decision-main .error");
   if(out){out.textContent=e instanceof TypeError?"连接中断，请核对网络后重试。":e.message;out.scrollIntoView({block:"nearest"});}
   else notify(e.message);
@@ -210,6 +215,7 @@ function synchronize(s,discard=false){
 async function previewSave(s,f){
   const values=Object.fromEntries(new FormData(f));
   const edit=s.generation;
+  if(s.conflict)return refused(s,Error("本票或其他设备的手改已变化。"),true);
   if(!f.reportValidity())return;
   await synchronize(s);
   if(app!==s||s.dirty||edit!==s.generation)return;
@@ -224,12 +230,54 @@ async function preview(s,name,data,title,view){
   modal(title,view(p.impact));
 }
 
+function dismissNotice(){
+  const notice=$("#notice");
+  notice.classList.remove("show");
+  notice.textContent="";
+}
+
+async function refused(s,e,editing){
+  dismissNotice();
+  s.staged=null;
+  if(editing){
+    s.conflict=true;
+    syncStatus(s,"此处为本机旧输入 · 本次未保存，请与最新内容核对。");
+    $("[data-synced]")?.insertAdjacentHTML("beforeend",action("对照最新内容","inspect","text"));
+  }
+  const data=await api("board",{inquiry:s.item.inquiry});
+  if(s!==app)return;
+  if(data.actor!==s.me.id)return window.location.reload();
+  if(!editing){
+    install(s,data);
+    modal("本次未办理",h`<p role="alert">${e.message}</p><p>已重新读取工作进度，请以当前责任和回执为准。</p>
+      <footer>${action("查看当前进度","cancel","primary")}</footer>`);
+    return;
+  }
+  const o=data.item.options.find(v=>v.link===s.editor.link);
+  const edit=data.desk.view?.working;
+  const other=data.item.options.find(v=>v.link===edit?.link);
+  const current=edit||o?.current;
+  const kind=edit?"最新私人编辑":current?"最新内部稿":"最新状态";
+  const label=(code,w)=>h`<b>${code}　USD ${usd(w.sale)}</b><small>${w.valid_before?.slice(0,16).replace("T"," ")} · 上海</small>${w.reason?h`<p>${w.reason}</p>`:null}`;
+  modal("本次未保存",h`<p role="alert">${e.message} 没有覆盖其他设备的内容，也没有送选。</p>
+    <div class="price-fields resolve-change"><div><span>本机输入</span>${label(o?.code,s.editor)}</div>
+      <div><span>${kind}</span>${current?label(other?.code||o?.code,current):stateText[data.item.state]}</div></div>
+    <p>使用最新内容会替换本机输入。你也可以先返回，保留本页作对照。</p>
+    <footer>${action("保留本机对照","cancel")}${action("使用最新内容","readCurrent","primary")}</footer>`);
+}
+
 async function commit(s){
   const staged=s.staged;
   if(!staged)return;
+  const reason=$("[name=pick_reason]")?.value.trim();
+  if(staged.name==="buy.select"&&reason!==undefined&&reason!==staged.body.data.reason){
+    if(!reason)throw Error("请写明选用理由。");
+    return preview(s,...respond(s,"pick",reason));
+  }
   let r;
   try{r=await api("actions/"+staged.name+"/commit",staged.body);}
   catch(e){
+    if(e.status===409||e.status===403)return refused(s,e,staged.name==="draft.save");
     if(!e.status||e.status>=500){
       if(app===s)modal("等待核实本次结果",h`<p>没有收到完整回执。请核实原请求，系统会用同一请求号查询或重试，最多生效一次。</p>
         <footer>${action("核实原请求","commit","primary")}</footer>`);
@@ -243,12 +291,14 @@ async function commit(s){
   s.comparing=false;
   s.dirty=false;
   $("#sheet").close();
-  notify("已办理 · 回执 "+r.receipt.slice(0,8));
+  const label={"draft.save":"已保存内部稿","draft.submit":"已发出送选邀请","buy.select":"已内部选用"}[r.action]||"已记录交接";
+  notify(label+" · 回执 "+r.receipt.slice(0,8));
   await reload(s);
 }
 
 function install(s,data){
   Object.assign(s,data);
+  s.conflict=false;
   if(data.item)history.replaceState({},"","/decisions/"+data.item.inquiry);
   const working=s.desk?.view?.working;
   const editable=["price","priced","sentback","historical"].includes(s.item?.state);
@@ -297,6 +347,8 @@ async function watch(s){
 async function choose(s,key,id){
   const d=s.item,o=d?.options.find(x=>x.link===id);
   switch(key){
+    case "inspect":return refused(s,Error("本票或其他设备的手改已变化。"),true);
+    case "readCurrent":await reload(s);$("#sheet").close();return;
     case "retry":return synchronize(s);
     case "history":return trail(d);
     case "original":return originalDialog(s,id);
@@ -343,9 +395,15 @@ export async function open(me,fail){
   const s=app={me,fail,events:new AbortController(),queue:Promise.resolve(),generation:0};
   const opts={signal:s.events.signal};
   document.addEventListener("input",event=>{
+    if(event.target.name==="pick_reason"&&s.staged?.name==="buy.select"){
+      const changed=event.target.value.trim()!==s.staged.body.data.reason;
+      $('#sheet [data-choice=commit]').textContent=changed?"重新预览选用":"确认内部选用";
+      return;
+    }
     if(!event.target.closest("#price-form"))return;
     const f=event.target.form;
     Object.assign(s.editor,Object.fromEntries(new FormData(f)));
+    dismissNotice();
     s.dirty=true;s.generation++;
     clearTimeout(s.debounce);
     syncStatus(s,"正在同步本人编辑…");
@@ -367,6 +425,7 @@ export async function open(me,fail){
   document.addEventListener("click",async event=>{
     const b=event.target.closest("button[data-choice]");
     if(!b||b.disabled)return;
+    dismissNotice();
     b.disabled=true;
     try{await choose(s,b.dataset.choice,b.dataset.value);}catch(e){error(s,e);}finally{b.disabled=false;}
   },opts);

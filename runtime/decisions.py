@@ -9,19 +9,19 @@ from modules.procurement.api import helpdesk, chosen, reviews
 from . import buying, tracking
 
 
-def involved(a):
-    if a.role not in COST:
-        return False
-    assigned = helpdesk.returned(a)
-    if (
-        assigned.filter(job__owner_id=a.id).exists()
-        or reviews.records(a).filter(reviewer_id=a.id).exists()
-    ):
-        return True
-    if a.role not in SELL:
-        return False
-    owned = {q["id"] for q in inquiry.all_rows(a) if q["owner_id"] == a.id}
-    return assigned.filter(inquiry__in=owned).exists()
+def assignments(a, pk=None):
+    """Only new scoped cases or actual invitations. Preserve the legacy landing page."""
+    for uid, h in helpdesk.latest(a, pk).items():
+        r = reviews.records(a).filter(inquiry=uid).last()
+        if not r and not h.scope.get("requires_review"):
+            continue
+        seller = a.role in SELL and a.id == inquiry.read(a, uid)["owner_id"]
+        if seller or a.id == (r.reviewer_id if r else h.job.owner_id):
+            yield uid, h, r, seller
+
+
+def involved(a, pk=None):
+    return a.role in COST and next(assignments(a, pk), None) is not None
 
 
 def compact(draft):
@@ -122,14 +122,8 @@ def rows(a, pk=None):
     allowed(a.role in COST)
     results = []
     work = tracking.decision_clocks(a)
-    for uid, h in helpdesk.latest(a, pk).items():
+    for uid, h, r, seller in assignments(a, pk):
         q, _, offers = buying.evaluate(a, uid)
-        seller = a.id == q["owner_id"] and a.role in SELL
-        r = reviews.records(a).filter(inquiry=uid).last()
-        if not seller and a.id != h.job.owner_id and not (r and a.id == r.reviewer_id):
-            continue
-        if r and not seller and a.id != r.reviewer_id:
-            continue
         drafts = pricing.rows(a, q, offers, chosen(a, q["id"]))
         choices = options(q, offers, h, drafts)
         check = access.history(a, "help", str(h.pk))["events"][-1]

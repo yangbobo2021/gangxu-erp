@@ -73,6 +73,9 @@ class DecisionHandoff(Browser):
         self.shot("buyer-accepted", self.review)
         self.button("预览选用乙第 2 版", self.review)
         expect(self.review.locator("dialog")).to_contain_text("182.88")
+        self.review.get_by_label("选用理由").fill("采用已核时效，不承诺直飞")
+        self.button("重新预览选用", self.review)
+        expect(self.review.get_by_label("选用理由")).to_have_value("采用已核时效，不承诺直飞")
         self.shot("choose-preview", self.review)
 
         def drop_response(route):
@@ -94,6 +97,7 @@ class DecisionHandoff(Browser):
             self.button("查看选用回执", p)
             expect(p.locator("dialog")).to_contain_text(str(receipt.id))
             expect(p.locator("dialog")).to_contain_text("内部毛利与时效取舍")
+            expect(p.locator("dialog")).to_contain_text("采用已核时效，不承诺直飞")
             self.button("关闭", p)
 
         def evidence():
@@ -161,3 +165,28 @@ class DecisionHandoff(Browser):
         self.button("确认收回")
         expect(self.review.locator(".decision-main")).to_contain_text("销售需调整策略", timeout=9000)
         self.assertFalse(self.db(lambda: Selection.objects.exists()))
+
+    def test_refusal_does_not_look_like_success_and_preserves_the_other_edit(self):
+        self.save("A-71", "甲", "852")
+        phone = self.new_page(375, 812)
+        self.login("lin", phone)
+        self.button("继续调整")
+        self.button("调整 B-29 售价")
+        self.p.get_by_label("内部售价（USD）").fill("897.65")
+        self.button("预览保存")
+        expect(self.p.locator("dialog")).to_contain_text("897.65")
+        phone.reload()
+        expect(phone.get_by_label("内部售价（USD）")).to_have_value("897.65")
+        phone.get_by_label("内部售价（USD）").fill("904.21")
+        expect(phone.locator("[data-synced]")).to_contain_text("本人编辑已同步")
+        self.button("确认保存乙稿")
+        expect(self.p.locator("dialog")).to_contain_text("本次未保存")
+        expect(self.p.locator("#notice")).to_be_empty()
+        expect(self.p.locator("[data-synced]")).not_to_contain_text("本人编辑已同步")
+        expect(self.p.locator("dialog")).to_contain_text("904.21")
+        expect(self.p.locator("dialog")).to_contain_text("897.65")
+        self.shot("clear-refusal")
+        self.button("使用最新内容")
+        expect(self.p.get_by_label("内部售价（USD）")).to_have_value("904.21")
+        self.assertEqual(self.db(lambda: Draft.objects.count()), 3)
+        self.assertFalse(self.db(lambda: Job.objects.filter(purpose="draft_review").exists()))
