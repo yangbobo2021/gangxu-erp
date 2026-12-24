@@ -61,6 +61,7 @@ def call(request, endpoint=None, name=None, mode=None):
                 "assist": assistance.start,
                 "workspace": cowork.resume,
                 "page": workspace.page,
+                "board": workspace.board,
                 "inbox": workspace.intake,
                 "sync": cowork.sync,
                 "land": cowork.land,

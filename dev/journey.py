@@ -116,6 +116,7 @@ def drafted(people, *, codes=("A-71", "B-29"), **options):
 
 CHECKPOINTS = (
     "empty",
+    "returned",
     "inquiry",
     "rates",
     "drafts",
@@ -131,6 +132,10 @@ def checkpoint(people, stage):
     """Advance a new training database to one moment via the same user actions as the desk."""
     if stage not in CHECKPOINTS:
         raise ValueError(stage)
+    if stage == "returned":
+        from .returned import returned
+
+        return returned(people, live=True)
     if stage == "empty":
         return
     if stage == "inquiry":

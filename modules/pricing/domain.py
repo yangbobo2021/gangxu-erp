@@ -71,3 +71,17 @@ def snapshot(a, q, party, offer, p, previous):
         for key in ("gross_kg", "chargeable", "cost", "sale", "profit"):
             delta[key] = str(Decimal(current[key]) - Decimal(previous[key]))
     return current | {"delta": delta}
+
+
+def trial(cost, sale, previous=None):
+    """Two independent comparisons: change of price now vs change since the prior draft."""
+    if sale in (None, "") or cost is None:
+        return None
+    profit = Decimal(sale) - Decimal(cost)
+    result = dict(sale=f"{Decimal(sale):.2f}", profit=f"{profit:.2f}", vs_sale=None, vs_prior=None)
+    if previous:
+        result.update(
+            vs_sale=f"{Decimal(sale) - Decimal(previous['sale']):.2f}",
+            vs_prior=f"{profit - Decimal(previous['profit']):.2f}",
+        )
+    return result

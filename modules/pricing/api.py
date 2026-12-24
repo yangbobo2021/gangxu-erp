@@ -14,12 +14,13 @@ from core.contracts import (
     Plan,
     Topic,
     When,
+    Version,
     allowed,
     found,
     iso,
     require,
 )
-from .domain import snapshot
+from .domain import snapshot, trial as trial
 from .models import Draft
 
 
@@ -27,6 +28,7 @@ class Save(Edit):
     link: UUID
     sale: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
     valid_before: When
+    edit_revision: Version | None = None
 
 
 def _set(a, uid):

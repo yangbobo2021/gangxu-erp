@@ -1,7 +1,10 @@
 # SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 """Resolve the same commercial basis for queries, previews, decisions and drafts."""
 
-from core.contracts import Action, Plan, PROCURE, SELL, found, require
+from datetime import datetime
+from decimal import Decimal
+from core import queue
+from core.contracts import Action, Plan, PROCURE, SELL, SHANGHAI, found, require
 from modules.pricing import api as pricing
 from modules.inquiry import api as inquiry
 from modules.mailroom import api as mail
@@ -63,7 +66,30 @@ def select(a, p):
 
 def draft(a, p):
     q, party, offer = target(a, p)
-    return pricing.save(a, p, q, party, offer)
+    plan = pricing.save(a, p, q, party, offer)
+    # Bind even an old editor's preview to the private revision that existed at preview time.
+    desk = queue.desk(a, p.id)
+    if p.edit_revision is not None:
+        from .cowork import snapshot
+
+        require(
+            desk and desk.revision == p.edit_revision and snapshot(a, p.id)[1] == desk.basis,
+            "本票或其他设备的手改已变化，请重新核对。",
+        )
+        w = desk.view.get("working")
+        require(
+            w
+            and w["link"] == str(p.link)
+            and w["sale"]
+            and Decimal(w["sale"]) == p.sale
+            and w["reason"] == p.reason
+            and w["valid_before"]
+            and datetime.fromisoformat(w["valid_before"]).replace(tzinfo=SHANGHAI) == p.valid_before,
+            "当前内容与同步的编辑不一致。",
+        )
+    if desk:
+        return Plan(plan.title, plan.impact | {"edit_revision": desk.revision}, plan.apply)
+    return plan
 
 
 def drafts(a, pk):

@@ -9,7 +9,7 @@ from uuid import UUID
 from pydantic import Field
 
 from core import access, mandates
-from . import inbox, intake, buying, assistance, changes, discovery, readmodels, verification
+from . import inbox, intake, buying, assistance, changes, discovery, readmodels, verification, decisions
 from modules.parties import api as parties
 from core.access import principal as principal
 from core.contracts import Action, Input, LEAD, Plan, READ, Text, Version, allowed, found, iso
@@ -207,6 +207,7 @@ def identity(a):
         "at": iso(a.at),
         "members": access.colleagues(a),
         "sources": mail.available(a),
+        "decisions": decisions.involved(a),
         "inbox": a.role in inbox.ROLES and mail.mailbox.configured(a),
         "mandate": mandates.personal(a) if a.role in FOLLOW and mail.mailbox.configured(a) else None,
         "skills": list(assistance.discover(a)),

@@ -219,3 +219,12 @@ def last_reviews(a):
         .order_by("object", "-version")
         .distinct("object")
     }
+
+
+def completion_order(a, kind, objects):
+    """Committed event order within a locked office also covers equal effective timestamps."""
+    return dict(
+        Event.objects.filter(team_id=a.team, kind=kind, object__in=[str(i) for i in objects])
+        .order_by("id")
+        .values_list("object", "id")
+    )

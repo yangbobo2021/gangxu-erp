@@ -12,6 +12,7 @@ from core import queue
 from core.contracts import Input, Text, SHANGHAI, allowed, found, iso, require
 from . import discovery, inbox, presentation as screen
 from modules.mailroom.api import mailbox
+from modules.pricing import api as pricing
 
 
 class Desk(Input):
@@ -151,7 +152,12 @@ def sync(a, body):
     require(p.basis == basis)
     view = screen.validate(a, facts, p.view.model_dump(mode="json"))
     revision = queue.save_desk(a, p.inquiry, p.revision, basis, view)
-    return {"basis": basis, "revision": revision, "view": view}
+    result = {"basis": basis, "revision": revision, "view": view}
+    if w := view.get("working"):
+        r = found(next((r for r in facts["rates"] if r["link"] == w["link"]), None))
+        previous = next((d for d in facts["drafts"] if d["link"] == w["link"]), None)
+        result["trial"] = pricing.trial(r["cost"], w["sale"], previous)
+    return result
 
 
 def context(a, req, *, validate=True):

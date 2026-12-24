@@ -24,6 +24,7 @@ urlpatterns = [
     path("api/original/<uuid:pk>/<int:position>", download),
     path("api/<str:endpoint>", call),
     path("api/actions/<str:name>/<str:mode>", call),
+    re_path(r"^decisions(?:/[a-f0-9-]{36})?/?$", home),
     re_path(r"^inbox(?:/[a-f0-9-]{36})?/?$", home),
     re_path(r"^(?:inquiries(?:/[a-f0-9-]{36})?/?)?$", home),
 ]
