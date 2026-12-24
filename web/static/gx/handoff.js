@@ -1,0 +1,155 @@
+// SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
+// All business effects are signed by the existing action preview. This module presents the choice.
+import {h,field,icon,modal,stamp} from "./ui.js";
+
+export const action=(label,key,cls="",id="",symbol="")=>h`<button type="button" class="${cls}" data-choice="${key}" data-value="${id}">${symbol?icon(symbol,16):null}${label}</button>`;
+export const usd=x=>x==null?"—":Number(x).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
+export const day=value=>stamp(value,true);
+export const stateText={price:"待定价",hold:"待复核",priced:"内部稿已存",returned:"核价已交回",
+  offered:"送选待接",accepted:"选稿中",stale:"送选待处理",sentback:"已退回销售",selected:"内部选用完成",historical:"历史选用"};
+
+const edition=(o,d)=>o.label+"第 "+d.sequence+" 版";
+const match=(d,r)=>d.options.find(o=>o.link===r.scope.link)||{...r.scope,label:r.scope.code,supplier:"送选时记录"};
+const terms=d=>d.transfer==="缺直飞证明"?"直飞未证实，不能向客户承诺直飞。":d.transfer==="需要中转"?"该方案需要中转，不能承诺直飞。":d.transfer;
+const back=()=>action("返回修改","revise");
+const confirm=label=>action(label,"commit","primary","","check");
+const cancel=()=>action("取消","cancel");
+const reasonField=(label,value="")=>h`<label>${label}<textarea name="reason" maxlength="240" required rows="2">${value}</textarea></label>`;
+
+export function draftSummary(o,d,send=false,proof=true,unsent=false){
+  return h`<section class="price-editor summary-draft">
+    <div class="between"><span class="option-title"><strong>${o.label}</strong> ${d.code} · 第 ${d.sequence} 版</span>
+    ${proof?action("核价依据","basis","text",d.link||o.link,"file"):null}</div>
+    ${unsent?h`<div class="decision-kicker">${icon("check",16)} <span>已保存，尚未送选</span></div>`:null}
+    <p>${o.supplier} · 预计 ${d.days??o.days} 天 · ${d.transfer??o.transfer}</p>
+    <div data-estimate><div><span>售价 · USD</span><strong>${usd(d.sale)}</strong></div>
+    <div><span>采购成本</span><b>${usd(d.cost)}</b></div><div><span>预计毛利</span><b>${usd(d.profit)}</b></div></div>
+    <div class="decision-row"><small>${day(d.valid_before)} 前有效 · 上海　/　舱位未确认</small>
+    ${send?action("送选"+edition(o,d),"send","primary",d.link,"chevron"):null}</div></section>`;
+}
+
+export function saved(s,again=false){
+  const d=s.item,current=d.options.filter(o=>o.current);
+  const allowed=d.reviewers.length>0;
+  const seen=new Set(d.review?[d.review.scope.draft,...d.review.previous.map(v=>v.draft)]:[]);
+  return h`${again?h`<h3 class="again">重新安排</h3>`:h`<div class="decision-lead">
+      <div class="decision-kicker">${icon("check",16)} <span>已保存，尚未送选</span></div>
+      <h1>核对内部稿</h1><p>${current.length>1?"选一份交给同事。其他稿保留，不能一并选用。":"你可以先停在这里，也可以把这一稿交给同事判断是否选用。"}</p></div>`}
+    ${!allowed?h`<p class="handoff-warning">没有在岗且具备选用资格的同事，请先联系主管。客户仍由你跟进。</p>`:null}
+    ${current.map(o=>draftSummary(o,o.current,allowed,true,again&&!seen.has(o.current.id)))}
+    ${action("继续调整","compare","", "","back")}`;
+}
+
+function alternatives(d,r){
+  const others=d.options.filter(o=>o.verified&&o.link!==r.scope.link);
+  if(!others.length)return null;
+  return h`<details class="omitted"><summary>看其他核价 · 仅供对照</summary>
+    ${others.map(o=>h`<div><b>${o.label} · ${o.code}</b>　预计 ${o.days} 天 · ${o.transfer} · 成本 USD ${o.cost}
+      ${action("查看依据","basis","text",o.link)}</div>`)}
+    <p>选择其他方案前须退回，由销售重新指定。</p></details>`;
+}
+
+export function handoff(s){
+  const d=s.item,r=d.review,x=r.scope,o=match(d,r),name=edition(o,x),who=r.reviewer;
+  const seller=d.seller,chose=d.state==="selected",outdated=d.state==="historical";
+  const finished=chose||outdated,returned=d.state==="sentback",stale=d.state==="stale";
+  const pending=r.state==="offered",scope=pending?"接手后只负责本次选稿。":"本次只能选这份稿，或说明原因退回。";
+  const title=finished?(chose?who+"已选用"+name:name+"的选用依据已变"):
+    returned?r.actor+" · "+r.outcome:stale?"这次送选需要重新核对":
+    seller?(pending?"等待"+who+"接手":who+"正在选稿"):
+    pending?r.requester+"请你判断"+name:"是否选用"+name+"？";
+  const customer=d.replied_at?"客户回复已登记。":"尚未回复客户，"+(seller?"你":d.owner)+"仍负责"+(d.due_at?"在 "+day(d.due_at)+" 前首次回复。":"客户跟进。");
+  const note=finished?(chose?"只在公司内部生效。":"已保留当时结果，当前不能沿用。")+customer:
+    returned?"未选用。"+customer:stale?r.issue:
+    seller?(pending?"你仍负责跟进送选，接手后由"+who+"判断。":"本次内部选稿由"+who+"负责。")+customer:
+      scope+d.owner+" 继续负责客户回复。";
+  const stampText=finished||returned?day(r.at)+" · "+stateText[d.state]:
+    day(r.due_at)+" 前交回 · 上海"+(stale?" · 请勿沿用旧稿":"");
+  return h`<div class="decision-lead handoff-lead">
+    <div class="decision-kicker">${icon(finished||returned?"check":"time",16)} ${stampText}</div>
+    <h1>${title}</h1><p>${note}</p></div>
+    ${returned?h`<div class="handoff-instruction"><b>${x.code} 第 ${x.sequence} 版 · ${r.actor} 的说明</b><p>${r.reason}</p></div>`:null}
+    ${returned&&seller?saved(s,true):h`
+      ${draftSummary(o,x,false,!stale&&!outdated)}
+      ${!finished&&!returned?h`<div class="handoff-instruction">
+      <b>${r.requester} 的交办</b><p>${r.instruction}</p>
+      <span>客户要求 · ${d.preference}　${terms(x)}</span></div>`:null}
+      <div class="decision-row handoff-buttons">
+      ${finished?action("查看选用回执","history","primary","","file"):returned?action("查看交接记录","history"):
+        seller?action("收回送选","recall"):
+        pending?h`${action("拒绝接手","decline")}${stale?null:action("接手选稿","accept","primary","","chevron")}`:
+        h`${action("退回补充","return")}${stale?null:action("预览选用"+name,"pick","primary","","check")}`}
+      </div>
+      ${!finished&&!returned?alternatives(d,r):null}`}
+      ${!finished&&(!returned||seller)?action("查看交接记录","history","text","","file"):null}`;
+}
+
+export function trail(d){
+  const r=d.review,x=r.scope;
+  const label=e=>e.version===1?"指定送选":e.version===r.version&&r.outcome?r.outcome:"接手选稿";
+  modal(r.state==="done"?"内部选用回执":"交接记录",h`<div class="decision-proof">
+    <h3>${d.reference} · ${x.code} 第 ${x.sequence} 版</h3>
+    <p>${+x.gross_kg} kg · 售价 USD ${x.sale} · 成本 ${x.cost} · 预计毛利 ${x.profit}</p>
+    <p>${terms(x)}　${day(r.due_at)} 前交回</p>
+    ${[...r.events].reverse().map(e=>h`<section class="trail-step"><b>${e.actor} · ${label(e)}</b>
+      <p>${e.reason}</p><small>${day(e.at)} · 回执 ${e.receipt}</small></section>`)}
+    <section class="trail-step"><b>改价依据</b><p>${x.draft_reason}</p>
+      <small>存稿回执 ${x.draft_receipt}</small><small>核价回执 ${x.check_receipt}</small>
+      ${action("当时的采购原件","original","text",x.link,"file")}</section>
+    ${r.previous.map(v=>h`<section class="trail-step"><b>此前 · ${v.code} 第 ${v.sequence} 版 · ${v.outcome}</b><p>${v.actor}　${v.reason}</p><small>${day(v.at)} · 回执 ${v.receipt}</small></section>`)}</div>`);
+}
+
+const replyWords={decline:"拒接",return:"退回",recall:"收回"};
+function shanghai(ms){
+  return new Date(ms+8*3600000).toISOString().slice(0,16);
+}
+
+export function request(s,key,o,values={}){
+  const d=s.item,forward=key==="send",draft=o?.current,people=d.reviewers;
+  const end=forward?Math.min(Date.parse(draft.valid_before),d.due_at?Date.parse(d.due_at):Infinity):0;
+  const due=values.due_at||shanghai(Math.min(Date.parse(s.at)+45*60000,end-60000));
+  const text=forward?"送选":replyWords[key];
+  const prompt=forward?"只交这一稿，由接手人判断是否内部选用。":"交还给 "+d.owner+" 跟进，保留原稿与客户回复期限。";
+  const title=forward?"请同事选用"+edition(o,draft):text+"本次送选";
+  modal(title,h`<form class="decision-form" id="handoff-form" data-step="${key}" data-link="${o?.link||""}">
+    <p>${prompt}</p>
+    ${forward?h`<div class="price-fields">
+      <label>选用人<select required name="to" aria-label="选用人">
+        ${people.length>1?h`<option value="">选择一位同事</option>`:null}
+        ${people.map(m=>h`<option value="${m.id}" ${String(m.id)===values.to?"selected":""}>${m.name}</option>`)}</select></label>
+      ${field("交回时间 · 上海","due_at",due,"datetime-local",h`min="${shanghai(Date.parse(s.at)+60000)}" max="${shanghai(end-1)}"`)}</div>
+      <small>交回须早于 ${day(shanghai(end))}。接手前仍由你负责。</small>
+      ${reasonField("给选用人的说明",values.reason??"请按本轮核价和客户要求核对 "+draft.code+"，仅在内部选用或说明原因退回。")}`:
+      reasonField(text+"原因",values.reason)}
+    <footer>${cancel()}<button type="submit" class="primary">预览${text} ${icon("chevron",16)}</button></footer></form>`);
+}
+
+export function submitRequest(s,form){
+  const v=Object.fromEntries(new FormData(form)),key=form.dataset.step,d=s.item;
+  const o=d.options.find(x=>x.link===form.dataset.link),x=o?.current;
+  if(!v.reason.trim())throw Error("请填写具体说明。");
+  s.revise=()=>request(s,key,o,v);
+  if(key!=="send")return respond(s,key,v.reason.trim());
+  const data={id:d.inquiry,version:d.version,link:x.link,draft:x.id,draft_version:x.version,
+    to:Number(v.to),due_at:v.due_at+":00+08:00",reason:v.reason.trim()};
+  return ["draft.submit",data,"核对送选范围",i=>h`${draftSummary(o,i.scope,false,false)}
+    <p><b>${i.reviewer} · ${day(i.due_at)} 前交回</b></p>
+    <p>${data.reason}</p><p>只发送内部邀请。接手前由你跟进，对客主责仍为 ${i.contact_owner}。</p>
+    <footer>${back()}${confirm("确认送选")}</footer>`];
+}
+
+export function respond(s,key,reason){
+  const d=s.item,r=d.review,x=r.scope,accept=key==="accept",pick=key==="pick";
+  const name=pick?"内部选用":accept?"接手":replyWords[key];
+  const data=pick?{id:d.inquiry,version:d.version,link:x.link,draft:x.draft,draft_version:x.draft_version,
+    review:r.job,review_version:r.version,reason:"已核对指定稿的价格、时效及航线限制，仅内部选用"}:
+    {id:r.job,version:r.version,decision:key,reason:reason||"接手本次内部选稿，不承担对客回复"};
+  return [pick?"buy.select":"draft.respond",data,"核对"+name+"范围",i=>{
+    const ticket=pick?i.review:i.before;
+    const note=pick?"仅在公司内部标记这份稿并交回结果。不会联系客户、发信或订舱。":
+      accept?"接手后由你判断是否选用，尚未选择任何稿。":"本次不选用，原稿不变。"+data.reason;
+    return h`${draftSummary(match(d,r),ticket.scope,false,false)}
+      <p>${note}</p><p>${day(ticket.due_at)} 前交回 · ${d.owner} 仍对客负责。</p>
+      <footer>${accept||pick?cancel():back()}${confirm("确认"+name)}</footer>`;
+  }];
+}

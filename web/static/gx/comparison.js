@@ -62,7 +62,7 @@ function costs(s,r){
     <div class="actions">
     ${r.eligible&&s.me.actions.includes("buy.check")&&!r.checked?button("确认核价","buy","primary","buy.check","check"):null}
     ${r.checked&&s.me.actions.includes("draft.save")&&(s.me.role==="lead"||s.q.owner_id===s.me.id)?button("起草报价","draft-open","primary",r.link,"file"):null}
-    ${r.checked&&s.me.actions.includes("buy.select")&&!r.selected?button("选用方案","buy","primary","buy.select","check"):null}
+    ${s.requires_review?(s.me.decisions?h`<a class="review-link" href="/decisions/${s.q.id}">回到指定稿办理</a>`:null):r.checked&&s.me.actions.includes("buy.select")&&!r.selected?button("选用方案","buy","primary","buy.select","check"):null}
     </div>
   </section>`;
 }

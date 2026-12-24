@@ -136,4 +136,6 @@ def board(a, body):
         rate = next((o for o in current["options"] if o["link"] == w["link"] and o["verified"]), None)
         if rate:
             desk["trial"] = pricing.trial(rate["cost"], w["sale"], rate["current"] or rate["previous"])
-    return dict(items=menu, item=current, desk=desk, q=facts["q"], docs=facts["docs"], at=iso(a.at))
+    return dict(
+        items=menu, item=current, desk=desk, q=facts["q"], docs=facts["docs"], at=iso(a.at), actor=a.id
+    )

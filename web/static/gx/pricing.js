@@ -55,7 +55,7 @@ export function drafts(s){
         ["负责人",chosen.owner],["待核实",chosen.pending.join("、")]])}
       ${chosen.delta.cost?h`<div class="diff"><h3>较上一版 · USD</h3>${facts([["成本变化",delta(chosen,"cost")],["毛利变化",delta(chosen,"profit")]])}</div>`:null}
       <div class="actions">
-        ${chosen.current&&!chosen.selected&&s.me.actions.includes("buy.select")?button("选用此稿","choose","primary",chosen.id,"check"):null}
+        ${s.requires_review?(s.me.decisions?h`<a class="review-link" href="/decisions/${s.q.id}">回到指定稿办理</a>`:null):chosen.current&&!chosen.selected&&s.me.actions.includes("buy.select")?button("选用此稿","choose","primary",chosen.id,"check"):null}
         ${source(s,"核对依据",chosen.link,chosen.link_version)}
         ${chosen.transfer_sources.map(ref=>source(s,"直飞补证",ref.link,ref.link_version))}
         ${button("查看回执","draft-trail","text",chosen.id)}

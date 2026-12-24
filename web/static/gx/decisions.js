@@ -2,11 +2,9 @@
 // The board presents one decision at a time. Only typed actions can change a business record.
 import {h,$,api,avatar,brand,field,icon,modal,notify,roles,stamp} from "./ui.js";
 
-const action=(label,key,cls="",id="",symbol="")=>h`<button type="button" class="${cls}" data-choice="${key}" data-value="${id}">${symbol?icon(symbol,16):null}${label}</button>`;
-const usd=x=>x==null?"—":Number(x).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
-const stateText={price:"待定价",hold:"待复核",priced:"内部稿已存",returned:"核价已交回"};
+import {action,day,usd,draftSummary,saved,handoff,trail,request,submitRequest,respond,stateText} from "./handoff.js";
+
 const delta=v=>Number(v)===0?"持平":(Number(v)>0?"增加 ":"减少 ")+usd(Math.abs(Number(v)));
-const day=value=>stamp(value,true);
 let app,epoch=0,timer;
 
 export function stop(){
@@ -52,10 +50,13 @@ function receipt(s){
       <section class="ok"><b>${d.checker} 已交回核价</b>
       <p>${day(d.checked_at)}　${good.length} 份当前有效</p>
       ${action("查看核价回执","evidence","text","","file")}</section>
-      <section><b>${stateText[d.state]}</b><p>${d.seller?"由你跟进":"销售 · "+d.owner}</p></section>
+      <section class="${d.state==="selected"?"ok":""}"><b>${stateText[d.state]}</b>
+      <p>${d.review&&["offered","accepted"].includes(d.review.state)?d.review.owner+" 负责选稿跟进":d.seller?"由你跟进客户":"对客销售 · "+d.owner}</p>
+      ${d.review&&["offered","accepted"].includes(d.review.state)?h`<p>${day(d.review.next_check)} 复查${d.review.level?" · "+d.review.level:""}</p>`:null}</section>
     </div>
     <div class="decision-due">${icon("time",17)} <b>${d.replied_at?"客户回复已登记":"尚未回复客户"}</b>
-      <p>${d.due_at?day(d.due_at)+" 前"+(d.replied_at?"履行承诺":"首次回复"):"暂无待处理回复"} · 上海</p></div>
+      <p>${d.due_at?day(d.due_at)+" 前"+(d.replied_at?"履行承诺":"首次回复"):"暂无待处理回复"} · 上海</p>
+      ${d.next_check?h`<p>下次复查 ${day(d.next_check)}</p>`:null}</div>
     <a class="standard-link" href="/inquiries/${d.inquiry}#compare">打开询价详情 ${icon("chevron",16)}</a>
   </aside>`;
 }
@@ -117,24 +118,8 @@ function editor(s){
     </form></section>`;
 }
 
-function saved(s){
-  const current=s.item.options.filter(o=>o.current);
-  return h`<div class="decision-lead"><div class="decision-kicker">${icon("check",16)} <span>已保存，尚未送选</span></div>
-      <h1>核对内部稿</h1><p>目前只保存了内部版本，没有交办或对外发送。</p></div>
-    ${current.map(o=>draftSummary(o,o.current))}${action("继续调整","compare","", "","back")}`;
-}
-
-function draftSummary(o,d){
-  return h`<section class="price-editor summary-draft">
-    <div class="between"><span class="option-title"><strong>${o.label}</strong> ${o.code} · 第 ${d.sequence} 版</span>
-    ${action("核价依据","basis","text",o.link,"file")}</div>
-    <p>${o.supplier} · 预计 ${o.days} 天 · ${o.transfer}</p>
-    <div data-estimate><div><span>售价 · USD</span><strong>${usd(d.sale)}</strong></div>
-    <div><span>采购成本</span><b>${usd(d.cost)}</b></div><div><span>预计毛利</span><b>${usd(d.profit)}</b></div></div>
-    <small>有效至 ${day(d.valid_before)} · 上海　/　尚未确认舱位</small></section>`;
-}
-
 function body(s){
+  if(s.item.review&&!s.editor&&!s.comparing)return handoff(s);
   if(!s.item.seller)return h`<div class="decision-lead"><div class="decision-kicker">${icon("check")} 已交回</div>
     <h1>核价已交回${s.item.owner}</h1><p>当前无需你处理。新的送选邀请会在这里显示。</p>${action("核对已交回内容","evidence")}</div>`;
   return s.item.state==="priced"&&!s.editor&&!s.comparing?saved(s):offers(s);
@@ -147,7 +132,7 @@ function render(s){
     <main class="decision-work">
     ${s.items.length>1?h`<nav class="decision-nav">${s.items.map(x=>h`<a href="/decisions/${x.inquiry}">${x.reference} · ${stateText[x.state]}</a>`)}</nav>`:null}
     ${d?h`${summary(d)}
-      <div class="decision-layout"><div class="decision-main">${body(s)}<div class="error" role="alert"></div></div>
+      <div class="decision-layout"><div class="decision-main"><span class="watch-warning" role="status" data-wait-error></span>${body(s)}<div class="error" role="alert"></div></div>
       ${receipt(s)}</div>`:h`<section class="panel empty"><h2>暂无需要处理的定价事项</h2><a href="/inquiries/">查看客户询价</a></section>`}
     </main></div>`;
 }
@@ -173,7 +158,7 @@ function basis(s,o){
 
 function previewContent(s,impact){
   const o=s.item.options.find(x=>x.link===s.editor.link);
-  return h`${draftSummary(o,impact)}<p>仅保存这一稿，不会交办、选用或对外发送。</p>
+  return h`${draftSummary(o,impact,false,false)}<p>仅保存这一稿，不会交办、选用或对外发送。</p>
     <p>保存理由　${s.editor.reason}</p><footer>${action("返回修改","cancel")}
       ${action("确认保存"+o.label+"稿","commit","primary","","check")}</footer>`;
 }
@@ -242,7 +227,16 @@ async function preview(s,name,data,title,view){
 async function commit(s){
   const staged=s.staged;
   if(!staged)return;
-  const r=await api("actions/"+staged.name+"/commit",staged.body);
+  let r;
+  try{r=await api("actions/"+staged.name+"/commit",staged.body);}
+  catch(e){
+    if(!e.status||e.status>=500){
+      if(app===s)modal("等待核实本次结果",h`<p>没有收到完整回执。请核实原请求，系统会用同一请求号查询或重试，最多生效一次。</p>
+        <footer>${action("核实原请求","commit","primary")}</footer>`);
+      return;
+    }
+    throw e;
+  }
   if(app!==s)return;
   s.staged=null;
   s.editor=null;
@@ -253,25 +247,62 @@ async function commit(s){
   await reload(s);
 }
 
-async function reload(s){
-  const mine=++epoch;
-  const id=location.pathname.startsWith("/decisions/")?location.pathname.split("/")[2]:"";
-  const data=await api("board",id?{inquiry:id}:{});
-  if(app!==s||epoch!==mine)return;
+function install(s,data){
   Object.assign(s,data);
   if(data.item)history.replaceState({},"","/decisions/"+data.item.inquiry);
   const working=s.desk?.view?.working;
-  s.editor=s.item?.seller&&s.item.options.some(o=>o.verified&&o.link===working?.link)?working:null;
+  const editable=["price","priced","sentback","historical"].includes(s.item?.state);
+  s.editor=editable&&s.item.seller&&s.item.options.some(o=>o.verified&&o.link===working?.link)?working:null;
   s.trial=s.desk?.trial;
   s.syncText=s.editor?synced:"";
   s.dirty=false;
   render(s);
 }
 
+async function reload(s){
+  const mine=++epoch;
+  const id=location.pathname.startsWith("/decisions/")?location.pathname.split("/")[2]:"";
+  const data=await api("board",id?{inquiry:id}:{});
+  if(app!==s||epoch!==mine)return;
+  install(s,data);
+}
+
+// Keep a waiting person informed. Never replace a form, a pending confirmation or an open source.
+function canWatch(s){
+  return app===s&&s.item&&!document.hidden&&!s.editor&&!s.dirty&&!s.comparing&&
+    !$("#sheet[open]")&&!$(".decision-main details[open]");
+}
+async function watch(s){
+  clearTimeout(timer);
+  const mine=epoch;
+  try{
+    if(!canWatch(s))return;
+    const data=await api("board",{inquiry:s.item.inquiry});
+    if(epoch!==mine||!canWatch(s))return;
+    if(data.item.seller!==s.item.seller||data.actor!==s.me.id)return window.location.reload();
+    const changed=JSON.stringify(data.item)!==JSON.stringify(s.item)||data.desk.revision!==s.desk.revision;
+    if(changed)install(s,data);
+    else {s.at=data.at;const clock=$(".decision-bread>div:last-child span");if(clock)clock.textContent="上海　"+day(s.at);}
+    if($("[data-wait-error]"))$("[data-wait-error]").textContent="";
+  }catch(e){
+    if(s!==app||epoch!==mine)return;
+    if([401,403].includes(e.status))return s.fail(e);
+    const el=$("[data-wait-error]");
+    if(el)el.textContent="无法核对最新进度，当前显示上次结果。请刷新。";
+  }finally{
+    if(app===s)timer=setTimeout(()=>watch(s),2400);
+  }
+}
+
 async function choose(s,key,id){
   const d=s.item,o=d?.options.find(x=>x.link===id);
   switch(key){
     case "retry":return synchronize(s);
+    case "history":return trail(d);
+    case "original":return originalDialog(s,id);
+    case "send":case "decline":case "return":case "recall":return request(s,key,o);
+    case "accept":case "pick":return preview(s,...respond(s,key));
+    case "revise":s.staged=null;return s.revise();
     case "basis":return o?basis(s,o):originalDialog(s,id);
     case "origin":return modal("客户原件 · 重量与运输要求",h`${[...new Set([s.q.checks.gross_kg?.link,s.q.checks.preference?.link])].filter(Boolean).map(i=>original(s,i))}`);
     case "evidence":return modal("核价交回 · "+d.checker,h`<div class="decision-proof">
@@ -323,12 +354,15 @@ export async function open(me,fail){
   },opts);
   document.addEventListener("submit",async event=>{
     const f=event.target;
-    if(f.id!=="price-form")return;
+    if(!["price-form","handoff-form"].includes(f.id))return;
     event.preventDefault();
     const b=f.querySelector('[type="submit"]');
     if(b.disabled)return;
     b.disabled=true;
-    try{await previewSave(s,f);}catch(e){error(s,e);}finally{b.disabled=false;}
+    try{
+      if(f.id==="handoff-form")await preview(s,...submitRequest(s,f));
+      else await previewSave(s,f);
+    }catch(e){error(s,e);}finally{b.disabled=false;}
   },opts);
   document.addEventListener("click",async event=>{
     const b=event.target.closest("button[data-choice]");
@@ -337,5 +371,7 @@ export async function open(me,fail){
     try{await choose(s,b.dataset.choice,b.dataset.value);}catch(e){error(s,e);}finally{b.disabled=false;}
   },opts);
   window.addEventListener("beforeunload",e=>{if(s.dirty){e.preventDefault();e.returnValue="";}},opts);
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden)watch(s);},opts);
   await reload(s);
+  if(s===app)timer=setTimeout(()=>watch(s),2400);
 }

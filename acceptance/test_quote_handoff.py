@@ -1,0 +1,163 @@
+# SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
+"""Only the product UI drives the handoff. Check effects in PostgreSQL separately."""
+
+from django.test import override_settings
+from playwright.sync_api import expect
+
+from core.models import Event, Job, Receipt
+from dev.returned import returned
+from modules.inquiry.models import Demand, Inquiry
+from modules.pricing.models import Draft
+from modules.procurement.models import Selection
+from .browser import Browser
+
+
+@override_settings(GX_MR_RATES=True)
+class DecisionHandoff(Browser):
+    def setUp(self):
+        super().setUp()
+        self.uid = self.db(lambda: returned(self.people))
+        self.before = self.db(self.unchanged)
+        self.login("lin")
+        self.review = self.new_page(390, 844)
+        self.login("zhou", self.review)
+
+    def unchanged(self):
+        return (
+            Inquiry.objects.values().get(pk=self.uid),
+            Demand.objects.values().get(reference="LC-185"),
+            list(Draft.objects.filter(sequence=1).order_by("id").values()),
+        )
+
+    def save(self, code, label, price):
+        self.button("调整 " + code + " 售价")
+        self.p.get_by_label("内部售价（USD）").fill(price)
+        self.p.get_by_label("保存理由").fill("内部毛利与时效取舍")
+        self.button("预览保存")
+        self.button("确认保存" + label + "稿")
+        expect(self.p.get_by_text("已保存，尚未送选", exact=True)).to_be_visible()
+
+    def send(self, label):
+        self.button(f"送选{label}第 2 版")
+        expect(self.p.get_by_label("选用人", exact=True)).to_have_value(str(self.people["zhou"].pk))
+        self.p.get_by_label("给选用人的说明").fill("仅判断这份内部稿，请核对时效")
+        self.button("预览送选")
+        expect(self.p.locator("dialog")).to_contain_text("周明")
+        self.assertEqual(
+            self.db(lambda: Job.objects.filter(purpose="draft_review", state="offered").count()), 0
+        )
+        self.button("确认送选")
+        expect(self.p.locator("h1")).to_have_text("等待周明接手")
+        expect(self.review.locator("h1")).to_contain_text("林悦请你", timeout=9000)
+        expect(self.review.locator(".decision-main")).to_contain_text("请核对时效")
+
+    def accept(self):
+        self.button("接手选稿", self.review)
+        self.button("确认接手", self.review)
+        expect(self.review.locator("h1")).to_contain_text("是否选用")
+        expect(self.p.locator("h1")).to_have_text("周明正在选稿", timeout=9000)
+        self.assertEqual(
+            self.db(lambda: Job.objects.get(purpose="draft_review", state="accepted").owner.name), "周明"
+        )
+
+    def test_two_live_sessions_recover_the_same_selection_receipt_after_response_loss(self):
+        self.save("B-29", "乙", "888.88")
+        expect(self.review.locator("h1")).to_contain_text("核价已交回")
+        self.send("乙")
+        self.shot("sent-waiting")
+        self.shot("buyer-offer", self.review)
+        self.button("核价依据", self.review)
+        expect(self.review.locator("dialog")).to_contain_text("706.00")
+        self.button("关闭", self.review)
+        self.accept()
+        self.shot("buyer-accepted", self.review)
+        self.button("预览选用乙第 2 版", self.review)
+        expect(self.review.locator("dialog")).to_contain_text("182.88")
+        self.shot("choose-preview", self.review)
+
+        def drop_response(route):
+            self.assertTrue(route.fetch().ok)
+            route.abort()
+
+        self.review.route("**/api/actions/buy.select/commit", drop_response, times=1)
+        self.button("确认内部选用", self.review)
+        expect(self.review.locator("dialog")).to_contain_text("原请求")
+        self.button("核实原请求", self.review)
+        for p in (self.review, self.p):
+            expect(p.locator("h1")).to_contain_text("已选用乙第 2 版", timeout=9000)
+            expect(p.locator(".decision-main")).to_contain_text("尚未回复客户")
+        self.shot("result-seller")
+        self.shot("result-buyer", self.review)
+        receipt = self.db(lambda: Receipt.objects.get(action="buy.select"))
+        for p in (self.p, self.review):
+            p.reload()
+            self.button("查看选用回执", p)
+            expect(p.locator("dialog")).to_contain_text(str(receipt.id))
+            expect(p.locator("dialog")).to_contain_text("内部毛利与时效取舍")
+            self.button("关闭", p)
+
+        def evidence():
+            self.assertEqual(Selection.objects.get().facts["code"], "B-29")
+            self.assertEqual(Draft.objects.get(picked_at__isnull=False).snapshot["sale"], "888.88")
+            self.assertEqual(
+                list(
+                    Event.objects.filter(receipt=receipt).order_by("pk").values_list("kind", flat=True)
+                ),
+                ["selection", "draft", "draft_review"],
+            )
+            self.assertEqual(Job.objects.get(purpose="draft_review").state, "done")
+            return self.unchanged()
+
+        self.assertEqual(self.before, self.db(evidence))
+
+    def test_return_with_evidence_request_and_resubmit(self):
+        self.save("A-71", "甲", "854.41")
+        self.send("甲")
+        self.accept()
+        self.button("退回补充", self.review)
+        self.review.get_by_label("退回原因").fill("请先确认客户是否接受中转，补充航线证明")
+        self.button("预览退回", self.review)
+        self.button("确认退回", self.review)
+        expect(self.p.locator(".decision-main")).to_contain_text("补充航线证明", timeout=9000)
+        self.shot("returned-to-seller")
+        self.assertEqual(self.before, self.db(self.unchanged))
+        self.assertFalse(
+            self.db(
+                lambda: (
+                    Selection.objects.exists() or Draft.objects.filter(picked_at__isnull=False).exists()
+                )
+            )
+        )
+        self.assertEqual(self.db(lambda: Job.objects.get(purpose="draft_review").owner.name), "林悦")
+        self.button("继续调整")
+        self.save("B-29", "乙", "903")
+        self.send("乙")
+        self.button("拒绝接手", self.review)
+        self.review.get_by_label("拒接原因").fill("无法在期限前核实")
+        self.button("预览拒接", self.review)
+        self.button("确认拒接", self.review)
+        expect(self.p.locator(".decision-main")).to_contain_text("无法在期限前核实", timeout=9000)
+        self.assertEqual(
+            self.db(lambda: Job.objects.filter(purpose="draft_review", state="returned").count()), 2
+        )
+        self.button("查看交接记录")
+        expect(self.p.locator("dialog")).to_contain_text("补充航线证明")
+        expect(self.p.locator("dialog")).to_contain_text("无法在期限前核实")
+        self.assertEqual(self.before, self.db(self.unchanged))
+
+    def test_standard_views_cannot_approve_or_switch_drafts(self):
+        self.save("B-29", "乙", "881")
+        self.send("乙")
+        self.accept()
+        for view, label in (("compare", "选用方案"), ("drafts", "选用此稿")):
+            self.review.goto(self.live_server_url + "/inquiries/" + self.uid + "#" + view)
+            expect(self.review.get_by_role("link", name="回到指定稿办理").first).to_be_visible()
+            expect(self.review.get_by_role("button", name=label, exact=True)).to_have_count(0)
+            self.review.get_by_role("link", name="回到指定稿办理").first.click()
+            expect(self.review.locator("h1")).to_contain_text("是否选用乙第 2 版")
+        self.button("收回送选")
+        self.p.get_by_label("收回原因").fill("销售需调整策略")
+        self.button("预览收回")
+        self.button("确认收回")
+        expect(self.review.locator(".decision-main")).to_contain_text("销售需调整策略", timeout=9000)
+        self.assertFalse(self.db(lambda: Selection.objects.exists()))

@@ -92,6 +92,20 @@ def handoff(a, q, drafts, h, r, work):
         {k: e[k] for k in ("receipt", "actor", "reason", "at", "action", "version")} for e in events
     ]
     info["instruction"] = events[0]["reason"]
+    info["previous"] = []
+    for old in reviews.records(a).filter(inquiry=r.inquiry, pk__lt=r.pk).order_by("-pk"):
+        if a.id not in (old.reviewer_id, old.requester_id, q["owner_id"]):
+            continue
+        result = access.history(a, "draft_review", str(old.job_id))["events"][-1]
+        info["previous"].append(
+            dict(
+                draft=old.scope["draft"],
+                code=old.scope["code"],
+                sequence=old.scope["sequence"],
+                outcome=old.job.outcome,
+                **{k: result[k] for k in ("receipt", "at", "actor", "reason")},
+            )
+        )
     if r.job.state == "done":
         selected = any(d["id"] == r.scope["draft"] and d["selected"] for d in drafts)
         return ("selected" if selected else "historical"), info

@@ -135,3 +135,34 @@
   .decision-work{padding-inline:8px}
   .decision-main{padding:12px}
 }
+
+.handoff-lead{margin-bottom:18px}
+.handoff-instruction,.handoff-warning{margin-block:13px;padding:13px 16px;background:#f1f7f5;border-radius:11px;font-size:14px;overflow-wrap:anywhere}
+.handoff-instruction p{color:var(--ink);margin:3px 0}
+.handoff-instruction span,.handoff-warning,.watch-warning{display:block;color:#835218;font-size:13px;margin-top:7px}
+.watch-warning:empty{display:none}
+.handoff-warning{background:#fff6e3}
+.handoff-buttons{margin:17px 0 8px}
+.handoff-buttons button:only-child{margin-left:auto}
+.decision-form .price-fields{grid-template-columns:1fr minmax(0,1.5fr);margin-bottom:6px}
+.decision-form textarea{resize:vertical;line-height:1.6}
+.decision-form label{display:block}
+.decision-form>label{margin-top:17px}
+.decision-form footer{margin-top:16px}
+.trail-step{padding-block:12px;border-top:1px solid var(--line)}
+.trail-step p{margin:4px 0}
+.trail-step small{display:block;overflow-wrap:anywhere}
+.review-link{display:inline-flex;align-items:center;text-decoration:none;border-radius:9px;padding:10px 14px;background:#e0f1eb;color:#096456;font-weight:580}
+.summary-draft small{margin:0}
+.again{margin:21px 0 12px}
+.decision-main .between,.summary-draft .between{flex-wrap:wrap}
+[data-estimate] b,[data-estimate] strong{overflow-wrap:anywhere}
+@media(max-width:650px){
+ .decision-form .price-fields{grid-template-columns:100%}
+ .handoff-buttons{gap:8px;flex-wrap:wrap}
+ .handoff-buttons button{padding-inline:11px}
+ .handoff-buttons .primary,.summary-draft .primary{flex:auto}
+ .summary-draft .decision-row{gap:10px}
+ .handoff-instruction{font-size:13px;padding:12px}
+ .handoff-instruction p{line-height:1.6}
+}
