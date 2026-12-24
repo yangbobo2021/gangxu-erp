@@ -8,7 +8,7 @@ from core.contracts import Input, allowed, iso, require
 from modules.inquiry import api as inquiry
 from modules.mailroom import api as mail
 from modules.parties import api as parties
-from . import buying, readmodels, inbox, tracking
+from . import buying, readmodels, inbox, tracking, decisions
 from modules.procurement import api as procurement
 from modules.pricing import api as pricing
 
@@ -17,6 +17,7 @@ TOPICS = {
     for t in (
         inquiry.TOPIC,
         tracking.TOPIC,
+        decisions.TOPIC,
         inbox.TOPIC,
         inbox.COVERAGE,
         mail.topic(readmodels.messages),
@@ -56,6 +57,8 @@ def fields(a, t):
 
 
 def available_to(a, op):
+    if op.name == "draft.submit" and not procurement.reviews.accepting():
+        return False
     return a.role in op.roles and (not op.name.startswith("intake.") or mail.mailbox.configured(a))
 
 

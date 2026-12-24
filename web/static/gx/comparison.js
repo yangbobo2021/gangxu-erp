@@ -2,6 +2,7 @@
 // Registered read-only components share the same selected evidence ID.
 import {h,button,facts,icon,stamp,field} from "./ui.js";
 import {transferLabel} from "./inquiry.js";
+import {reviewLink} from "./handoff.js";
 const groups={"cost":"总成本","days":"时效"};
 const amount=v=>v==null?"—":"$"+v;
 export const standard={title:"供应商比选",columns:["code","cost","days","transfer","status"],scope:"all",sort:"cost",
@@ -62,7 +63,7 @@ function costs(s,r){
     <div class="actions">
     ${r.eligible&&s.me.actions.includes("buy.check")&&!r.checked?button("确认核价","buy","primary","buy.check","check"):null}
     ${r.checked&&s.me.actions.includes("draft.save")&&(s.me.role==="lead"||s.q.owner_id===s.me.id)?button("起草报价","draft-open","primary",r.link,"file"):null}
-    ${r.checked&&s.me.actions.includes("buy.select")&&!r.selected?button("选用方案","buy","primary","buy.select","check"):null}
+    ${s.requires_review?reviewLink(s):r.checked&&s.me.actions.includes("buy.select")&&!r.selected?button("选用方案","buy","primary","buy.select","check"):null}
     </div>
   </section>`;
 }

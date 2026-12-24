@@ -67,6 +67,38 @@
 
 当助理核对选中的一封来件时，系统应独立核对是否展示原件及所据问题，依据缺失或互相矛盾时保留其他有效答复并提示未核实的部分，保持原页 [[collaboration-20](#collaboration-20)]。
 
+### collaboration-24
+
+当按已交回的核价 [[collaboration-5](#collaboration-5)] 准备定价时，系统应在销售本人的工作项中展示当前可用与排除依据 [[procurement-1](procurement.md#procurement-1)]、原稿与新成本、同重试算与原稿两种差额、预计时效及仍未证实的条件。
+
+### collaboration-25
+
+当销售调整售价时，系统应分清本机编辑、已同步的私人输入 [[cowork-4](cowork.md#cowork-4)] 和已确认的单份内部稿 [[pricing-1](pricing.md#pricing-1)]，只按最后核定的编辑和采购版本保存，不自动送选。
+
+### collaboration-26
+
+当本票对客销售明确送选时，系统应只向另一名有独立选用资格的在岗人员提交一份当前有效稿 [[pricing-3](pricing.md#pricing-3)]，绑定询价、核价回执、方案、稿版、双方资格、交回期限和理由，禁止并存第二份在办送选。
+
+### collaboration-27
+
+当指定人处理送选时，系统应在接手前由发起人跟进，接手后只转移该次选稿责任 [[collaboration-3](#collaboration-3)]，拒接或退回应交还具名跟进人和原因，保留原对客责任与时钟。
+
+### collaboration-28
+
+当任一入口请求选用受保护的方案时，系统应只允许当前有效且已接手的指定人确认指定稿 [[pricing-4](pricing.md#pricing-4)]，在同一事务 [[contracts-3](contracts.md#contracts-3)] 提交唯一选择、目标标记和办结凭据，保留无送选约束的原有业务。
+
+### collaboration-29
+
+当送选依据或人员资格失效时，系统应阻止旧预览、越权接手和选用，向有权人指出待核原因与退路，落实有效跟进人 [[collaboration-2](#collaboration-2)]。
+
+### collaboration-30
+
+当送选进展变化时，系统应按本人权限在原工作项显示当前责任、期限、正式稿版、下一决定或结果回执，在询价责任履历可查同一交接，区分内部选用和未履行的客户回复，不传递私人输入。
+
+### collaboration-34
+
+当升级或暂停送选时，系统应保留旧记录和在途责任 [[collaboration-27](#collaboration-27)]，阻止暂停后新送选及撤表丢失既有交接。
+
 ## 验证
 
 ### collaboration-12
@@ -100,3 +132,19 @@
 ### collaboration-23
 
 当同一条核对含原件展示与其他问题时，集成验收应对照原话分别核实展示依据、实际落点和其他答复，并验证只问出处、撤回展示及无效指向不改变页面 [[collaboration-22](#collaboration-22)]。
+
+### collaboration-31
+
+当从已交回的两轮价格在桌面及窄屏改价时，集成验收应复算两种差额 [[collaboration-24](#collaboration-24)]，核本人编辑接续、过期、独立保存和未改对象 [[collaboration-25](#collaboration-25)]。
+
+### collaboration-32
+
+当销售送选、采购接手或说明原因退回时，系统验收应核对受邀人及范围 [[collaboration-26](#collaboration-26)]、每次责任变化 [[collaboration-27](#collaboration-27)] 和两端实际显示、剩余责任及回执 [[collaboration-30](#collaboration-30)]。
+
+### collaboration-33
+
+当旧入口、他稿、双端重交或中途故障干预选用时，集成验收应对照实际作用、未选版本和唯一事务 [[collaboration-28](#collaboration-28)]，另核停权、过期、改重或替补时失效与恢复 [[collaboration-29](#collaboration-29)]。
+
+### collaboration-35
+
+当核对升级和暂停送选时，集成验收应比对历史回执、恢复后的在途工作和已有记录的回退保护 [[collaboration-34](#collaboration-34)]。

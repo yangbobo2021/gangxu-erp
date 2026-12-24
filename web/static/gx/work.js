@@ -33,7 +33,7 @@ function duties(d){
     ${m.active?cmd("delegate","撤销委托","revoke","in-small"):null}</div>`:null;
   return h`<div class="between"><h3>在办 · ${d.rows.length} 项</h3>${nav("重新核对","refresh")}</div>
     ${d.rows.map(r=>{
-      const path=r.kind==="demand"?"/inbox/"+r.id:r.inquiry?"/inquiries/"+r.inquiry+(r.kind==="help"?"#compare":""):"/inbox/";
+      const path=r.kind==="draft_review"?"/decisions/"+r.inquiry:r.kind==="demand"?"/inbox/"+r.id:r.inquiry?"/inquiries/"+r.inquiry+(r.kind==="help"?"#compare":""):"/inbox/";
       return h`<section class="duty-item">
         <a href="${path}">${r.reference} ${r.purpose} ${icon("chevron",14)}</a>
         <p>${r.owner} 负责${r.pending?" · "+r.pending+" 待接":""} ${r.state==="exception"?"· 需主管安排":""}</p>

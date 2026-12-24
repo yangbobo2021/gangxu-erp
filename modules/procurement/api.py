@@ -6,6 +6,7 @@ from uuid import UUID
 
 from core.contracts import COST, Change, Column, Edit, Plan, Topic, Version, allowed, require
 from . import helpdesk as helpdesk
+from . import reviews as reviews
 from .domain import assess, calculate
 from .transfer import assess_transfer, group
 from .models import RateCheck, Selection, Supplier
@@ -65,6 +66,8 @@ class Decision(Edit):
 class Pick(Decision):
     draft: UUID | None = None
     draft_version: Version | None = None
+    review: UUID | None = None
+    review_version: Version | None = None
 
 
 def chosen(a, uid):

@@ -50,3 +50,16 @@ class RateHelp(models.Model):
     requester = models.ForeignKey("core.Member", on_delete=models.PROTECT)
     scope = models.JSONField()
     checks = models.JSONField(default=list)
+
+
+class DraftReview(models.Model):
+    """A single internal decision. Its Job carries the live responsibility and timer."""
+
+    job = models.OneToOneField("core.Job", on_delete=models.PROTECT)
+    inquiry = models.UUIDField(db_index=True)
+    requester = models.ForeignKey("core.Member", on_delete=models.PROTECT, related_name="+")
+    reviewer = models.ForeignKey("core.Member", on_delete=models.PROTECT, related_name="+")
+    scope = models.JSONField()
+
+    class Meta:
+        permissions = [("decide_draft", "独立确认指定内部稿")]

@@ -1,7 +1,11 @@
 <!-- SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com> -->
 # 港序当前工作
 
-当前授权止于 [M1-R · 主动接单与现有运价协同](M1-R.md)，按 [IR-003](../specs/intents/003-collaboration.md) 和 [DR-004](../specs/decisions/004-collaboration.md) 接续。保留原受保护检查。合并后只签限定技术验收，禁止进入 M2。
+当前只按 [QR12 · 指定稿内部选用](QR12.md) 及 [IR-004](../specs/intents/004-draft-review.md) 核对至 1.2。未开放 1.3、M2 或外部渠道。
+
+## M1-R 历史基线
+
+原授权止于 [M1-R · 主动接单与现有运价协同](M1-R.md)，按 [IR-003](../specs/intents/003-collaboration.md) 和 [DR-004](../specs/decisions/004-collaboration.md) 接续。保留原受保护检查。合并后只签限定技术验收，禁止进入 M2。
 
 ## M1 历史基线
 

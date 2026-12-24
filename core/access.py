@@ -27,6 +27,22 @@ def active(team):
     return Member.objects.filter(team_id=team, enabled=True, user__is_active=True)
 
 
+def granted(team, app, model, permission):
+    """A reissued permission is a new assignment, even with the same codename."""
+    from django.contrib.auth import get_user_model
+    from django.db.models import OuterRef, Subquery
+
+    grants = get_user_model().user_permissions.through.objects.filter(
+        user_id=OuterRef("user_id"),
+        permission__content_type__app_label=app,
+        permission__content_type__model=model,
+        permission__codename=permission,
+    )
+    return (
+        active(team).annotate(grant_id=Subquery(grants.values("pk")[:1])).filter(grant_id__isnull=False)
+    )
+
+
 def colleagues(a):
     return list(active(a.team).order_by("id").values("id", "name", "role"))
 
@@ -219,3 +235,12 @@ def last_reviews(a):
         .order_by("object", "-version")
         .distinct("object")
     }
+
+
+def completion_order(a, kind, objects):
+    """Committed event order within a locked office also covers equal effective timestamps."""
+    return dict(
+        Event.objects.filter(team_id=a.team, kind=kind, object__in=[str(i) for i in objects])
+        .order_by("id")
+        .values_list("object", "id")
+    )

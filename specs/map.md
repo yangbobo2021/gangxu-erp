@@ -31,6 +31,7 @@ meta.md       规约的规约
 | [DR-002](decisions/002-structure.md) | 002-structure.md | R0 技术基线 |
 | [DR-003](decisions/003-inbound.md) | 003-inbound.md | 未登记来件的授权、归属与接续 |
 | [DR-004](decisions/004-collaboration.md) | 004-collaboration.md | 具名委托与内部核价协同 |
+| [DR-005](decisions/005-draft-review.md) | 005-draft-review.md | 已核价决定与指定稿选用 |
 
 ## 规约包
 

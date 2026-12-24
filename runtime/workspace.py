@@ -3,9 +3,9 @@
 
 from uuid import UUID
 
-from core.contracts import COST, Input, READ
-from modules.procurement.api import helpdesk
-from . import assistance, cowork, operations, inbox
+from core.contracts import COST, Input, READ, iso
+from modules.procurement.api import helpdesk, reviews
+from . import assistance, cowork, operations, inbox, decisions
 
 
 class Load(Input):
@@ -31,12 +31,22 @@ def page(a, body):
         "drafts": [],
         "desk": None,
         "help": [],
+        "review_state": None,
+        "review_log": None,
+        "requires_review": False,
     }
     if current and me["inbox"]:
         response["intake_id"] = inbox.related(a, current["id"])
     if current:
         uid = current["id"]
         if a.role in COST:
+            response["requires_review"] = reviews.protected(a, uid)
+            assignment = next(decisions.assignments(a, uid), None)
+            if assignment:
+                review = assignment[2]
+                response["review_state"] = review.job.state if review else "rates"
+                if review:
+                    response["review_log"] = decisions.review_history(a, review, current["owner_id"])
             response["help"] = [
                 helpdesk.snapshot(h)
                 for h in helpdesk.records(a).filter(inquiry=uid).order_by("-job__opened_at")
@@ -106,3 +116,34 @@ def intake(a, body):
         for r in records
     ]
     return dict(me=me, records=cards, coverage=coverage, item=current, events=events)
+
+
+def board(a, body):
+    """Return the decision and the current person's editor under one office lock."""
+    from core.contracts import allowed, found
+    from modules.pricing import api as pricing
+
+    allowed(a.role in COST)
+    req = Load.model_validate(body)
+    items = decisions.rows(a)
+    current = next((item for item in items if item["inquiry"] == str(req.inquiry)), None)
+    if req.inquiry:
+        found(current)
+    elif items:
+        current = items[0]
+    menu = [
+        {k: item[k] for k in ("inquiry", "reference", "customer", "state", "due_at", "seller", "route")}
+        for item in items
+    ]
+    if not current:
+        return {"items": menu, "item": None}
+    uid = current["inquiry"]
+    facts, basis = cowork.snapshot(a, uid)
+    desk = cowork.state(a, uid, basis)
+    if (w := (desk["view"] or {}).get("working")) and current["seller"]:
+        rate = next((o for o in current["options"] if o["link"] == w["link"] and o["verified"]), None)
+        if rate:
+            desk["trial"] = pricing.trial(rate["cost"], w["sale"], rate["current"] or rate["previous"])
+    return dict(
+        items=menu, item=current, desk=desk, q=facts["q"], docs=facts["docs"], at=iso(a.at), actor=a.id
+    )

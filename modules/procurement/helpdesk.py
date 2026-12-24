@@ -40,6 +40,33 @@ def active(a):
     return records(a).filter(job__state__in=["offered", "accepted"])
 
 
+def returned(a, pk=None):
+    items = records(a).filter(job__state="done")
+    return items.filter(inquiry=pk) if pk else items
+
+
+def latest(a, pk=None):
+    result = {}
+    items = list(returned(a, pk))
+    order = access.completion_order(a, "help", [h.pk for h in items])
+    for h in sorted(items, key=lambda item: order[str(item.pk)], reverse=True):
+        result.setdefault(h.inquiry, h)
+    return result
+
+
+def verified(h, q, link, binding, version):
+    if not h or h.basis != q["basis"]:
+        return None
+    return next(
+        (
+            c
+            for c in h.checks
+            if c["link"] == link and c["binding"] == binding and c["version"] == version
+        ),
+        None,
+    )
+
+
 def one(a, pk):
     return found(records(a).filter(pk=pk).first())
 
@@ -73,6 +100,7 @@ def ask(a, p, q, offers):
     require(not q["holds"], "客户补件待核，请先处理。")
     who = access.colleague(a, a.id)
     scope = dict(
+        requires_review=True,
         reference=q["reference"],
         service=q["service"],
         route=q["route"],

@@ -12,6 +12,8 @@ import * as cooperation from "./coordination.js";
 import * as pricing from "./pricing.js";
 import * as incoming from "./intake.js";
 import * as work from "./work.js";
+import * as decisions from "./decisions.js";
+import {reviewHistory} from "./handoff.js";
 const initial=()=>({me:null,q:null,rows:[],docs:[],events:[],term:"",scope:"all",tab:"summary"});
 const s=initial();
 work.bind(s,desk.resizeTray,fail);
@@ -27,6 +29,7 @@ function loading(active){
   }
 }
 function signIn() {
+  decisions.stop();
   work.close();
   incoming.stop();
   epoch++;
@@ -55,7 +58,7 @@ function page(){
   const {q,me}=s;
   if(me.role==="finance") return h`<section class="panel empty">该账号没有本次询价的查看权限。</section>`;
   if(!q) return listing(s);
-  const content=s.tab==="drafts"?pricing.drafts(s):s.tab==="compare"?h`${cooperation.handoff(s)}${compare(s,s.compare)}`:s.tab==="sources"?evidence(s):s.tab==="history"?h`<section class="panel space"><h2>变更记录</h2>${historyItems(s.events)}</section>`:overview(s);
+  const content=s.tab==="drafts"?pricing.drafts(s):s.tab==="compare"?h`${cooperation.handoff(s)}${compare(s,s.compare)}`:s.tab==="sources"?evidence(s):s.tab==="history"?h`${reviewHistory(s)}<section class="panel space"><h2>变更记录</h2>${historyItems(s.events)}</section>`:overview(s);
   return h`${header(s,sections())}${desk.writing(s)}${content}`;
 }
 function render(){
@@ -63,7 +66,7 @@ function render(){
   const {me,q}=s;
   document.title=(q?q.reference:"客户询价")+" · 港序";
   $("#app").innerHTML=h`<div class="workspace"><aside class="rail">${brand()}
-     <div class="rail-menu"><small>业务协同</small>${me.inbox?h`<a class="in-nav" href="/inbox/">${icon("stack")} 主动收件</a>`:null}${button("客户询价","list","selected","","mail")}
+     <div class="rail-menu"><small>业务协同</small>${me.decisions?h`<a class="in-nav" href="/decisions/">${icon("stack")} 我的工作</a>`:null}${me.inbox?h`<a class="in-nav" href="/inbox/">${icon("stack")} 主动收件</a>`:null}${button("客户询价","list","selected","","mail")}
      ${me.actions.includes("team.suspend")?button("离岗与替补","op","","team.suspend","people"):null}</div>
      <div class="profile">${avatar(me.name)}<div><b>${me.name}</b><small>${roles[me.role]} · ${me.team}</small></div>
      <button type="button" class="icon-button" data-act="logout" title="退出登录" aria-label="退出登录">${icon("exit")}</button></div>
@@ -90,8 +93,13 @@ async function snapshot(request,onFailure){
   }
 }
 async function refresh(){
-  if(location.pathname==="/"||location.pathname.startsWith("/inbox")){
+  decisions.stop();
+  if(location.pathname==="/"||location.pathname.startsWith("/inbox")||location.pathname.startsWith("/decisions")){
     const me=await api("me");
+    if(location.pathname.startsWith("/decisions")||(location.pathname==="/"&&me.decisions)){
+      incoming.stop();work.close();s.me=me;
+      return decisions.open(me, fail);
+    }
     if(me.inbox){
       if(location.pathname==="/")history.replaceState({},"","/inbox/");
       s.me=me;
