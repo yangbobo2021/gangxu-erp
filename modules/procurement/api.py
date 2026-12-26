@@ -174,6 +174,8 @@ def weight_impacts(a, q, party, docs, checks, prior, weight):
     old = q | {"basis": prior, "holds": []}
     changed = old | {"gross_kg": weight}
     by_link = {c["link"]: c for c in checks}
+    # A rate or its supporting evidence may cover only the previous shipment.
+    proposed = {r["link"]: r for r in available(a, changed, docs)}
     amounts = {}
     for rate in compare(a, old, party, docs):
         c = by_link.get(rate["link"])
@@ -185,7 +187,7 @@ def weight_impacts(a, q, party, docs, checks, prior, weight):
             or c["cost"] != rate["cost"]
         ):
             continue
-        after = calculate(changed, party, rate)
+        after = calculate(changed, party, proposed[rate["link"]])
         if after["eligible"]:
             amounts[c["link"]] = dict(
                 charged=after["chargeable"],

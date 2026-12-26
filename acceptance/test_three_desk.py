@@ -5,8 +5,8 @@ from django.test import TestCase, override_settings
 
 from core.access import principal
 from core.contracts import Problem
-from dev.journey import make_drafts, offered, row
-from dev.returned import letter, returned
+from dev.journey import make_drafts, offered, review, row
+from dev.returned import letter, read, returned
 from dev.scenario import act, clock, seed
 from modules.inquiry.models import Inquiry
 from modules.mailroom.models import Arrival
@@ -14,7 +14,7 @@ from modules.pricing.models import Draft
 from modules.procurement.models import RateCheck
 from runtime import intake, tracking, workspace
 from . import test_resume_rates
-from .test_adopt import Timeline, edit, manual, pair
+from .test_adopt import Timeline, choose, edit, manual, pair
 from .test_channel import message
 from .test_mr_evidence import SAME_USE, finish_identity, receive
 
@@ -262,6 +262,54 @@ class PartialReturn(TestCase):
         gap = last["scope"]["progress"]
         self.assertEqual(desk["item"]["rate_work"]["progress"], gap)
         return gap
+
+    def test_corrected_weight_needs_its_own_proof_when_transfers_are_forbidden(self):
+        case = test_resume_rates.ResumeRates()
+        case.setUp()
+        seller, uid = case.seller, case.uid
+
+        def arrive(message, minute):
+            at = clock(minute, 24, advance=True)
+            act(
+                case.people["su"],
+                "intake.import",
+                dict(
+                    message=letter("更正 LC-184", message, at),
+                    received_at=at.isoformat(),
+                    reason="同票客户变更",
+                ),
+            )
+            item = next(i for i in read(seller, "intake") if i["inquiry"] == uid)
+            return item, item["available"][-1]
+
+        item, doc = arrive("LC-184 全程禁止中转。", "12:11")
+        act(
+            seller,
+            "intake.confirm",
+            edit(
+                item,
+                documents=[doc],
+                choices=[choose("preference", "全程禁止中转", doc)],
+            ),
+        )
+        source = next(d for d in read(seller, "mail", object=uid) if d["document"] == doc)
+        review(seller, uid, source["id"], ["preference"], transfer_policy="no_transfer")
+        case.q = row(seller, uid)
+        case.attach("AB")
+        case.request()
+        test_resume_rates.associate(case.buyer, uid, "B-proof")
+        case.check("B-29")
+        case.respond("return")
+        first = screen(seller, workspace.board, inquiry=uid)
+        (check,) = first["item"]["checks"]
+        self.assertEqual((check["code"], check["cost"]), ("B-29", "706.00"))
+        before = list(RateCheck.objects.order_by("id").values())
+        arrive("仅 LC-184 毛重更正为 255 kg。LC-185 不变。", "12:17")
+        view = screen(seller, workspace.board, inquiry=uid)
+        self.assertEqual(view["q"]["gross_kg"], "245.000")
+        self.assertEqual(view["item"]["checks"], [check])
+        self.assertEqual(view["pending"]["cost_changes"], {})
+        self.assertEqual(before, list(RateCheck.objects.order_by("id").values()))
 
     def test_direct_preference_is_not_permission_to_reroute(self):
         case = test_resume_rates.ResumeRates()
