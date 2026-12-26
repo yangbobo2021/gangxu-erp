@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 """One authorized snapshot per page load, including permissions and pending work."""
 
+from functools import cache
 from uuid import UUID
 
 from core.contracts import COST, Input, PROCURE, READ, SELL, iso
@@ -139,12 +140,15 @@ def board(a, body):
 
     allowed(a.role in COST)
     req = Load.model_validate(body)
-    items = decisions.rows(a)
+    # These references die with this read. Neither previews nor later polls may reuse them.
+    prices = cache(buying.priced)
+    schedule = tracking.scheduled(a)
+    items = decisions.rows(a, prices=prices, schedule=schedule)
     # Only direct work belongs above the current decision. Leave reminders and escalations
     # in the work list. An invitation can precede the very first completed rate check.
     queue = [
         {k: t[k] for k in ("kind", "inquiry", "reference", "pending_id", "due_at", "late")}
-        for t in tracking.rows(a)
+        for t in tracking.rows(a, schedule=schedule)
         if (t["kind"] in {"help", "draft_review"} and a.id in (t["owner_id"], t["pending_id"]))
         or (t["kind"] == "inquiry" and t["pending_id"] == a.id)
     ]
@@ -171,7 +175,7 @@ def board(a, body):
         current["rate_work"] = {
             k: latest.get(k) for k in ("state", "owner", "pending", "pending_id", "due_at", "reason")
         } | {"late": iso(a.at) >= latest["due_at"]}
-    facts, basis = cowork.snapshot(a, uid)
+    facts, basis = cowork.snapshot(a, uid, prices=prices)
     seller = current["seller"] and not facts["q"]["holds"] and not facts["q"]["missing"]
     desk = cowork.state(a, uid, basis, seller_facts=facts if seller else None)
     if prior := desk.get("prior_edit"):

@@ -10,7 +10,7 @@ from pydantic import Field
 
 from core import queue
 from core.contracts import Input, Text, SHANGHAI, allowed, found, iso, require
-from . import discovery, inbox, presentation as screen
+from . import buying, discovery, inbox, presentation as screen
 from modules.mailroom.api import mailbox
 from modules.pricing import api as pricing
 
@@ -42,19 +42,19 @@ class Landing(Input):
     window: UUID | None = None
 
 
-def snapshot(a, uid):
+def snapshot(a, uid, *, prices=buying.priced):
     def read(topic, obj=uid):
         return discovery.query(a, {"topic": topic, "object": obj})["rows"]
 
-    q = found(next(iter(read("inquiry")), None))
-    docs = read("mail")
     fields = {}
     tabs = ["summary", "history", "sources"]
-    rates, drafts = [], []
-    if a.role in discovery.TOPICS["compare"].roles:
+    if a.role not in discovery.TOPICS["compare"].roles:
+        q = found(next(iter(read("inquiry")), None))
+        docs = read("mail")
+        rates, drafts = [], []
+    else:
         tabs += ["compare", "drafts"]
-        rates = read("compare")
-        drafts = read("drafts")
+        q, docs, rates, drafts = discovery.quote_snapshot(a, uid, prices)
         fields = {
             k: f.label
             for k, f in discovery.fields(a, discovery.visible(a, "compare")).items()

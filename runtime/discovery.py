@@ -108,8 +108,28 @@ class Lookup(Input):
     group: str | None = None
 
 
+def quote_snapshot(a, uid, prices):
+    """Reuse rows only inside this request. Run all four through the normal field filters."""
+    for name in ("inquiry", "mail", "compare", "drafts"):
+        visible(a, name)
+    q, docs, rates, drafts = prices(a, str(uid))
+
+    def rows(topic, source):
+        return _query(a, Lookup(topic=topic, object=uid), source)["rows"]
+
+    return (
+        rows("inquiry", [q])[0],
+        rows("mail", readmodels.with_notices(q["reference"], docs)),
+        rows("compare", rates),
+        rows("drafts", drafts),
+    )
+
+
 def query(a, body):
-    request = Lookup.model_validate(body)
+    return _query(a, Lookup.model_validate(body))
+
+
+def _query(a, request, source=None):
     t = visible(a, request.topic)
     permitted = fields(a, t)
     projection = list(permitted) if request.fields is None else request.fields
@@ -118,7 +138,7 @@ def query(a, body):
     if request.group is not None:
         keys.add(request.group)
     allowed(keys <= set(permitted))
-    rows = t.rows(a, request.object)
+    rows = t.rows(a, request.object) if source is None else source
     result = []
     groups = {}
     missing = {k: 0 for k in projection}

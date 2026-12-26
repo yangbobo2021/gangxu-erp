@@ -12,7 +12,7 @@ from modules.parties import api as parties
 from modules.procurement import api as procurement
 
 
-def evaluate(a, pk):
+def _estimate(a, pk):
     require(pk, "请先指定询价。")
     q = inquiry.read(a, pk)
     docs = mail.rows(a, pk)
@@ -24,7 +24,19 @@ def evaluate(a, pk):
         if v.get("amendment")
     )
     rates = procurement.compare(a, q, party, docs)
+    return q, docs, party, rates
+
+
+def evaluate(a, pk):
+    q, _, party, rates = _estimate(a, pk)
     return q, party, rates
+
+
+def priced(a, pk):
+    """One read of the originals, calculation and drafts for this inquiry."""
+    q, docs, _, rates = _estimate(a, pk)
+    drafts = pricing.rows(a, q, rates, procurement.chosen(a, pk))
+    return q, docs, rates, drafts
 
 
 def rows(a, pk):
@@ -131,8 +143,7 @@ def draft(a, p):
 
 
 def drafts(a, pk):
-    q, _, offers = evaluate(a, pk)
-    return pricing.rows(a, q, offers, procurement.chosen(a, pk))
+    return priced(a, pk)[3]
 
 
 ACTIONS = (

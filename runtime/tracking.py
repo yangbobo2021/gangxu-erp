@@ -209,20 +209,24 @@ def tick(team):
         return len(changes)
 
 
-def decision_clocks(a):
+def scheduled(a):
+    return [item for _, item, *_ in _schedule(a, access.last_reviews(a))]
+
+
+def decision_clocks(a, schedule=None):
     """Project only the clocks for a named party, even after transferring responsibility."""
     ids = {str(r.job_id) for r in reviews.active(a) if a.id in (r.requester_id, r.reviewer_id)}
     return {
         item["id"]: {"next_check": item["next_check"], "level": item["level"]}
-        for _, item, *_ in _schedule(a, access.last_reviews(a))
+        for item in (scheduled(a) if schedule is None else schedule)
         if (item["kind"] == "draft_review" and item["id"] in ids)
         or (item["kind"] == "inquiry" and item["owner_id"] == a.id)
     }
 
 
-def rows(a, pk=None):
+def rows(a, pk=None, *, schedule=None):
     items = []
-    for _, item, *_ in _schedule(a, access.last_reviews(a)):
+    for item in scheduled(a) if schedule is None else schedule:
         if pk and item["id"] != str(pk):
             continue
         if a.id not in (item["owner_id"], item["pending_id"], item["escalation"]):

@@ -34,12 +34,17 @@ class QuoteReference(test_quote_review.ReviewFixture, TestCase):
         self.remove("A-71")
         target = self.order["link"]
         for expected in ({"B-29": "乙", "C-03": "丙"}, {"B-29": "乙"}):
-            for person in (self.lin, self.buyer):
+            for who, person in (("lin", self.lin), ("zhou", self.buyer)):
                 options = self.decision(person)["options"]
                 self.assertEqual({o["code"]: o["label"] for o in options}, expected)
                 b = next(o for o in options if o["label"] == "乙")
                 self.assertEqual(b["link"], target)
-                original = next(m for m in read(person, "mail", object=self.uid) if m["id"] == target)
+                docs = read(person, "mail", object=self.uid)
+                board = self.use(workspace.board, {"inquiry": self.uid}, who)
+                self.assertEqual(board["item"]["options"], options)
+                self.assertEqual(board["docs"], docs)
+                self.assertEqual([board["q"]], read(person, "inquiry", object=self.uid))
+                original = next(m for m in docs if m["id"] == target)
                 self.assertEqual((original["filename"], original["version"]), ("MR-B.eml", 1))
             state, _ = self.ask(key=str(len(expected)))
             self.assertEqual(state["result"]["view"]["working"]["link"], target)

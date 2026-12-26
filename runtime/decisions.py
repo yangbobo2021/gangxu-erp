@@ -7,7 +7,7 @@ from core import access
 from core.contracts import COST, SELL, Column, Topic, allowed
 from modules.pricing import api as pricing
 from modules.inquiry import api as inquiry
-from modules.procurement.api import helpdesk, chosen, reviews
+from modules.procurement.api import helpdesk, reviews
 from . import buying, tracking
 from .presentation import offer_names
 
@@ -128,13 +128,12 @@ def handoff(a, q, drafts, h, r, work):
     return ("stale" if info["issue"] else r.job.state), info
 
 
-def rows(a, pk=None):
+def rows(a, pk=None, *, prices=buying.priced, schedule=None):
     allowed(a.role in COST)
     results = []
-    work = tracking.decision_clocks(a)
+    work = tracking.decision_clocks(a, schedule)
     for uid, h, r, seller in assignments(a, pk):
-        q, _, offers = buying.evaluate(a, uid)
-        drafts = pricing.rows(a, q, offers, chosen(a, q["id"]))
+        q, _, offers, drafts = prices(a, str(uid))
         choices = options(q, offers, h, drafts)
         deadline = tracking.reply_deadline(q)
         for option in choices:
