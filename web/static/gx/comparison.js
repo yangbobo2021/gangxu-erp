@@ -54,6 +54,9 @@ function offers(s,view,rows,r){
   </section>`;
 }
 function costs(s,r){
+  const job=s.help.find(h=>["accepted","offered"].includes(h.state));
+  const mine=!job||(job.state==="accepted"&&job.owner_id===s.me.id&&job.basis===s.q.basis);
+  const recheck=s.coverage?.recheck.includes(r.link);
   return h`<section data-panel="costs" data-code="${r.code}" class="panel space">
     <div class="between"><h2>${r.supplier} · ${r.code}</h2>${icon("stack")}</div>
     ${r.eligible?h`<div class="price"><small>采购总成本 · USD</small><strong>${r.cost}</strong></div>`:h`<p class="hint caution">${r.issues.join("、")}</p>`}
@@ -61,7 +64,8 @@ function costs(s,r){
      ["空运费",r.freight?amount(r.per_kg)+" × "+r.chargeable+" = "+amount(r.freight):null],["安检费",amount(r.security)],
      ["有效至",stamp(r.valid_before,true)+" 前"],["进度",status(r)],...(r.checked_by?[["核价经办人",r.checked_by]]:[])])}
     <div class="actions">
-    ${r.eligible&&s.me.actions.includes("buy.check")&&!r.checked?button("确认核价","buy","primary","buy.check","check"):null}
+    ${r.eligible&&mine&&s.me.actions.includes("buy.check")&&(!r.checked||recheck)?
+      button(recheck?"本人重新核价":"确认核价","buy","primary","buy.check","check"):null}
     ${r.checked&&s.me.actions.includes("draft.save")&&(s.me.role==="lead"||s.q.owner_id===s.me.id)?button("起草报价","draft-open","primary",r.link,"file"):null}
     ${s.requires_review?reviewLink(s):r.checked&&s.me.actions.includes("buy.select")&&!r.selected?button("选用方案","buy","primary","buy.select","check"):null}
     </div>

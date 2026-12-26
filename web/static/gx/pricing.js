@@ -11,12 +11,13 @@ const delta=(d,key)=>d.delta[key]==null?"":(Number(d.delta[key])>0?"+":"")+Numbe
 export function editor(s,id,inline=false){
   const rate=s.rates.find(r=>r.link===id);
   const remembered=s.working?.link===id?s.working:null;
-  return h`<form data-draft="draft.save" data-link="${id}">
+  return h`<form data-draft="draft.save" data-link="${id}" data-revision="${s.desk.revision}" data-basis="${s.desk.basis}">
     <p class="hint">${s.q.reference} · ${rate.code} · 采购总成本 USD ${rate.cost}</p>
     ${field("对客总额（USD）","sale",remembered?.sale||"","number",h`step="0.01" min="0.01"`)}
     ${field("拟定有效截止 · 上海","valid_before",remembered?.valid_before||"","datetime-local")}
     <p>采购回价在 ${stamp(rate.valid_before,true)} 前有效。</p>
     ${field("办理原因","reason",remembered?.reason||"")}
+    ${inline?h`<div class="error" role="alert"></div>`:null}
     <footer>${inline?[button("清空预填","discard","text"),button("同步手改","sync")]:null}<button class="primary">预览变化</button></footer></form>`;
 }
 export function choose(s,id){
@@ -31,6 +32,7 @@ export function params(s,f){
   const data=Object.fromEntries(new FormData(f));
   if(f.dataset.target)Object.assign(data,{draft:f.dataset.target,draft_version:Number(f.dataset.version)});
   if(data.valid_before)data.valid_before+=":00+08:00";
+  if(f.dataset.draft==="draft.save")data.opened={revision:Number(f.dataset.revision),basis:f.dataset.basis};
   return {id:s.q.id,version:s.q.version,link:f.dataset.link,...data};
 }
 export function drafts(s){

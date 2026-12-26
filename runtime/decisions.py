@@ -1,12 +1,15 @@
 # SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 """One personal projection per inquiry, derived from a real returned rate check."""
 
+from datetime import datetime
+
 from core import access
 from core.contracts import COST, SELL, Column, Topic, allowed
 from modules.pricing import api as pricing
 from modules.inquiry import api as inquiry
-from modules.procurement.api import helpdesk, chosen, reviews
+from modules.procurement.api import helpdesk, reviews
 from . import buying, tracking
+from .presentation import offer_names
 
 
 def assignments(a, pk=None):
@@ -50,7 +53,8 @@ def compact(draft):
 
 def options(q, offers, h, drafts):
     results = []
-    for index, r in enumerate(sorted(offers, key=lambda o: o["code"])):
+    names = offer_names(offers)
+    for r in sorted(offers, key=lambda o: (o["code"], o["link"])):
         c = helpdesk.verified(h, q, r["link"], r["binding"], r["check_version"])
         verified = bool(c and r["checked"])
         prior = [d for d in drafts if d["link"] == r["link"]]
@@ -59,9 +63,8 @@ def options(q, offers, h, drafts):
         base = current or previous
         results.append(
             dict(
-                label="甲乙丙丁戊己庚辛壬癸"[index] if index < 10 else r["code"],
+                **names[r["link"]],
                 code=r["code"],
-                supplier=r["supplier"],
                 link=r["link"],
                 days=r["days"],
                 transfer=r["transfer"],
@@ -125,14 +128,17 @@ def handoff(a, q, drafts, h, r, work):
     return ("stale" if info["issue"] else r.job.state), info
 
 
-def rows(a, pk=None):
+def rows(a, pk=None, *, prices=buying.priced, schedule=None):
     allowed(a.role in COST)
     results = []
-    work = tracking.decision_clocks(a)
+    work = tracking.decision_clocks(a, schedule)
     for uid, h, r, seller in assignments(a, pk):
-        q, _, offers = buying.evaluate(a, uid)
-        drafts = pricing.rows(a, q, offers, chosen(a, q["id"]))
+        q, _, offers, drafts = prices(a, str(uid))
         choices = options(q, offers, h, drafts)
+        deadline = tracking.reply_deadline(q)
+        for option in choices:
+            if draft := option["current"]:
+                draft["latest_due"] = reviews.last_minute(a.at, draft, deadline)
         check = access.history(a, "help", str(h.pk))["events"][-1]
         state = "price" if any(o["verified"] for o in choices) else "hold"
         if any(o["current"] for o in choices):
@@ -162,7 +168,9 @@ def rows(a, pk=None):
                 checked_at=check["at"],
                 receipt=check["receipt"],
                 options=choices,
-                due_at=tracking.reply_deadline(q),
+                due_at=deadline,
+                overdue=bool(deadline and a.at >= datetime.fromisoformat(deadline)),
+                reminder=work.get(q["id"], {}).get("level", ""),
                 replied_at=q["replied_at"],
                 route=q["route"],
                 gross_kg=q["gross_kg"],
@@ -175,8 +183,8 @@ def rows(a, pk=None):
     return sorted(results, key=lambda x: (x["due_at"] or "z", x["inquiry"]))
 
 
-KEYS = "inquiry reference customer owner seller version basis state checker checked_at receipt options due_at replied_at route gross_kg preference transfer_policy service checks review reviewers next_check accepting"
-LABELS = "询价 客户参考 客户 对客主责 本人定价 当前版本 本票依据 当前环节 核价人 交回时间 交回回执 比选明细 回复期限 已回复时间 航线 毛重 客户原话 中转要求 服务范围 核价凭据 送选记录 可送选人 对客复查 可新送选"
+KEYS = "inquiry reference customer owner seller version basis state checker checked_at receipt options due_at replied_at route gross_kg preference transfer_policy service checks review reviewers next_check accepting overdue reminder"
+LABELS = "询价 客户参考 客户 对客主责 本人定价 当前版本 本票依据 当前环节 核价人 交回时间 交回回执 比选明细 回复期限 已回复时间 航线 毛重 客户原话 中转要求 服务范围 核价凭据 送选记录 可送选人 对客复查 可新送选 对客到期 提醒级别"
 TOPIC = Topic(
     "decisions",
     "我的工作项",

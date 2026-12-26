@@ -61,7 +61,8 @@
 .status-steps button.text{font-size:13px;min-height:26px;padding:5px 0 0;color:var(--sea)}
 .decision-due b{margin-left:3px;color:var(--sea)}
 .standard-link{display:flex;align-items:center;justify-content:space-between;margin-top:18px;padding-top:16px;border-top:1px solid var(--edge);text-decoration:none}
-.decision-nav{display:flex;gap:16px;margin-bottom:12px;flex-wrap:wrap}
+.decision-nav{display:flex;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap;overflow-wrap:anywhere}
+.decision-task{color:var(--sea);background:#e2f4ed;padding:10px 14px;border:1px solid #bcded0;border-radius:12px;font-size:14px}
 
 .price-editor .price-fields{margin-top:16px}
 .price-editor input,.decision-form input,.decision-form select,.decision-form textarea{background:white;font-size:15px;min-height:42px}
@@ -143,7 +144,9 @@
 .handoff-instruction p{color:var(--ink);margin:3px 0}
 .handoff-instruction span,.handoff-warning,.watch-warning{display:block;color:#835218;font-size:13px;margin-top:7px}
 .watch-warning:empty{display:none}
-.handoff-warning{background:#fff6e3}
+.handoff-warning{background:#fff6e3;overflow-wrap:anywhere;margin-bottom:15px}
+.handoff-warning blockquote{margin:5px 0;padding-left:10px;border-left:2px solid #b5792c}
+.handoff-warning a{display:inline-block;padding-block:7px;color:var(--sea);font-weight:600}
 .handoff-buttons{margin:17px 0 8px}
 .handoff-buttons button:only-child{margin-left:auto}
 .decision-form .price-fields{grid-template-columns:1fr minmax(0,1.5fr);margin-bottom:6px}

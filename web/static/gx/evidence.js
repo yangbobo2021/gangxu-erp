@@ -54,7 +54,7 @@ export function evidence(s) {
 export function evidenceForm(s,op){
   const d=s.docs.find(d=>d.id===s.selectedDoc)||s.docs.at(-1);
   return h`<form data-evidence="${op}"><p class="hint">${s.q.reference} · ${op==="mail.link"?"从演练收件箱选择一份已到件材料。":"只解除此单关联，原件及历史保留。"}</p>
-   ${op==="mail.link"?pick("来件","filename",freeSlots(s).map(m=>[m.name,m.name+" · "+categories[m.category]+" · "+stamp(m.at,true)])):h`<b>${d.filename}</b>
+   ${op==="mail.link"?pick("来件","filename",freeSlots(s).map(m=>[m.name,m.name+" · "+(m.category==="supplier"?m.title:categories[m.category])+" · "+stamp(m.at,true)])):h`<b>${d.filename}</b>
     <input type="hidden" name="id" value="${d.id}"><input type="hidden" name="version" value="${d.version}">`}
    ${field("关联原因","reason")}<footer><button class="primary">预览变化</button></footer></form>`;
 }

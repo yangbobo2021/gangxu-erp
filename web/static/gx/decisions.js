@@ -2,6 +2,7 @@
 // The board presents one decision at a time. Only typed actions can change a business record.
 import {h,$,api,avatar,brand,field,icon,modal,notify,roles,stamp} from "./ui.js";
 
+import {columns} from "./inquiry.js";
 import {action,day,usd,draftSummary,saved,handoff,trail,request,submitRequest,respond,stateText} from "./handoff.js";
 
 const delta=v=>Number(v)===0?"持平":(Number(v)>0?"增加 ":"减少 ")+usd(Math.abs(Number(v)));
@@ -40,23 +41,67 @@ function summary(d){
     ${action("改重原文","origin","text","","file")}</div></div>`;
 }
 
+const pending=s=>s.q.holds.length>0||s.q.missing.length>0;
+
+const activeRate=d=>["offered","accepted"].includes(d.rate_work?.state);
+function rateTitle(s){
+  const w=s.item.rate_work;
+  if(w.state==="accepted")return w.owner+"负责核价";
+  return w.pending_id===s.actor?"待我接手核价":"等待"+w.pending+"接手核价";
+}
+
+function nextStep(s){
+  const d=s.item;
+  if(pending(s)){
+    const fields=new Set([...s.q.missing,...s.q.holds.flatMap(h=>h.fields)]);
+    const source=s.pending?.item?"/inbox/"+s.pending.item:"/inquiries/"+d.inquiry+"#sources";
+    return h`<section class="handoff-warning" aria-label="待核事项">
+      <b>${d.owner} 跟进 · ${[...fields].map(k=>columns[k]||k).join("、")}待核</b>
+      <p>${s.q.checks.gross_kg?"上次核定 "+Number(s.q.checks.gross_kg.value)+" kg。":""}相关报价暂停。</p>
+      ${s.pending?.quote?h`<p>补件原话，尚未采信</p><blockquote>${s.pending.quote}</blockquote>`:null}
+      ${d.seller?h`<a href="${source}">${s.q.holds.length?"核对待办补件":"重新核实要求"}</a>`:null}
+    </section>`;
+  }
+  if(d.seller&&!activeRate(d)&&(d.rate_work?.state==="returned"||!d.options.some(o=>o.verified))){
+    return h`<div class="handoff-warning">${d.rate_work?.reason?h`<p>本次核价已退回 · ${d.rate_work.reason}</p>`:null}
+      ${d.owner} 跟进 · 请按本轮依据核对可用回价。
+      <a href="/inquiries/${d.inquiry}#compare">重新安排核价</a></div>`;
+  }
+}
+
+const editable=d=>["price","priced","sentback","historical"].includes(d?.state)&&d.seller&&!activeRate(d);
+
+function priorInput(s){
+  const w=s.desk.prior_edit;
+  if(!w||!editable(s.item)||pending(s)||s.editor&&s.editor.link!==w.link)return;
+  const o=s.item.options.find(x=>x.verified&&x.link===w.link);
+  if(!o)return;
+  return h`<section class="handoff-warning" aria-label="上次私人输入" data-prior>
+    <b>本票依据已变化 · ${o.supplier} ${o.code}</b>
+    <p>你上次输入的售价 ${w.sale?"USD "+usd(w.sale):"未填"} · ${w.reason||"未填理由"}</p>
+    <p>仅本人可见，尚未代入。取回后请重新核对有效期。</p>
+    ${action("取回售价和理由","recover","",o.link)}
+  </section>`;
+}
+
 function receipt(s){
   const d=s.item,good=d.options.filter(o=>o.verified);
   return h`<aside class="decision-status">
     <h3>办理进度</h3>
     <div class="status-steps">
-      <section class="ok"><b>客户要求已核对</b><p>${s.q.cargo} · ${s.q.boxes} 箱 · ${+s.q.volume_cbm} m³</p>
+      <section class="${pending(s)?"":"ok"}"><b>${pending(s)?"客户要求待核":"客户要求已核对"}</b><p>${s.q.cargo} · ${s.q.boxes} 箱 · ${+s.q.volume_cbm} m³</p>
       <p>${d.preference} · ${d.owner} 对客</p></section>
-      <section class="ok"><b>${d.checker} 已交回核价</b>
+      <section class="${good.length?"ok":""}"><b>${good.length&&!d.rate_work?"":"上次 · "}${d.checker} 已交回核价</b>
       <p>${day(d.checked_at)}　${good.length} 份当前有效</p>
       ${action("查看核价回执","evidence","text","","file")}</section>
-      <section class="${d.state==="selected"?"ok":""}"><b>${stateText[d.state]}</b>
+      <section class="${d.state==="selected"&&!activeRate(d)?"ok":""}"><b>${activeRate(d)?rateTitle(s):d.rate_work?.state==="returned"&&!d.seller?"本轮核价已退回":stateText[d.state]}</b>
       <p>${d.review&&["offered","accepted"].includes(d.review.state)?d.review.owner+" 负责选稿跟进":d.seller?"由你跟进客户":"对客销售 · "+d.owner}</p>
       ${d.review&&["offered","accepted"].includes(d.review.state)?h`<p>${day(d.review.next_check)} 复查${d.review.level?" · "+d.review.level:""}</p>`:null}</section>
     </div>
     <div class="decision-due">${icon("time",17)} <b>${d.replied_at?"客户回复已登记":"尚未回复客户"}</b>
       <p>${d.due_at?day(d.due_at)+" 前"+(d.replied_at?"履行承诺":"首次回复"):"暂无待处理回复"} · 上海</p>
-      ${d.next_check?h`<p>下次复查 ${day(d.next_check)}</p>`:null}</div>
+      ${d.overdue?h`<p class="late">已到期 · ${d.owner} 立即跟进</p>`:null}
+      ${d.next_check?h`<p>下次复查 ${day(d.next_check)}${d.reminder?" · "+d.reminder:""}</p>`:null}</div>
     <a class="standard-link" href="/inquiries/${d.inquiry}#compare">打开询价详情 ${icon("chevron",16)}</a>
   </aside>`;
 }
@@ -85,7 +130,7 @@ function blocked(d){
 function offers(s){
   const d=s.item,good=d.options.filter(o=>o.verified);
   return h`<div class="decision-lead">
-    <div class="decision-kicker">${icon("check",16)} ${d.checker} 已交回 · ${good.length} 份有效核价</div>
+    <div class="decision-kicker">${icon("check",16)} ${d.rate_work?"上次 · ":""}${d.checker} 已交回 · ${good.length} 份有效核价</div>
     <h1>${good.length?"确定内部售价":"核价依据需要更新"}</h1>
     <p>${good.length?"选择一份方案调整售价。保存后由你决定是否交给同事。":"当前没有与本票条件一致的交回结果，请先复核最新依据。"}</p>
   </div>
@@ -118,11 +163,44 @@ function editor(s){
     </form></section>`;
 }
 
+function rateLead(s){
+  const d=s.item,w=d.rate_work;
+  return h`<div class="decision-kicker">${icon("time")} 本轮核价 · ${day(w.due_at)} ${w.late?"已到期":"前交回"}</div>
+    <h1>${rateTitle(s)}</h1><p>${w.owner} 当前负责核价，${d.owner} 负责回复客户。上轮回执仅供核对。</p>
+    ${d.seller&&s.desk.view?.working?h`<p>已保留你的私人编辑。核价结束后按最新依据继续。</p>`:null}
+    <div class="decision-row"><a href="/inquiries/${d.inquiry}#compare">办理核价协助</a>
+    ${action("核对已交回内容","evidence","text")}${d.review?action("查看送选记录","history","text"):null}</div>`;
+}
+
 function body(s){
+  const d=s.item,w=d.rate_work;
+  if(activeRate(d)&&!["offered","accepted"].includes(d.review?.state)){
+    return h`<div class="decision-lead">${rateLead(s)}</div>`;
+  }
+  if(!d.seller&&w?.state==="returned"&&!["offered","accepted"].includes(d.review?.state)){
+    return h`<div class="decision-lead"><h1>本轮核价已退回</h1><p>${w.reason} · ${d.owner} 继续跟进。</p>
+      ${action("核对上轮回执","evidence")}</div>`;
+  }
   if(s.item.review&&!s.editor&&!s.comparing)return handoff(s);
   if(!s.item.seller)return h`<div class="decision-lead"><div class="decision-kicker">${icon("check")} 已交回</div>
-    <h1>核价已交回${s.item.owner}</h1><p>当前无需你处理。新的送选邀请会在这里显示。</p>${action("核对已交回内容","evidence")}</div>`;
+    <h1>核价已交回${s.item.owner}</h1><p>本票核价已完成。新的邀请会在这里显示。</p>${action("核对已交回内容","evidence")}</div>`;
   return s.item.state==="priced"&&!s.editor&&!s.comparing?saved(s):offers(s);
+}
+
+function navigation(s){
+  const reviewing=["offered","accepted"].includes(s.item?.review?.state);
+  const tasks=s.tasks.filter(t=>t.inquiry!==s.item?.inquiry||t.kind==="inquiry"||(reviewing&&t.kind==="help"));
+  const more=s.items.filter(i=>i.inquiry!==s.item?.inquiry&&!tasks.some(t=>t.inquiry===i.inquiry));
+  const label=t=>{
+    const mine=t.pending_id===s.actor;
+    if(t.kind==="help")return mine?"待我接手核价":t.pending_id?"核价待对方接手":"我负责核价";
+    if(t.kind==="inquiry")return "待我接手询价";
+    return mine?"待我接手选稿":t.pending_id?"送选待对方接手":"我负责选稿";
+  };
+  const url=t=>t.kind==="draft_review"?"/decisions/"+t.inquiry:"/inquiries/"+t.inquiry+(t.kind==="help"?"#compare":"");
+  return tasks.length||more.length?h`<nav class="decision-nav" aria-label="其他工作">
+    ${tasks.map(t=>h`<a class="decision-task" href="${url(t)}"><b>${t.reference} · ${label(t)}</b> ${day(t.due_at)} ${t.late?"已到期":"前"}</a>`)}
+    ${more.map(i=>h`<a href="/decisions/${i.inquiry}">${i.reference} · ${stateText[i.state]}</a>`)}</nav>`:"";
 }
 
 function render(s){
@@ -130,9 +208,9 @@ function render(s){
   document.title=(d?d.reference+" · ":"")+"我的工作 · 港序";
   $("#app").innerHTML=h`<div class="decision-shell">${heading(s)}
     <main class="decision-work">
-    ${s.items.length>1?h`<nav class="decision-nav">${s.items.map(x=>h`<a href="/decisions/${x.inquiry}">${x.reference} · ${stateText[x.state]}</a>`)}</nav>`:null}
+    <div data-work-menu aria-live="polite">${navigation(s)}</div>
     ${d?h`${summary(d)}
-      <div class="decision-layout"><div class="decision-main"><span class="watch-warning" role="status" data-wait-error></span>${body(s)}<div class="error" role="alert"></div></div>
+      <div class="decision-layout"><div class="decision-main"><span class="watch-warning" role="status" data-wait-error></span><div data-next>${nextStep(s)}</div>${priorInput(s)}${body(s)}<div class="error" role="alert"></div></div>
       ${receipt(s)}</div>`:h`<section class="panel empty"><h2>暂无需要处理的定价事项</h2><a href="/inquiries/">查看客户询价</a></section>`}
     </main></div>`;
 }
@@ -231,6 +309,7 @@ function synchronize(s,discard=false){
         view:{tab:"summary",working:w,link:w?.link||null}});
       if(app!==s)return;
       Object.assign(s.desk,result);
+      delete s.desk.prior_edit;
       if(s.generation!==rev)return;
       s.dirty=false;
       syncStatus(s,synced);
@@ -339,8 +418,7 @@ function install(s,data){
   s.conflict=false;
   if(data.item)history.replaceState({},"","/decisions/"+data.item.inquiry);
   const working=s.desk?.view?.working;
-  const editable=["price","priced","sentback","historical"].includes(s.item?.state);
-  s.editor=editable&&s.item.seller&&s.item.options.some(o=>o.verified&&o.link===working?.link)?working:null;
+  s.editor=editable(s.item)&&s.item.options.some(o=>o.verified&&o.link===working?.link)?working:null;
   s.trial=s.desk?.trial;
   s.syncText=s.editor?synced:"";
   s.dirty=false;
@@ -365,25 +443,30 @@ function canWatch(s){
 function showRemote(s,data){
   const d=data.item,r=d.review;
   if(data.desk.revision===s.desk.revision&&data.desk.basis===s.desk.basis&&
-     d.state===s.item.state&&r?.receipt===s.item.review?.receipt)return;
+     JSON.stringify(d)===JSON.stringify(s.item))return;
   const progress={offered:"已送选，"+r?.reviewer+"待接手",accepted:r?.reviewer+"正在选稿",
     selected:r?.reviewer+"已内部选用",sentback:"本次已退回销售",stale:"送选依据已变化"};
   const note=(progress[d.state]||(d.state==="priced"&&!data.desk.view?.working?
     "另一端已保存内部稿":"另一端或业务依据已变化"))+" · 这里保留本机输入。";
-  if(s.syncText===note)return;
-  syncStatus(s,note);
-  if(r&&r.receipt!==s.item.review?.receipt){
+  const blocked=pending(data)||activeRate(d)||!d.options.some(o=>o.verified&&o.link===s.editor.link);
+  const form=$("#price-form");
+  if(form.elements.sale.readOnly||blocked||(r&&r.receipt!==s.item.review?.receipt)){
     // Preserve the local values for comparison but retire the actions on this stale form.
-    const form=$("#price-form");
     for(const input of form.querySelectorAll("input,textarea"))input.readOnly=true;
     $(".decision-row",form)?.remove();
-    $(".decision-lead").innerHTML=h`<div class="decision-kicker">${r.scope.code} 第 ${r.scope.sequence} 版 · 最新进度</div>
-      <h1>${progress[d.state]||stateText[d.state]}</h1>
-      <p>下方仅保留本机原输入供对照。请打开最新进度核对指定稿和责任。</p>`;
+    const title=pending(data)?"客户要求待核":activeRate(d)?rateTitle(data):progress[d.state]||stateText[d.state];
+    $("[data-next]").innerHTML=nextStep(data)||"";
+    $(".decision-lead").innerHTML=activeRate(d)?rateLead(data):h`<div class="decision-kicker">${r?h`${r.scope.code} 第 ${r.scope.sequence} 版 · `:null}最新进度</div>
+      <h1>${title}</h1>
+      <p>下方仅保留本机原输入供对照。请打开最新进度核对依据和责任。</p>`;
+    $("[data-estimate]",form)?.replaceChildren();
     $(".decision-status").outerHTML=receipt(data);
-    form.querySelector("[data-synced]").innerHTML=h`<span>${progress[d.state]||stateText[d.state]}</span>
+    form.querySelector("[data-synced]").innerHTML=h`<span>${title}</span>
       ${action("查看最新进度","readCurrent","primary","","sync")}`;
-  }else $("[data-synced]")?.insertAdjacentHTML("beforeend",action("查看最新进度","readCurrent","text","","sync"));
+  }else if(s.syncText!==note){
+    syncStatus(s,note);
+    $("[data-synced]")?.insertAdjacentHTML("beforeend",action("查看最新进度","readCurrent","text","","sync"));
+  }
 }
 async function watch(s){
   clearTimeout(timer);
@@ -393,7 +476,12 @@ async function watch(s){
     const data=await api("board",{inquiry:s.item.inquiry});
     if(epoch!==mine||edit!==s.generation||!canWatch(s))return;
     if(data.item.seller!==s.item.seller||data.actor!==s.me.id)return window.location.reload();
-    const changed=JSON.stringify(data.item)!==JSON.stringify(s.item)||data.desk.revision!==s.desk.revision;
+    if(JSON.stringify([data.items,data.tasks])!==JSON.stringify([s.items,s.tasks])){
+      s.items=data.items;s.tasks=data.tasks;
+      $("[data-work-menu]").innerHTML=navigation(s);
+    }
+    const changed=JSON.stringify(data.item)!==JSON.stringify(s.item)||data.desk.revision!==s.desk.revision||
+      data.desk.basis!==s.desk.basis;
     if(s.editor)showRemote(s,data);
     else if(changed)install(s,data);
     s.at=data.at;
@@ -427,6 +515,18 @@ async function choose(s,key,id){
        <p>${day(d.checked_at)}　当前计费条件按本票最新确认结果判断。</p>
        ${d.checks.map(c=>originals(s,c))}
        <small>交回回执 ${d.receipt}</small></div>`);
+    case "recover":{
+      const w=s.desk.prior_edit;
+      if(!w||w.link!==id||!o?.verified||!editable(d)||pending(s))return;
+      s.editor={...w,valid_before:""};
+      s.trial=null;
+      s.dirty=true;
+      s.syncText="请重新核对有效期";
+      delete s.desk.prior_edit;
+      render(s);
+      $("#price-form [name=valid_before]").focus();
+      return synchronize(s);
+    }
     case "edit":{
       const old=o.current||o.previous;
       s.editor={link:id,sale:old?.sale||"",valid_before:old?.valid_before>s.at&&old.valid_before<=o.valid_before?
@@ -441,8 +541,8 @@ async function choose(s,key,id){
     case "discard":
       const form=$("#price-form");
       if(form)form.inert=true;
-      try{if(s.desk.view?.working||s.dirty)await synchronize(s,true);}finally{if(form)form.inert=false;}
-      if(s===app){s.editor=null;s.comparing=false;render(s);}
+      try{if(s.desk.view?.working||s.dirty&&!s.desk.prior_edit)await synchronize(s,true);}finally{if(form)form.inert=false;}
+      if(s===app){s.editor=null;s.dirty=false;s.comparing=false;render(s);}
       return;
     case "compare":s.comparing=true;render(s);return;
     case "cancel":s.staged=null;$("#sheet").close();return;
@@ -469,6 +569,7 @@ export async function open(me,fail){
     if(!event.target.closest("#price-form"))return;
     const f=event.target.form;
     Object.assign(s.editor,Object.fromEntries(new FormData(f)));
+    $("[data-prior]")?.remove();
     dismissNotice();
     s.dirty=true;s.generation++;
     clearTimeout(s.debounce);

@@ -12,7 +12,7 @@ from modules.parties import api as parties
 from modules.procurement import api as procurement
 
 
-def evaluate(a, pk):
+def _estimate(a, pk):
     require(pk, "请先指定询价。")
     q = inquiry.read(a, pk)
     docs = mail.rows(a, pk)
@@ -24,7 +24,19 @@ def evaluate(a, pk):
         if v.get("amendment")
     )
     rates = procurement.compare(a, q, party, docs)
+    return q, docs, party, rates
+
+
+def evaluate(a, pk):
+    q, _, party, rates = _estimate(a, pk)
     return q, party, rates
+
+
+def priced(a, pk):
+    """One read of the originals, calculation and drafts for this inquiry."""
+    q, docs, _, rates = _estimate(a, pk)
+    drafts = pricing.rows(a, q, rates, procurement.chosen(a, pk))
+    return q, docs, rates, drafts
 
 
 def rows(a, pk):
@@ -41,17 +53,7 @@ def target(a, p, facts=None):
 
 def check(a, p):
     q, _, offer = target(a, p)
-    plan = procurement.check(a, p, q, offer)
-    h = procurement.helpdesk.active(a).filter(inquiry=p.id).first()
-    if h and (not h.scope["links"] or str(p.link) in h.scope["links"]):
-        require(
-            h.job.state == "accepted" and h.job.owner_id == a.id and h.basis == q["basis"],
-            "请当前协助人接手后核价。依据已变时须明确退回。",
-        )
-        return Plan(
-            plan.title, plan.impact | {"help": str(h.pk), "help_version": h.job.version}, plan.apply
-        )
-    return plan
+    return procurement.check(a, p, q, offer)
 
 
 def review_inputs(a, uid, facts=None):
@@ -62,10 +64,13 @@ def review_inputs(a, uid, facts=None):
 
 
 def submit(a, p):
+    from .presentation import offer_names
     from .tracking import reply_deadline
 
-    q, drafts, h = review_inputs(a, p.id)
-    return procurement.reviews.submit(a, p, q, drafts, h, reply_deadline(q))
+    facts = evaluate(a, p.id)
+    q, drafts, h = review_inputs(a, p.id, facts)
+    name = found(offer_names(facts[2]).get(str(p.link)))
+    return procurement.reviews.submit(a, p, q, drafts, h, reply_deadline(q), name)
 
 
 def answer(a, p):
@@ -98,13 +103,20 @@ def select(a, p):
 def draft(a, p):
     q, party, offer = target(a, p)
     plan = pricing.save(a, p, q, party, offer)
-    # Bind even an old editor's preview to the private revision that existed at preview time.
     desk = queue.desk(a, p.id)
-    if p.edit_revision is not None:
+    if p.opened or p.edit_revision is not None:
         from .cowork import snapshot
 
+        basis = snapshot(a, p.id)[1]
+    if p.opened:
+        # An independent edit need not equal the prefill, but must still be based on what it saw.
         require(
-            desk and desk.revision == p.edit_revision and snapshot(a, p.id)[1] == desk.basis,
+            p.opened.revision == (desk.revision if desk else 0) and p.opened.basis == basis,
+            "其他设备的编辑或本票依据已变化，请对照最新内容后重新起草。",
+        )
+    if p.edit_revision is not None:
+        require(
+            desk and desk.revision == p.edit_revision and basis == desk.basis,
             "本票或其他设备的手改已变化，请重新核对。",
         )
         w = desk.view.get("working")
@@ -131,8 +143,7 @@ def draft(a, p):
 
 
 def drafts(a, pk):
-    q, _, offers = evaluate(a, pk)
-    return pricing.rows(a, q, offers, procurement.chosen(a, pk))
+    return priced(a, pk)[3]
 
 
 ACTIONS = (
@@ -170,10 +181,16 @@ def request(a, p):
     return procurement.helpdesk.ask(a, p, q, offers)
 
 
+def missing(a, q, party, offers):
+    docs = mail.unlinked_rates(a, {r["sha"] for r in offers})
+    return procurement.uncovered(a, q, party, docs)
+
+
 def respond(a, p):
     h = procurement.helpdesk.one(a, p.id)
-    q, _, offers = evaluate(a, h.inquiry)
-    return procurement.helpdesk.respond(a, p, h, q, offers)
+    q, party, offers = evaluate(a, h.inquiry)
+    pending = missing(a, q, party, offers) if p.decision in {"accept", "return"} else []
+    return procurement.helpdesk.respond(a, p, h, q, offers, pending)
 
 
 ASSIST = (

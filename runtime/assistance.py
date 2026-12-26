@@ -305,6 +305,8 @@ def work_once(core: AgentCore, transport=None):
                     if rejected.status == 403
                     else "提议没有对应当前原话、方案或预填条件。"
                 )
+                if rejected.code == "rate_reference":
+                    reason = "当前回价缺失或简称不唯一，请核对原件并指定完整报价号。"
                 queue.finish(job, "failed", "工具未采纳。" + reason + "未自动重试或办理，请手工核实。")
                 return True
             message = {

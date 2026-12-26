@@ -10,7 +10,7 @@ from pydantic import Field
 
 from core import queue
 from core.contracts import Input, Text, SHANGHAI, allowed, found, iso, require
-from . import discovery, inbox, presentation as screen
+from . import buying, discovery, inbox, presentation as screen
 from modules.mailroom.api import mailbox
 from modules.pricing import api as pricing
 
@@ -42,19 +42,19 @@ class Landing(Input):
     window: UUID | None = None
 
 
-def snapshot(a, uid):
+def snapshot(a, uid, *, prices=buying.priced):
     def read(topic, obj=uid):
         return discovery.query(a, {"topic": topic, "object": obj})["rows"]
 
-    q = found(next(iter(read("inquiry")), None))
-    docs = read("mail")
     fields = {}
     tabs = ["summary", "history", "sources"]
-    rates, drafts = [], []
-    if a.role in discovery.TOPICS["compare"].roles:
+    if a.role not in discovery.TOPICS["compare"].roles:
+        q = found(next(iter(read("inquiry")), None))
+        docs = read("mail")
+        rates, drafts = [], []
+    else:
         tabs += ["compare", "drafts"]
-        rates = read("compare")
-        drafts = read("drafts")
+        q, docs, rates, drafts = discovery.quote_snapshot(a, uid, prices)
         fields = {
             k: f.label
             for k, f in discovery.fields(a, discovery.visible(a, "compare")).items()
@@ -109,15 +109,50 @@ def snapshot(a, uid):
     return facts, fingerprint
 
 
-def state(a, uid, basis):
+def _edit_ref(facts, link):
+    # This can identify an unchanged offer for comparison, never authorize a save.
+    rate = next((r for r in facts["rates"] if r["link"] == link and r["checked"]), None)
+    if not rate:
+        return None
+    latest = next((d for d in facts["drafts"] if d["link"] == link), None)
+    return {
+        "authority": facts.get("authority", 1),
+        "channel": facts.get("channel"),
+        "binding": rate["binding"],
+        "check": rate["check_version"],
+        "draft": [latest["id"], latest["version"]] if latest else None,
+    }
+
+
+def _stored_view(a, facts, basis, view, *, human):
+    w, q = view.get("working"), facts["q"]
+    if not w or a.id != q["owner_id"]:
+        return view
+    # Navigation can carry an existing input through either path. Keep its origin.
+    old = queue.desk(a, q["id"])
+    if old and old.basis == basis and old.view.get("working") == w:
+        ref = old.view.get("_manual")
+    else:
+        ref = _edit_ref(facts, w["link"]) if human else None
+    return view | {"_manual": ref} if ref else view
+
+
+def state(a, uid, basis, *, seller_facts=None):
     desk = queue.desk(a, uid)
     stale = bool(desk and desk.basis != basis)
-    return {
+    view = dict(desk.view) if desk else {}
+    ref = view.pop("_manual", None)
+    result = {
         "basis": basis,
         "revision": desk.revision if desk else 0,
         "stale": stale,
-        "view": desk.view if desk and not stale else None,
+        "view": view if desk and not stale else None,
     }
+    # Only the seller's decision page may compare a previous human input.
+    if stale and seller_facts and ref and (w := view.get("working")):
+        if ref == _edit_ref(seller_facts, w["link"]):
+            result["prior_edit"] = w
+    return result
 
 
 def history(a, uid, basis):
@@ -151,7 +186,8 @@ def sync(a, body):
     facts, basis = snapshot(a, p.inquiry)
     require(p.basis == basis)
     view = screen.validate(a, facts, p.view.model_dump(mode="json"))
-    revision = queue.save_desk(a, p.inquiry, p.revision, basis, view)
+    stored = _stored_view(a, facts, basis, view, human=True)
+    revision = queue.save_desk(a, p.inquiry, p.revision, basis, stored)
     result = {"basis": basis, "revision": revision, "view": view}
     if w := view.get("working"):
         r = found(next((r for r in facts["rates"] if r["link"] == w["link"]), None))
@@ -247,7 +283,8 @@ def land(a, body):
     require(view == job.result["view"], "实际页面与提议不一致，请手工核对。")
     if job.landing:
         return job.landing
-    revision = queue.save_desk(a, job.inquiry, job.scope["revision"], basis, view)
+    stored = _stored_view(a, facts, basis, view, human=False)
+    revision = queue.save_desk(a, job.inquiry, job.scope["revision"], basis, stored)
     return queue.mark(
         job,
         {

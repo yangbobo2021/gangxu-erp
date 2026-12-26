@@ -12,6 +12,10 @@ def messages(a, pk):
     require(pk, "请指定一笔询价。")
     reference = inquiry.read(a, pk)["reference"]
     docs = mail.rows(a, pk)
+    return with_notices(reference, docs)
+
+
+def with_notices(reference, docs):
     return [doc | {"thread_notice": inquiry.thread_notice(reference, doc)} for doc in docs]
 
 
