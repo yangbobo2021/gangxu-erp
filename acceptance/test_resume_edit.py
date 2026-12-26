@@ -8,11 +8,13 @@ from core.models import Event, Job, Workspace
 from dev.returned import returned
 from modules.pricing.models import Draft
 from modules.procurement.models import Selection
-from .browser import Browser
+from .test_resume_web import ReviewOffice
 
 
 @override_settings(GX_MR_RATES=True)
-class DeviceEdits(Browser):
+class DeviceEdits(ReviewOffice):
+    logins = ("lin",)
+
     def setUp(self):
         super().setUp()
         self.uid = self.db(lambda: returned(self.people))

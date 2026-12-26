@@ -1,11 +1,15 @@
 # SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 """Two role sessions. Drive recovery with the controls a user actually gets."""
 
+from pathlib import Path
+import secrets
+
 from django.test import override_settings
-from playwright.sync_api import expect
+from playwright.sync_api import expect, sync_playwright
 
 from core.models import Event, Job
 from dev.returned import returned
+from dev.scenario import seed
 from modules.inquiry.models import Demand, Inquiry
 from modules.procurement.models import RateHelp, Selection
 from . import test_quote_handoff
@@ -14,7 +18,26 @@ from .test_mr_pricing import associate
 from .test_resume_rates import detach
 
 
-class TwoDesks(Browser):
+class ReviewOffice(Browser):
+    """Keep the entire office and issue fresh logins per test to participating staff."""
+
+    logins = ("lin", "zhou")
+
+    def setUp(self):
+        self.pins = {key: secrets.token_urlsafe(8) for key in self.logins}
+        self.people = seed(self.pins)
+        self.pw = sync_playwright().start()
+        self.addCleanup(self.pw.stop)
+        self.browser = self.pw.chromium.launch(
+            channel="chrome" if Path("/Applications/Google Chrome.app").exists() else None
+        )
+        self.addCleanup(self.browser.close)
+        self.errors = []
+        self.p = self.new_page()
+        self.addCleanup(self.assert_clean)
+
+
+class TwoDesks(ReviewOffice):
     save = test_quote_handoff.DecisionHandoff.save
     send = test_quote_handoff.DecisionHandoff.send
     accept = test_quote_handoff.DecisionHandoff.accept
