@@ -5,7 +5,7 @@ from django.test import TestCase, override_settings
 
 from core.access import principal
 from core.contracts import Problem
-from dev.journey import row
+from dev.journey import make_drafts, offered, row
 from dev.returned import letter, returned
 from dev.scenario import act, clock, seed
 from modules.inquiry.models import Inquiry
@@ -22,6 +22,43 @@ from .test_mr_evidence import SAME_USE, finish_identity, receive
 def screen(person, view=workspace.intake, **scope):
     with principal(person.user) as actor:
         return view(actor, scope)
+
+
+class PracticeHandback(TestCase):
+    def test_explicit_delivery_separates_actual_checks_from_drafts(self):
+        people = seed()
+        seller, buyer = people["lin"], people["zhou"]
+        uid, _other = offered(people)
+        job = act(
+            seller,
+            "buy.request",
+            edit(row(seller, uid), to=buyer.pk, due_at=clock("13:45").isoformat()),
+        )["object"]
+
+        def respond(decision, version):
+            act(
+                buyer,
+                "buy.respond",
+                dict(id=job, version=version, decision=decision, reason="核实两份报价"),
+            )
+
+        with self.assertRaises(Problem):
+            make_drafts(people, uid)
+        self.assertFalse(RateCheck.objects.filter(inquiry=uid).exists())
+        respond("accept", 1)
+        self.assertEqual(make_drafts(people, uid), job)
+        receipts = list(RateCheck.objects.filter(inquiry=uid).order_by("link").values())
+        self.assertEqual(len(receipts), 2)
+        self.assertFalse(Draft.objects.exists())
+        self.assertEqual(screen(buyer, workspace.page, inquiry=uid)["help"][0]["state"], "accepted")
+        respond("return", 2)
+        self.assertFalse(Draft.objects.exists())
+        self.assertIsNone(make_drafts(people, uid))
+        self.assertEqual(list(RateCheck.objects.filter(inquiry=uid).order_by("link").values()), receipts)
+        self.assertCountEqual(
+            Draft.objects.values_list("link", flat=True), [r["link"] for r in receipts]
+        )
+        self.assertEqual(row(seller, uid)["owner_id"], seller.pk)
 
 
 @override_settings(GX_MR_RATES=True)
