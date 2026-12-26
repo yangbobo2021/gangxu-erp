@@ -50,6 +50,9 @@ async function poll(){
       }else{
         const sameMaterials=data.item?.materials.length===s.item?.materials.length;
         const position=$(".in-scroll")?.scrollTop;
+        // A later event supersedes the success banner. The receipt stays in history.
+        if(data.item?.id!==s.item?.id||data.item?.version!==s.item?.version||
+          data.events?.at(-1)?.receipt!==s.events?.at(-1)?.receipt)s.receipt=null;
         apply(data,false);
         if(position&&sameMaterials&&$(".in-scroll"))$(".in-scroll").scrollTop=position;
       }

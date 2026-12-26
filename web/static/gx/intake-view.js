@@ -110,9 +110,9 @@ function stageOf({item:d,me,events}){
 function direction(s,stage){
   const {item:d,me}=s;
   if(!stage)return null;
-  const mine=d.owner_id===me.id, hand=s.events.at(-1);
+  const hand=s.events.at(-1);
   const wait=cmd("wait","约定复查","","primary","time");
-  const open=h`<a class="in-button ${mine&&!d.pending_id&&!d.pending_count?"in-continue":""}" href="/inquiries/${d.inquiry}">打开询价 ${icon("chevron",15)}</a>`;
+  const open=h`<a class="in-button ${stage==="registered"?"in-continue":""}" href="/inquiries/${d.inquiry}">打开询价 ${icon("chevron",15)}</a>`;
   const edit=(title,primary=true)=>cmd("fields",title,"",primary?"primary":"","chevron");
   const tell=(state,title,body,actions,impact)=>h`<section class="in-next" aria-label="当前办理">
     <div class="in-choice">
