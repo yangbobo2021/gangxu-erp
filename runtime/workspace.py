@@ -170,7 +170,7 @@ def board(a, body):
     ):
         current["rate_work"] = {
             k: latest.get(k) for k in ("state", "owner", "pending", "pending_id", "due_at", "reason")
-        }
+        } | {"late": iso(a.at) >= latest["due_at"]}
     facts, basis = cowork.snapshot(a, uid)
     desk = cowork.state(a, uid, basis)
     if (w := (desk["view"] or {}).get("working")) and current["seller"]:

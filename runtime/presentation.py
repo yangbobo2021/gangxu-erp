@@ -609,8 +609,7 @@ def decide(a, facts, request, plan, prior):
         if "prefill" not in tasks or named_rates(question, rows):
             identifiers.add((q.get("customer_code") or "").upper())
         unresolved = any(
-            code.upper() not in identifiers
-            and sum(r["code"].upper() == code.upper() for r in rows) != 1
+            code.upper() not in identifiers and sum(r["code"].upper() == code.upper() for r in rows) != 1
             for code in codes
         )
         if unresolved or mentioned - aliases(rows).keys():

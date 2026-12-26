@@ -45,11 +45,15 @@ def returned(a, pk=None):
     return items.filter(inquiry=pk) if pk else items
 
 
+def _newest_first(a, records):
+    items = list(records)
+    order = access.completion_order(a, "help", [h.pk for h in items])
+    return sorted(items, key=lambda h: order[str(h.pk)], reverse=True)
+
+
 def latest(a, pk=None):
     result = {}
-    items = list(returned(a, pk))
-    order = access.completion_order(a, "help", [h.pk for h in items])
-    for h in sorted(items, key=lambda item: order[str(item.pk)], reverse=True):
+    for h in _newest_first(a, returned(a, pk)):
         result.setdefault(h.inquiry, h)
     return result
 
@@ -84,10 +88,8 @@ def snapshot(h):
 
 
 def history(a, uid, *, limit=None):
-    items = list(records(a).filter(inquiry=uid))
-    order = access.completion_order(a, "help", [h.pk for h in items])
     rows = []
-    for h in sorted(items, key=lambda h: order[str(h.pk)], reverse=True)[:limit]:
+    for h in _newest_first(a, records(a).filter(inquiry=uid))[:limit]:
         row = snapshot(h)
         if h.job.state == "returned":
             row["reason"] = access.history(a, "help", str(h.pk))["events"][-1]["reason"]
@@ -108,7 +110,11 @@ def needs_help(a, q, offers):
         return False
     if not any(r["eligible"] for r in offers) or any(r["transfer_pending"] for r in offers):
         return True
-    delivered = next(iter(latest(a, q["id"]).values()), None)
+    # The latest round can be returned even while an older, different offer is still usable.
+    rounds = _newest_first(a, records(a).filter(inquiry=q["id"]))
+    if not rounds or rounds[0].job.state == "returned":
+        return True
+    delivered = rounds[0]
     return any(
         r["eligible"]
         and not (r["checked"] and verified(delivered, q, r["link"], r["binding"], r["check_version"]))

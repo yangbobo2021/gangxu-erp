@@ -62,8 +62,8 @@ function nextStep(s){
       ${d.seller?h`<a href="${source}">${s.q.holds.length?"核对待办补件":"重新核实要求"}</a>`:null}
     </section>`;
   }
-  if(d.seller&&!activeRate(d)&&!d.options.some(o=>o.verified)){
-    return h`<div class="handoff-warning">${d.rate_work?.reason?h`<p>上轮已退回 · ${d.rate_work.reason}</p>`:null}
+  if(d.seller&&!activeRate(d)&&(d.rate_work?.state==="returned"||!d.options.some(o=>o.verified))){
+    return h`<div class="handoff-warning">${d.rate_work?.reason?h`<p>本次核价已退回 · ${d.rate_work.reason}</p>`:null}
       ${d.owner} 跟进 · 请按本轮依据核对可用回价。
       <a href="/inquiries/${d.inquiry}#compare">重新安排核价</a></div>`;
   }
@@ -76,10 +76,10 @@ function receipt(s){
     <div class="status-steps">
       <section class="${pending(s)?"":"ok"}"><b>${pending(s)?"客户要求待核":"客户要求已核对"}</b><p>${s.q.cargo} · ${s.q.boxes} 箱 · ${+s.q.volume_cbm} m³</p>
       <p>${d.preference} · ${d.owner} 对客</p></section>
-      <section class="${good.length?"ok":""}"><b>${good.length?"":"上次 · "}${d.checker} 已交回核价</b>
+      <section class="${good.length?"ok":""}"><b>${good.length&&!d.rate_work?"":"上次 · "}${d.checker} 已交回核价</b>
       <p>${day(d.checked_at)}　${good.length} 份当前有效</p>
       ${action("查看核价回执","evidence","text","","file")}</section>
-      <section class="${d.state==="selected"&&!activeRate(d)?"ok":""}"><b>${activeRate(d)?rateTitle(s):stateText[d.state]}</b>
+      <section class="${d.state==="selected"&&!activeRate(d)?"ok":""}"><b>${activeRate(d)?rateTitle(s):d.rate_work?.state==="returned"&&!d.seller?"本轮核价已退回":stateText[d.state]}</b>
       <p>${d.review&&["offered","accepted"].includes(d.review.state)?d.review.owner+" 负责选稿跟进":d.seller?"由你跟进客户":"对客销售 · "+d.owner}</p>
       ${d.review&&["offered","accepted"].includes(d.review.state)?h`<p>${day(d.review.next_check)} 复查${d.review.level?" · "+d.review.level:""}</p>`:null}</section>
     </div>
@@ -115,7 +115,7 @@ function blocked(d){
 function offers(s){
   const d=s.item,good=d.options.filter(o=>o.verified);
   return h`<div class="decision-lead">
-    <div class="decision-kicker">${icon("check",16)} ${d.checker} 已交回 · ${good.length} 份有效核价</div>
+    <div class="decision-kicker">${icon("check",16)} ${d.rate_work?"上次 · ":""}${d.checker} 已交回 · ${good.length} 份有效核价</div>
     <h1>${good.length?"确定内部售价":"核价依据需要更新"}</h1>
     <p>${good.length?"选择一份方案调整售价。保存后由你决定是否交给同事。":"当前没有与本票条件一致的交回结果，请先复核最新依据。"}</p>
   </div>
@@ -148,13 +148,23 @@ function editor(s){
     </form></section>`;
 }
 
+function rateLead(s){
+  const d=s.item,w=d.rate_work;
+  return h`<div class="decision-kicker">${icon("time")} 本轮核价 · ${day(w.due_at)} ${w.late?"已到期":"前交回"}</div>
+    <h1>${rateTitle(s)}</h1><p>${w.owner} 当前负责核价，${d.owner} 负责回复客户。上轮回执仅供核对。</p>
+    ${d.seller&&s.desk.view?.working?h`<p>已保留你的私人编辑。核价结束后按最新依据继续。</p>`:null}
+    <div class="decision-row"><a href="/inquiries/${d.inquiry}#compare">办理核价协助</a>
+    ${action("核对已交回内容","evidence","text")}${d.review?action("查看送选记录","history","text"):null}</div>`;
+}
+
 function body(s){
   const d=s.item,w=d.rate_work;
-  if(activeRate(d)&&!s.editor&&!["offered","accepted"].includes(d.review?.state)){
-    return h`<div class="decision-lead"><div class="decision-kicker">${icon("time")} 本轮核价 · ${day(w.due_at)} ${s.at>=w.due_at?"已到期":"前交回"}</div>
-      <h1>${rateTitle(s)}</h1><p>${w.owner} 当前负责核价，${d.owner} 负责回复客户。上轮回执仅供核对。</p>
-      <div class="decision-row"><a href="/inquiries/${d.inquiry}#compare">办理核价协助</a>
-      ${action("核对已交回内容","evidence","text")}${d.review?action("查看送选记录","history","text"):null}</div></div>`;
+  if(activeRate(d)&&!["offered","accepted"].includes(d.review?.state)){
+    return h`<div class="decision-lead">${rateLead(s)}</div>`;
+  }
+  if(!d.seller&&w?.state==="returned"&&!["offered","accepted"].includes(d.review?.state)){
+    return h`<div class="decision-lead"><h1>本轮核价已退回</h1><p>${w.reason} · ${d.owner} 继续跟进。</p>
+      ${action("核对上轮回执","evidence")}</div>`;
   }
   if(s.item.review&&!s.editor&&!s.comparing)return handoff(s);
   if(!s.item.seller)return h`<div class="decision-lead"><div class="decision-kicker">${icon("check")} 已交回</div>
@@ -393,7 +403,7 @@ function install(s,data){
   if(data.item)history.replaceState({},"","/decisions/"+data.item.inquiry);
   const working=s.desk?.view?.working;
   const editable=["price","priced","sentback","historical"].includes(s.item?.state);
-  s.editor=editable&&s.item.seller&&s.item.options.some(o=>o.verified&&o.link===working?.link)?working:null;
+  s.editor=editable&&!activeRate(s.item)&&s.item.seller&&s.item.options.some(o=>o.verified&&o.link===working?.link)?working:null;
   s.trial=s.desk?.trial;
   s.syncText=s.editor?synced:"";
   s.dirty=false;
@@ -424,23 +434,24 @@ function showRemote(s,data){
   const note=(progress[d.state]||(d.state==="priced"&&!data.desk.view?.working?
     "另一端已保存内部稿":"另一端或业务依据已变化"))+" · 这里保留本机输入。";
   const blocked=pending(data)||activeRate(d)||!d.options.some(o=>o.verified&&o.link===s.editor.link);
-  if(s.syncText===note&&!blocked)return;
-  syncStatus(s,note);
-  if(blocked||(r&&r.receipt!==s.item.review?.receipt)){
+  const form=$("#price-form");
+  if(form.elements.sale.readOnly||blocked||(r&&r.receipt!==s.item.review?.receipt)){
     // Preserve the local values for comparison but retire the actions on this stale form.
-    const form=$("#price-form");
     for(const input of form.querySelectorAll("input,textarea"))input.readOnly=true;
     $(".decision-row",form)?.remove();
     const title=pending(data)?"客户要求待核":activeRate(d)?rateTitle(data):progress[d.state]||stateText[d.state];
     $("[data-next]").innerHTML=nextStep(data)||"";
-    $(".decision-lead").innerHTML=h`<div class="decision-kicker">${r?h`${r.scope.code} 第 ${r.scope.sequence} 版 · `:null}最新进度</div>
+    $(".decision-lead").innerHTML=activeRate(d)?rateLead(data):h`<div class="decision-kicker">${r?h`${r.scope.code} 第 ${r.scope.sequence} 版 · `:null}最新进度</div>
       <h1>${title}</h1>
       <p>下方仅保留本机原输入供对照。请打开最新进度核对依据和责任。</p>`;
     $("[data-estimate]",form)?.replaceChildren();
     $(".decision-status").outerHTML=receipt(data);
     form.querySelector("[data-synced]").innerHTML=h`<span>${title}</span>
       ${action("查看最新进度","readCurrent","primary","","sync")}`;
-  }else $("[data-synced]")?.insertAdjacentHTML("beforeend",action("查看最新进度","readCurrent","text","","sync"));
+  }else if(s.syncText!==note){
+    syncStatus(s,note);
+    $("[data-synced]")?.insertAdjacentHTML("beforeend",action("查看最新进度","readCurrent","text","","sync"));
+  }
 }
 async function watch(s){
   clearTimeout(timer);
