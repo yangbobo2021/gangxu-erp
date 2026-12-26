@@ -163,6 +163,10 @@
 
 当有权人查看核价依据或选稿回执时，工作项应按当时核价回执展示获准的原报价和逐份补证 [[pricing-7](pricing.md#pricing-7)] 及当时适用结论，版本不符或已不可见时明确缺证，不得替换成同号的其他原件。
 
+### collaboration-60
+
+当同票补件在登记中到达时，收件台应允许本人就地核对新原件与尚未保存的手填值 [[collaboration-48](#collaboration-48)]，只在主责、登记对象和可核对来源仍一致时保留输入供对照，冲突输入不得覆盖新候选，旧勾选及核价授权不得自动沿用 [[intake-9](intake.md#intake-9)]。
+
 ## 验证
 
 ### collaboration-12
@@ -244,3 +248,7 @@
 ### collaboration-59
 
 当三岗经历补证和改重时，系统验收应核对交回前的存稿边界 [[collaboration-56](#collaboration-56)]、改重前后核价人的进度 [[collaboration-57](#collaboration-57)] 和不同岗位从工作项及选用回执查验的原件 [[collaboration-58](#collaboration-58)]，覆盖补证失效和不受影响的独立报价。
+
+### collaboration-61
+
+当已手填并勾选后收到补件或发生交接时，系统验收应核对原件、表单、重选范围、实际登记和不同经办人之间的隔离 [[collaboration-60](#collaboration-60)]。
