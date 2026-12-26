@@ -167,6 +167,14 @@
 
 当同票补件在登记中到达时，收件台应允许本人就地核对新原件与尚未保存的手填值 [[collaboration-48](#collaboration-48)]，只在主责、登记对象和可核对来源仍一致时保留输入供对照，冲突输入不得覆盖新候选，旧勾选及核价授权不得自动沿用 [[intake-9](intake.md#intake-9)]。
 
+### collaboration-62
+
+当本人打开一项询价工作时，页面应把本次需要阅读的业务事实、影响本人判断的原因和决定的实际后果放在办理入口旁 [[collaboration-48](#collaboration-48)]，区分接手、核实、交回和选用。
+
+### collaboration-63
+
+当本人等待他人核实更正时，页面应指出当前跟进人和本人的继续条件 [[collaboration-39](#collaboration-39)]，只对有权读取且可定位的原件提供核对入口 [[evidence-3](evidence.md#evidence-3)]。
+
 ## 验证
 
 ### collaboration-12
@@ -252,3 +260,7 @@
 ### collaboration-61
 
 当已手填并勾选后收到补件或发生交接时，系统验收应核对原件、表单、重选范围、实际登记和不同经办人之间的隔离 [[collaboration-60](#collaboration-60)]。
+
+### collaboration-64
+
+当三岗从收件办到内部选用时，系统验收应按每岗首见说明逐项对照确认后的真实责任和结果 [[collaboration-62](#collaboration-62)]，在更正到达后分别核对等待人和办理人的可见原件及入口 [[collaboration-63](#collaboration-63)]。
