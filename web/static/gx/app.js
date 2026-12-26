@@ -91,7 +91,7 @@ function render(){
 
 function changes(data){
   return JSON.stringify([data.q?.version,data.me.decisions,data.review_state,data.help?.[0],
-    data.coverage,data.q?.holds,data.rates?.map(r=>[r.link,r.checked,r.eligible,r.binding])]);
+    data.coverage,data.candidates?.map(c=>[c.sha,c.required]),data.q?.holds,data.rates?.map(r=>[r.link,r.checked,r.eligible,r.binding])]);
 }
 
 // Background reads never submit, navigate or restore a workspace over the user's input.
@@ -236,6 +236,13 @@ const onClick={
   filter:scope=>{s.scope=scope;render();},
   locate:i=>locate(s,i),extract:link=>requestExtraction(s,link,render),
   sort:key=>{s.compare={...s.compare,sort:key};s.viewChanged=true;render();},rate:id=>{s.rate=id;s.viewChanged=true;render();},
+  candidate:filename=>cooperation.candidate(s,filename),
+  "inspect-rate":link=>{
+    s.rate=link;
+    if(!shown(s,s.compare).some(r=>r.link===link))s.compare={...standard};
+    render();
+    $('[data-panel="costs"]')?.scrollIntoView({block:"center"});
+  },
   help:step=>cooperation.form(s,step),chain:id=>cooperation.trace(s,id),
   "see-draft":id=>{if($("#sheet").open)$("#sheet").close();s.draft=id;s.viewChanged=true;return go(s.q.id,"drafts");},
   proof:id=>{$("#sheet").close();return onClick["source-go"](id);},

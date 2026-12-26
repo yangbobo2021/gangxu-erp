@@ -33,17 +33,45 @@ def available(a, q, docs):
     return rates
 
 
-def uncovered(a, q, party, documents):
+def assess_batch(a, q, party, documents):
     """Assess the unlinked batch without turning candidates or proof replies into offers."""
     vendors = {v["address"]: v for v in Supplier.objects.filter(team_id=a.team).values()}
-    candidates, _ = group(documents)
-    missing = []
-    for doc in candidates:
+    originals, _ = group(documents)
+    options = []
+    for doc in originals:
         rate = assess(q, doc, vendors.get(doc["sender"]), a.at)
         assess_transfer(q, doc, rate, [])
-        if calculate(q, party, rate)["eligible"] or rate["transfer_pending"]:
-            missing.append(dict(code=rate["code"], sha=rate["sha"]))
-    return missing
+        result = calculate(q, party, rate)
+        options.append(
+            {
+                "filename": doc["filename"],
+                "sender": doc["sender"],
+                "required": bool(result["eligible"] or result["transfer_pending"]),
+                **{
+                    key: result[key]
+                    for key in (
+                        "code",
+                        "supplier",
+                        "sha",
+                        "subject",
+                        "received_at",
+                        "terms",
+                        "transfer",
+                        "transfer_pending",
+                        "issues",
+                        "valid_before",
+                        "days",
+                        "per_kg",
+                        "security",
+                    )
+                },
+            }
+        )
+    return options, [dict(code=c["code"], sha=c["sha"]) for c in options if c["required"]]
+
+
+def uncovered(a, q, party, documents):
+    return assess_batch(a, q, party, documents)[1]
 
 
 def rate_fields():

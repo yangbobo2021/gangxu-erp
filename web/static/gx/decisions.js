@@ -113,11 +113,11 @@ function tile(s,o){
      <b>预计 ${o.days} 天</b></div>
     <div class="cost-line"><div><small>采购成本 · USD</small><strong>${usd(o.cost)}</strong></div>
       <span class="routing">${o.transfer}</span></div>
-    <div class="test-line"><span>${o.current?"本稿售价":"沿用旧售价"}<b>${usd(draft?.sale)}</b></span>
+    <div class="test-line"><span>${o.current?"本稿售价":draft?"沿用旧售价":"尚未定价"}<b>${usd(draft?.sale)}</b></span>
       <span>预计毛利<b>${usd(trial?.profit)}</b></span></div>
     <p>${o.previous?h`上版毛利 ${usd(o.previous.profit)} · ${delta(trial.vs_prior)}`:"尚无历史售价"}</p>
     <div class="decision-row">${action("依据","basis","text",o.link,"file")}
-      ${action("调整 "+o.code+" 售价","edit","choose-price",o.link,"chevron")}</div></article>`;
+      ${action((draft?"调整 ":"填写 ")+o.code+" 售价","edit","choose-price",o.link,"chevron")}</div></article>`;
 }
 
 function blocked(d){
@@ -539,9 +539,9 @@ async function choose(s,key,id){
     case "edit":{
       const old=o.current||o.previous;
       s.editor={link:id,sale:old?.sale||"",valid_before:old?.valid_before>s.at&&old.valid_before<=o.valid_before?
-        old.valid_before.slice(0,16):o.valid_before.slice(0,16),reason:"按本轮已核成本和预计时效调整内部售价"};
+        old.valid_before.slice(0,16):o.valid_before.slice(0,16),reason:old?"按本轮已核成本和预计时效调整内部售价":"按本轮已核成本和预计时效制定内部售价"};
       s.trial=o.current?{profit:o.current.profit,vs_sale:"0",vs_prior:"0"}:o.trial;
-      s.syncText="沿用上版数据供试算 · 尚未保存";
+      s.syncText=old?"沿用上版数据供试算 · 尚未保存":"请输入内部售价 · 尚未保存";
       s.dirty=true;
       render(s);
       $("#price-form [name=sale]").focus();$("#price-form [name=sale]").select();

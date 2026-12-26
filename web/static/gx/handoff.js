@@ -38,6 +38,7 @@ export function draftSummary(o,d,send=false,proof=true,unsent=false){
 export function saved(s,again=false){
   const d=s.item,current=d.options.filter(o=>o.current);
   if(!current.length)return d.options.some(o=>o.verified)?h`<p>已有新的核价依据，需要重新定价。</p>${action("继续调整","compare","primary")}`:null;
+  const unpriced=d.options.filter(o=>o.verified&&!o.current&&!o.previous);
   const hasSlot=current.some(o=>o.current.latest_due);
   const allowed=d.accepting&&d.reviewers.length>0&&!s.q.pending_id;
   const conflict=d.due_at&&current.some(o=>Date.parse(d.due_at)<=Date.parse(o.current.valid_before));
@@ -52,6 +53,9 @@ export function saved(s,again=false){
     ${s.q.pending_id?h`<p class="handoff-warning">询价正在交接，请先核实对客主责。</p>`:!d.accepting?h`<p class="handoff-warning">维护期间暂停新送选。内部稿已保留，请继续跟进客户。</p>`:!allowed?h`<p class="handoff-warning">没有在岗且具备选用资格的同事，请先联系主管。客户仍由你跟进。</p>`:null}
     ${current.map(o=>h`${draftSummary(o,o.current,allowed&&o.current.latest_due,true,again&&!seen.has(o.current.id))}
       ${hasSlot&&!o.current.latest_due?h`<p class="handoff-warning">${o.code} 没有可选的交回时间，请复核有效期。</p>`:null}`)}
+    ${unpriced.length?h`<section class="handoff-instruction"><b>还有 ${unpriced.length} 份已核回价未定价</b>
+      <p>可继续存一份备选。已保存的内部稿都会保留，送选须另外确认。</p>
+      ${unpriced.map(o=>action("填写 "+o.code+" 售价","edit","choose-price",o.link,"chevron"))}</section>`:null}
     ${action("继续调整","compare","", "","back")}`;
 }
 

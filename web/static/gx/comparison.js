@@ -99,6 +99,7 @@ function terms(s,r){
 export function compare(s,view=standard){
   const rows=shown(s,view);
   const selected=rows.find(r=>r.link===s.rate)||rows[0];
+  if(!s.rates.length&&s.candidates?.length)return null;
   if(!s.rates.length)return h`<section class="panel empty procurement-empty"><h2>尚未关联回价</h2><p>由采购核对已有的供应商资料并关联原件。</p>${button("查看原件","tab","","sources")}</section>`;
   const panels={offers:()=>offers(s,view,rows,selected),costs:()=>selected?costs(s,selected):null,
      terms:()=>selected?terms(s,selected):null};
@@ -106,6 +107,7 @@ export function compare(s,view=standard){
 }
 export function buyForm(s,name){
   const r=focused(s);
-  return h`<form data-buy="${name}" data-link="${r.link}"><p class="hint">${s.q.reference} · ${r.code} · USD ${r.cost}</p>
+  return h`<form data-buy="${name}" data-link="${r.link}"><p class="hint">${s.q.reference} · ${r.supplier} · ${r.code} · USD ${r.cost}</p>
+    ${name==="buy.check"?facts([["计费重",r.chargeable+" kg"],["运费",r.per_kg+" × "+r.chargeable+" = "+r.freight],["安检费",r.security+" / 票"],["航线",r.transfer]]):null}
     ${field("办理原因","reason")}<footer><button class="primary">预览变化</button></footer></form>`;
 }

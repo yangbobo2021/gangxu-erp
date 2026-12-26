@@ -50,6 +50,7 @@ def page(a, body):
         "desk": None,
         "help": [],
         "coverage": None,
+        "candidates": [],
         "can_request": False,
         "review_state": None,
         "review_log": None,
@@ -97,7 +98,9 @@ def page(a, body):
                 pending = []
                 if a.role in PROCURE and a.id == h.job.owner_id:
                     q, party, _ = buying.evaluate(a, uid)
-                    pending = buying.missing(a, q, party, rates)
+                    candidates, pending = buying.batch(a, q, party, rates)
+                    if h.basis == q["basis"] and not q["holds"]:
+                        response["candidates"] = candidates
                 response["coverage"] = helpdesk.coverage(a, h, rates, pending)
         if "extract" in me["skills"]:
             response["extractions"] = assistance.extractions(a, {"inquiry": uid})["records"]

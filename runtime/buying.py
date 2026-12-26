@@ -181,6 +181,11 @@ def request(a, p):
     return procurement.helpdesk.ask(a, p, q, offers)
 
 
+def batch(a, q, party, offers):
+    docs = mail.unlinked_rates(a, {r["sha"] for r in offers})
+    return procurement.assess_batch(a, q, party, docs)
+
+
 def missing(a, q, party, offers):
     docs = mail.unlinked_rates(a, {r["sha"] for r in offers})
     return procurement.uncovered(a, q, party, docs)

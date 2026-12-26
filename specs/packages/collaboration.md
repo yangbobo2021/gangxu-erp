@@ -141,7 +141,7 @@
 
 ### collaboration-50
 
-当经办人办理协助核价时，工作项应从当次范围 [[collaboration-37](#collaboration-37)] 指向可关联的原件、仍待本人核对的回价或确切阻断，正式交回后让销售从同票进入定价 [[collaboration-25](#collaboration-25)]。
+当经办人办理协助核价时，工作项应从当次范围 [[collaboration-37](#collaboration-37)] 指向可关联的原件 [[procurement-16](procurement.md#procurement-16)]、仍待本人核对的回价或确切阻断，正式交回后让销售从同票进入定价 [[collaboration-25](#collaboration-25)]。
 
 ## 验证
 

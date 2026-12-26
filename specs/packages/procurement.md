@@ -47,6 +47,10 @@
 
 当核价依据仍然有效时，比选结果应展示实际作出该次核价的人，依据过期后禁止把历史核价当作本次已办 [[procurement-5](#procurement-5)]。
 
+### procurement-16
+
+当接手人查阅本轮尚未关联的获准运价时，采购模块应以本票的适用范围 [[procurement-1](#procurement-1)] 区分待关联、待补证和排除项，给出原文、费用和限制供核对，禁止把未关联的材料或补证计作已核回价 [[procurement-5](#procurement-5)]。
+
 ## 验证
 
 ### procurement-3
@@ -72,3 +76,7 @@
 ### procurement-15
 
 当两份回价由不同人员确认后客户改重时，集成验收应核对比选目录、当前核价人和旧凭据留存 [[procurement-14](#procurement-14)]。
+
+### procurement-17
+
+当接手人查看获准批次并逐件关联时，集成验收应对照关联前的来源和限制 [[procurement-16](#procurement-16)]、关联后的比选与实际核价凭据 [[procurement-14](#procurement-14)]，核对非接手人未取得待关联材料。
