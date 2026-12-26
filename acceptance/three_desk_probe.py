@@ -122,6 +122,18 @@ class ThreeDesks(TwoDesks):
                 self.button("关联 " + code, buyer)
                 expect(buyer.locator("dialog")).to_contain_text("尚未核价")
                 self.confirm(buyer)
+        if self.check_supplement:
+            prompt = buyer.locator(".supplement")
+            expect(prompt).to_contain_text("货量与本票不符" if first else "件数、毛重和体积相符")
+            self.button("核对 B-29 补证", buyer)
+            expect(buyer.locator("dialog")).to_contain_text("245 kg")
+            self.shot("18-before" if first else "19-after", buyer)
+            if first:
+                self.button("关闭", buyer)
+            else:
+                self.confirm(buyer)
+                expect(prompt).to_have_count(0)
+                expect(buyer.locator(".rate-coverage")).to_contain_text("已核 0/2")
         for i, (code, amount) in enumerate(
             zip(["A-71", "B-29"], ["562.50", "627.60"] if first else ["632.50", "706.00"], strict=True)
         ):
@@ -196,6 +208,13 @@ class ThreeDesks(TwoDesks):
         self.assertEqual(Event.objects.filter(kind="selection").count(), 1)
 
     def test_mail_to_one_internal_selection(self):
+        self.walk(False)
+
+    def test_compare_the_supplement_before_and_after_the_customer_change(self):
+        self.walk(True)
+
+    def walk(self, check_supplement):
+        self.check_supplement = check_supplement
         self.neighbor = self.db(self.prepare)
         self.duty = self.new_page()
         self.review = self.new_page(390, 844)
@@ -217,6 +236,13 @@ class ThreeDesks(TwoDesks):
         expect(self.p.locator(".decision-status")).to_contain_text("尚未回复客户")
         self.shot("09-selection")
         self.db(self.results)
+        if self.check_supplement:
+            self.button("查看选用回执", self.review)
+            self.button("当时的采购原件", self.review)
+            proof = self.review.locator("dialog pre").filter(has_text="without intermediate stops")
+            proof.scroll_into_view_if_needed()
+            expect(proof).to_be_in_viewport()
+            self.shot("20-current-source", self.review)
 
     def test_review_new_proof_and_reopen_the_accepted_sources(self):
         self.uid = self.db(lambda: returned(self.people))

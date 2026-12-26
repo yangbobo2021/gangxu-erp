@@ -9,7 +9,7 @@ from core.contracts import COST, Change, Column, Edit, Plan, Topic, Version, all
 from . import helpdesk as helpdesk
 from . import reviews as reviews
 from .domain import assess, calculate
-from .transfer import assess_transfer, group
+from .transfer import assess_transfer, group, pending_supplements
 from .models import RateCheck, Selection, Supplier
 
 
@@ -34,10 +34,10 @@ def available(a, q, docs):
     return rates
 
 
-def assess_batch(a, q, party, documents):
+def assess_batch(a, q, party, documents, *, linked=(), rates=()):
     """Assess the unlinked batch without turning candidates or proof replies into offers."""
     vendors = {v["address"]: v for v in Supplier.objects.filter(team_id=a.team).values()}
-    originals, _ = group(documents)
+    originals, replies = group(documents)
     options = []
     for doc in originals:
         rate = assess(q, doc, vendors.get(doc["sender"]), a.at)
@@ -68,7 +68,8 @@ def assess_batch(a, q, party, documents):
                 },
             }
         )
-    return options, [dict(code=c["code"], sha=c["sha"]) for c in options if c["required"]]
+    missing = [dict(code=c["code"], sha=c["sha"]) for c in options if c["required"]]
+    return options, missing, list(pending_supplements(q, linked, rates, replies))
 
 
 def uncovered(a, q, party, documents):

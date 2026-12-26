@@ -51,6 +51,10 @@
 
 当接手人查阅本轮尚未关联的获准运价时，采购模块应以本票的适用范围 [[procurement-1](#procurement-1)] 区分待关联、待补证和排除项，给出原文、费用和限制供核对，禁止把未关联的材料或补证计作已核回价 [[procurement-5](#procurement-5)]。
 
+### procurement-18
+
+当接手人核对已关联回价时，采购模块应在本轮获准范围内单列尚未关联的补证，按唯一原信回复关系、发件方、本票、回价和航线匹配，说明货量限制 [[procurement-9](#procurement-9)]，禁止在确认关联前采信、计费或增减应核回价 [[procurement-16](#procurement-16)]。
+
 ## 验证
 
 ### procurement-3
@@ -80,3 +84,7 @@
 ### procurement-17
 
 当接手人查看获准批次并逐件关联时，集成验收应对照关联前的来源和限制 [[procurement-16](#procurement-16)]、关联后的比选与实际核价凭据 [[procurement-14](#procurement-14)]，核对非接手人未取得待关联材料。
+
+### procurement-19
+
+当同一补证先不符合货量、后与客户更正一致时，系统验收应分别核对正式关联前的提示与适用范围 [[procurement-18](#procurement-18)]、关联后核价依据的变化 [[procurement-10](#procurement-10)] 及非接手人不可见。

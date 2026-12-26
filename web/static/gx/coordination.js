@@ -4,11 +4,17 @@ import {api,h,button,field,pick,roles,stamp,modal,facts,suggestedTime} from "./u
 const steps={accept:"接手核价",decline:"退回请求",return:"交回核价结果",release:"说明原因并退回"};
 const states={accepted:"已接手",offered:"待接",returned:"已退回",done:"已交回"};
 const open=row=>["accepted","offered"].includes(row.state);
+const supplementText=c=>c.matches?"件数、毛重和体积相符，关联后仍须核价。":"货量与本票不符，不能据此认定直飞或更改客户要求。";
 function candidates(s){
   const list=s.candidates;
-  if(!list.length)return;
+  if(!list.length&&!s.supplements.length)return;
   return h`<div class="batch" aria-label="获准的现有运价">
     <strong>已有运价 · 尚未关联</strong><small>按原文核对。关联后仍需逐份核价，补证不单独计价。</small>
+    ${s.supplements.map(c=>h`<div class="batch-rate supplement">
+      <div><b>${c.code} · 有补证待核</b><p>${supplementText(c)}</p>
+        <small>${c.subject} · ${stamp(c.received_at,true)}</small></div>
+      ${button("核对 "+c.code+" 补证","candidate","",c.filename,"file")}
+    </div>`)}
     ${list.map(c=>h`<div class="batch-rate">
       <div><b>${c.supplier} · ${c.code}</b>
         ${c.required?h`<p>${c.transfer_pending||c.transfer} · ${c.days?c.days+" 天":"时效待核"} · ${stamp(c.valid_before,true)} 前有效</p>
@@ -25,14 +31,16 @@ function candidates(s){
 }
 
 export function candidate(s,filename){
-  const c=s.candidates.find(m=>m.filename===filename);
+  const proof=s.supplements.find(m=>m.filename===filename);
+  const c=proof||s.candidates.find(m=>m.filename===filename);
   if(!c)throw Error("候选已变化，请重新核对。");
   modal("核对关联范围",h`<form data-evidence="mail.link">
     <h3>${s.q.reference} · ${c.supplier} · ${c.code}</h3>
     <p>${c.subject} · ${c.sender}</p><pre class="wrap">${c.terms}</pre>
-    <p class="hint">${c.required?"只将这封原信关联到本票，尚未核价。":"这份材料未列入核价。关联仅供对照，仍须按当前条件复查。"}</p>
+    <p class="hint">${proof?supplementText(c)+" 关联补证会重核适用范围，原核价可能失效。不新增费用。":
+      c.required?"只将这封原信关联到本票，尚未核价。":"这份材料未列入核价。关联仅供对照，仍须按当前条件复查。"}</p>
     <input type="hidden" name="filename" value="${filename}">
-    ${field("关联原因","reason",c.required?"核实已有报价的来源及本票范围":"留存不适用依据供核对")}
+    ${field("关联原因","reason",proof?"核对补证与本票货量和运输要求的适用范围":c.required?"核实已有报价的来源及本票范围":"留存不适用依据供核对")}
     <footer><button class="primary">预览变化</button></footer></form>`);
 }
 

@@ -96,6 +96,7 @@ def unlinked_rates(a, linked):
             subject=info["subject"],
             received_at=iso(info["received_at"]),
             category="supplier",
+            message_id=info["mime_id"],
             reply_to=thread(raw)[0],
             body=extract(msg)[0],
         )

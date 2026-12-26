@@ -91,7 +91,7 @@ function render(){
 
 function changes(data){
   return JSON.stringify([data.q?.version,data.me.decisions,data.review_state,data.help?.[0],
-    data.coverage,data.candidates?.map(c=>[c.sha,c.required]),data.q?.holds,data.rates?.map(r=>[r.link,r.checked,r.eligible,r.binding])]);
+    data.coverage,data.supplements?.map(c=>[c.sha,c.matches]),data.candidates?.map(c=>[c.sha,c.required]),data.q?.holds,data.rates?.map(r=>[r.link,r.checked,r.eligible,r.binding])]);
 }
 
 // Background reads never submit, navigate or restore a workspace over the user's input.

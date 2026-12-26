@@ -140,6 +140,21 @@ class DutyToSales(TestCase):
         self.assertEqual(linked["rates"][0]["sha"], first["sha"])
         self.assertFalse(linked["rates"][0]["checked"])
         self.assertEqual(linked["coverage"]["done"], 0)
+        self.assertEqual(linked["supplements"], [])
+        test_resume_rates.associate(zhou, uid, "B")
+        seen = screen(zhou, workspace.page, inquiry=uid)
+        (proof,) = seen["supplements"]
+        self.assertEqual((proof["code"], proof["matches"]), ("B-29", False))
+        self.assertIn("245 kg", proof["terms"])
+        self.assertEqual((seen["coverage"]["total"], seen["coverage"]["done"]), (2, 0))
+        for other in (self.lin, self.people["chen"]):
+            self.assertEqual(screen(other, workspace.page, inquiry=uid)["supplements"], [])
+        test_resume_rates.associate(zhou, uid, "B-proof")
+        after = screen(zhou, workspace.page, inquiry=uid)
+        self.assertEqual(after["supplements"], [])
+        b = next(r for r in after["rates"] if r["code"] == "B-29")
+        self.assertEqual(b["transfer"], "中转条件待核")
+        self.assertIn("不符", b["transfer_sources"][0]["verdict"])
 
 
 @override_settings(GX_MR_RATES=True)
@@ -217,6 +232,8 @@ class PartialReturn(TestCase):
         case.request()
         case.attach("AB")
         case.check("A-71")
+        (proof,) = screen(case.buyer, workspace.page, inquiry=case.uid)["supplements"]
+        self.assertEqual((proof["code"], proof["matches"]), ("B-29", True))
         offer = next(
             r for r in screen(case.seller, workspace.page, inquiry=case.uid)["rates"] if r["checked"]
         )
