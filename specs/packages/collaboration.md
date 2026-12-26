@@ -161,7 +161,7 @@
 
 ### collaboration-58
 
-当有权人查看核价依据或选稿回执时，工作项应按当时核价回执展示获准的原报价和逐份补证 [[pricing-7](pricing.md#pricing-7)] 及当时适用结论，版本不符或已不可见时明确缺证，不得替换成同号的其他原件。
+当有权人查看核价依据或选稿回执时，工作项应按当时核价回执展示获准的原报价和逐份补证 [[pricing-7](pricing.md#pricing-7)] 及当时适用结论，跨页复查仍指向本人点选的同一版本，版本不符或不可见时明确缺证，不得以其他原件替代。
 
 ### collaboration-60
 
@@ -247,7 +247,7 @@
 
 ### collaboration-59
 
-当三岗经历补证和改重时，系统验收应核对交回前的存稿边界 [[collaboration-56](#collaboration-56)]、改重前后核价人的进度 [[collaboration-57](#collaboration-57)] 和不同岗位从工作项及选用回执查验的原件 [[collaboration-58](#collaboration-58)]，覆盖补证失效和不受影响的独立报价。
+当三岗经历补证和改重时，系统验收应核对交回前的存稿边界 [[collaboration-56](#collaboration-56)]、改重前后核价人的进度 [[collaboration-57](#collaboration-57)] 和不同岗位从工作项及选用回执查验的原件 [[collaboration-58](#collaboration-58)]，覆盖跨岗更新期间的明确定位、补证失效和不受影响的独立报价。
 
 ### collaboration-61
 

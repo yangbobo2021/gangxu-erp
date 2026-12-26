@@ -67,6 +67,13 @@ function page(){
   const {q,me}=s;
   if(me.role==="finance") return h`<section class="panel empty">该账号没有本次询价的查看权限。</section>`;
   if(!q) return listing(s);
+  if(s.missed===s.tab){
+    const source=s.tab==="sources";
+    return h`${header(s,sections())}<section class="panel empty" role="alert">
+      <h2>${source?"指定原件已变化或不可见":"指定稿件已变化或不可见"}</h2>
+      <p>请从本票当前可查的记录中重新核对。</p>
+      ${button(source?"查看可用原件":"查看可用稿件","tab","primary",s.tab)}</section>`;
+  }
   const content=s.tab==="drafts"?pricing.drafts(s):s.tab==="compare"?h`${cooperation.handoff(s)}${compare(s,s.compare)}`:s.tab==="sources"?evidence(s):s.tab==="history"?h`${reviewHistory(s)}<section class="panel space"><h2>变更记录</h2>${historyItems(s.events)}</section>`:overview(s);
   return h`${header(s,sections())}${desk.writing(s)}${content}`;
 }
@@ -147,7 +154,15 @@ async function snapshot(request,onFailure){
     if(mine===epoch)loading(false);
   }
 }
-async function refresh(){
+// Resolve a deliberate click against the new authorized page, after restoring the desk.
+function reference(tab,id){
+  const item=tab==="drafts"?s.drafts.find(d=>d.id===id):
+    s.pendingSource?.id===id?s.pendingSource:s.docs.find(d=>d.id===id);
+  if(!item)return null;
+  return JSON.stringify([s.me.team,s.me.id,s.me.role,s.q.id,item.id,item.version,
+    item.sha||item.fragment?.sha,item.sequence]);
+}
+async function refresh(target){
   decisions.stop();
   if(location.pathname==="/"||location.pathname.startsWith("/inbox")||location.pathname.startsWith("/decisions")){
     const me=await api("me");
@@ -179,11 +194,19 @@ async function refresh(){
   if(id&&!q) { history.replaceState({},"","/inquiries/"); notify("没有可访问的记录。"); }
 
   s.tab=sections().find(([k])=>k===location.hash.slice(1))?.[0]||"summary";
+  s.missed=null;
+  if(q&&target?.tab===s.tab){
+    s.viewChanged=true;
+    if(!target.ref||target.ref!==reference(s.tab,target.id))s.missed=s.tab;
+    else if(s.tab==="sources")s.selectedDoc=target.id;
+    else s.draft=target.id;
+  }
   render();
 }
-async function go(id="",tab="summary",replace=false){
+async function go(id="",tab="summary",replace=false,focus=null){
+  const target=focus?{tab,id:focus,ref:reference(tab,focus)}:null;
   history[replace?"replaceState":"pushState"]({},"","/inquiries/"+id+(id&&tab!=="summary"?"#"+tab:""));
-  await refresh();
+  await refresh(target);
   window.scrollTo(0,0);
 }
 function fail(e,name) {
@@ -244,7 +267,7 @@ const onClick={
     $('[data-panel="costs"]')?.scrollIntoView({block:"center"});
   },
   help:step=>cooperation.form(s,step),chain:id=>cooperation.trace(s,id),
-  "see-draft":id=>{if($("#sheet").open)$("#sheet").close();s.draft=id;s.viewChanged=true;return go(s.q.id,"drafts");},
+  "see-draft":id=>{if($("#sheet").open)$("#sheet").close();return go(s.q.id,"drafts",false,id);},
   proof:id=>{$("#sheet").close();return onClick["source-go"](id);},
   buy:name=>modal(titleOf[name],buyForm(s,name)),
   "verify-form":id=>reviewForm(s,id),"accept-all":markAll,
@@ -255,7 +278,7 @@ const onClick={
   choose:id=>modal("选用此稿",pricing.choose(s,id)),
   "party-confirm":()=>preview("party.confirm",{inquiry:s.q.id,link:s.party.link,reason:"核对客户来件、联系人权限与本次付款依据"}),
   "evidence-form":op=>modal(titleOf[op],evidenceForm(s,op)),
-  "source-go":id=>{s.selectedDoc=id;s.viewChanged=true;return go(s.q.id,"sources");},
+  "source-go":id=>go(s.q.id,"sources",false,id),
   "select-doc":id=>{s.selectedDoc=id;s.viewChanged=true;render();},
   op:key=>modal(titleOf[key],form(s,key)),commit,
   amend:()=>{const {name,back}=staged;staged=null;if(back){modal(titleOf[name],h`<div id="restore"></div>`);$("#restore").replaceWith(back);}else $("#sheet").close();}

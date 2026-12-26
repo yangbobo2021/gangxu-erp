@@ -6,6 +6,7 @@ from base64 import b64decode
 from django.test import override_settings
 from playwright.sync_api import expect
 
+from core.access import principal
 from core.models import Event
 from dev.returned import letter, office, returned
 from dev.scenario import act, clock
@@ -14,7 +15,7 @@ from modules.inquiry.models import Demand, Inquiry
 from modules.mailroom.models import Arrival
 from modules.pricing.models import Draft
 from modules.procurement.models import Selection, RateHelp
-from runtime import intake
+from runtime import cowork, intake
 from .test_adopt import edit, pair, rows
 from .test_mr_evidence import receive
 from .test_channel import Folder
@@ -349,6 +350,62 @@ class ThreeDesks(TwoDesks):
             proof.scroll_into_view_if_needed()
             expect(proof).to_be_in_viewport()
             self.shot("20-current-source", self.review)
+
+    def test_open_supplement_while_the_other_desk_checks_the_rate(self):
+        self.uid = self.db(lambda: returned(self.people))
+        self.start()
+        seller, buyer = self.p, self.review
+
+        def keep_prior_work():
+            with principal(self.people["lin"].user) as actor:
+                status = cowork.resume(actor, {"inquiry": self.uid})
+                cowork.sync(
+                    actor,
+                    dict(
+                        inquiry=self.uid,
+                        basis=status["basis"],
+                        revision=status["revision"],
+                        view={"tab": "summary"},
+                    ),
+                )
+            return associate(self.people["zhou"], self.uid, "B-proof")
+
+        key = self.db(keep_prior_work)
+        seller.goto(self.compare)
+        self.ask_rates()
+        buyer.goto(self.compare)
+        self.reply("接手核价")
+        seller.reload()
+        seller.locator('.offer[data-code="B-29"]').click()
+        proof = seller.get_by_role("button", name="定位补证", exact=True)
+        expect(proof).to_be_visible()
+        self.check("B-29")
+        expect(seller.locator("[data-live-note]")).to_contain_text("进度已变化", timeout=9000)
+        self.shot("27-prior-page")
+        proof.click()
+        expect(seller.locator(".original")).to_be_visible()
+        self.shot("28-target")
+        expect(seller.locator(".original")).to_have_attribute("data-origin", key["object"])
+        expect(seller.locator(".original")).to_contain_text("without intermediate stops")
+        self.button("采购比选")
+        seller.locator('.offer[data-code="B-29"]').click()
+        expect(proof).to_be_visible()
+        self.db(
+            lambda: act(
+                self.people["zhou"],
+                "mail.unlink",
+                dict(id=key["object"], version=key["version"], reason="撤销本票补证"),
+            )
+        )
+        proof.click()
+        expect(seller.locator("main")).to_contain_text("指定原件已变化或不可见")
+        self.shot("29-target-removed")
+        expect(seller.locator(".original")).to_have_count(0)
+        expect(seller.locator("main")).not_to_contain_text("without intermediate stops")
+        self.button("查看可用原件")
+        expect(seller.locator(".original")).to_be_visible()
+        expect(seller.locator(".doc-nav")).not_to_contain_text("MR-B-proof.eml")
+        self.assertEqual(self.db(lambda: Selection.objects.count()), 0)
 
     def test_review_new_proof_and_reopen_the_accepted_sources(self):
         self.uid = self.db(lambda: returned(self.people))
