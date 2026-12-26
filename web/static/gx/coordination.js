@@ -36,6 +36,7 @@ export function handoff(s){
   const lines=s.help.map(r=>h`<div class="help-row">
       <span>核价 · ${r.owner}　${states[r.state]} ${r.pending} · ${stamp(r.due_at,true)} 前</span>
       ${stale(r)?h`<strong>${open(r)?"核价依据已变，请退回后由对客主责重新安排。":"历史协助 · 原结果不能沿用，请按当前依据核实。"}</strong>`:null}
+      ${r===row?h`<small>${r.requester} 提请 · ${r.note||r.scope.requirement} · 复查 ${stamp(r.next_check,true)}</small>`:null}
       ${r===row&&!stale(r)?progress(s,r):null}
       ${r.state==="returned"?h`<small>${r.reason} · ${r.scope.checked_count!=null?"退回时已核 "+r.scope.checked_count+" 份，未正式交回。":""}退回后由对客主责跟进。</small>`:null}
       ${r===row?actions.map(k=>button(steps[k],"help",["accept","return"].includes(k)&&s.coverage?.total!==0?"primary":"",k)):null}

@@ -187,19 +187,23 @@ function body(s){
   return s.item.state==="priced"&&!s.editor&&!s.comparing?saved(s):offers(s);
 }
 
-function navigation(s){
-  const reviewing=["offered","accepted"].includes(s.item?.review?.state);
-  const tasks=s.tasks.filter(t=>t.inquiry!==s.item?.inquiry||t.kind==="inquiry"||(reviewing&&t.kind==="help"));
-  const more=s.items.filter(i=>i.inquiry!==s.item?.inquiry&&!tasks.some(t=>t.inquiry===i.inquiry));
+export function taskLinks(tasks,actor){
   const label=t=>{
-    const mine=t.pending_id===s.actor;
+    const mine=t.pending_id===actor;
     if(t.kind==="help")return mine?"待我接手核价":t.pending_id?"核价待对方接手":"我负责核价";
     if(t.kind==="inquiry")return "待我接手询价";
     return mine?"待我接手选稿":t.pending_id?"送选待对方接手":"我负责选稿";
   };
   const url=t=>t.kind==="draft_review"?"/decisions/"+t.inquiry:"/inquiries/"+t.inquiry+(t.kind==="help"?"#compare":"");
+  return tasks.map(t=>h`<a class="decision-task" href="${url(t)}"><b>${t.reference} · ${label(t)}</b> ${day(t.due_at)} ${t.late?"已到期":"前"}</a>`);
+}
+
+function navigation(s){
+  const reviewing=["offered","accepted"].includes(s.item?.review?.state);
+  const tasks=s.tasks.filter(t=>t.inquiry!==s.item?.inquiry||t.kind==="inquiry"||(reviewing&&t.kind==="help"));
+  const more=s.items.filter(i=>i.inquiry!==s.item?.inquiry&&!tasks.some(t=>t.inquiry===i.inquiry));
   return tasks.length||more.length?h`<nav class="decision-nav" aria-label="其他工作">
-    ${tasks.map(t=>h`<a class="decision-task" href="${url(t)}"><b>${t.reference} · ${label(t)}</b> ${day(t.due_at)} ${t.late?"已到期":"前"}</a>`)}
+    ${taskLinks(tasks,s.actor)}
     ${more.map(i=>h`<a href="/decisions/${i.inquiry}">${i.reference} · ${stateText[i.state]}</a>`)}</nav>`:"";
 }
 
@@ -437,7 +441,7 @@ async function reload(s,reveal=false){
 
 // Keep a waiting person informed. Never replace a form, a pending confirmation or an open source.
 function canWatch(s){
-  return app===s&&s.item&&!document.hidden&&!s.dirty&&!s.conflict&&(s.editor||!s.comparing)&&
+  return app===s&&!document.hidden&&!s.dirty&&!s.conflict&&(s.editor||!s.comparing)&&
     !$("#sheet[open]")&&!$(".decision-main details[open]");
 }
 function showRemote(s,data){
@@ -473,9 +477,14 @@ async function watch(s){
   const mine=epoch,edit=s.generation;
   try{
     if(!canWatch(s))return;
-    const data=await api("board",{inquiry:s.item.inquiry});
+    const data=await api("board",s.item?{inquiry:s.item.inquiry}:{});
     if(epoch!==mine||edit!==s.generation||!canWatch(s))return;
-    if(data.item.seller!==s.item.seller||data.actor!==s.me.id)return window.location.reload();
+    if(data.actor!==s.me.id)return window.location.reload();
+    if(!s.item){
+      if(data.item||JSON.stringify(data.tasks)!==JSON.stringify(s.tasks))install(s,data);
+      return;
+    }
+    if(data.item.seller!==s.item.seller)return window.location.reload();
     if(JSON.stringify([data.items,data.tasks])!==JSON.stringify([s.items,s.tasks])){
       s.items=data.items;s.tasks=data.tasks;
       $("[data-work-menu]").innerHTML=navigation(s);

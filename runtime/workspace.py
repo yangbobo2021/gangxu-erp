@@ -5,6 +5,7 @@ from functools import cache
 from uuid import UUID
 
 from core.contracts import COST, Input, PROCURE, READ, SELL, iso
+from modules.mailroom.api import mailbox
 from modules.procurement.api import helpdesk, reviews
 from . import assistance, buying, cowork, operations, inbox, decisions, tracking
 
@@ -13,13 +14,27 @@ class Load(Input):
     inquiry: UUID | None = None
 
 
+def direct_work(a, schedule):
+    # Only direct work belongs above the current decision. Leave reminders and escalations
+    # in the work list. An invitation can precede the very first completed rate check.
+    return [
+        {k: t[k] for k in ("kind", "inquiry", "reference", "pending_id", "due_at", "late")}
+        for t in tracking.rows(a, schedule=schedule)
+        if (t["kind"] in {"help", "draft_review"} and a.id in (t["owner_id"], t["pending_id"]))
+        or (t["kind"] == "inquiry" and t["pending_id"] == a.id)
+    ]
+
+
 def page(a, body):
     req = Load.model_validate(body)
     me = operations.identity(a)
     rows = operations.query(a, {"topic": "inquiry"})["rows"] if a.role in READ else []
     current = next((r for r in rows if r["id"] == str(req.inquiry)), None)
+    watch = a.role in COST and mailbox.configured(a)
+    schedule = tracking.scheduled(a) if watch else []
     response = {
         "me": me,
+        "tasks": direct_work(a, schedule) if watch else None,
         "catalog": operations.catalog(a, {}),
         "rows": rows,
         "q": current,
@@ -51,6 +66,14 @@ def page(a, body):
                 if review:
                     response["review_log"] = decisions.review_history(a, review, current["owner_id"])
             response["help"] = helpdesk.history(a, uid)
+            if response["help"] and response["help"][0]["state"] in {"offered", "accepted"}:
+                task = response["help"][0]
+                task["note"] = operations.events(a, {"kind": "help", "object": task["id"]})["events"][0][
+                    "reason"
+                ]
+                for check in schedule:
+                    if check["kind"] == "help" and check["id"] == task["id"]:
+                        task["next_check"] = check["next_check"]
         facts, basis = cowork.snapshot(a, uid)
         response["desk"] = cowork.state(a, uid, basis) | {"records": cowork.history(a, uid, basis)}
         response["events"] = operations.events(a, {"kind": "inquiry", "object": uid})["events"]
@@ -162,14 +185,7 @@ def board(a, body):
     prices = cache(buying.priced)
     schedule = tracking.scheduled(a)
     items = decisions.rows(a, prices=prices, schedule=schedule)
-    # Only direct work belongs above the current decision. Leave reminders and escalations
-    # in the work list. An invitation can precede the very first completed rate check.
-    queue = [
-        {k: t[k] for k in ("kind", "inquiry", "reference", "pending_id", "due_at", "late")}
-        for t in tracking.rows(a, schedule=schedule)
-        if (t["kind"] in {"help", "draft_review"} and a.id in (t["owner_id"], t["pending_id"]))
-        or (t["kind"] == "inquiry" and t["pending_id"] == a.id)
-    ]
+    queue = direct_work(a, schedule)
     priority = {}
     for t in queue:
         priority.setdefault(t["inquiry"], t["due_at"])
@@ -184,7 +200,7 @@ def board(a, body):
         for item in items
     ]
     if not current:
-        return {"items": menu, "item": None, "tasks": queue}
+        return {"items": menu, "item": None, "tasks": queue, "actor": a.id, "at": iso(a.at)}
     uid = current["inquiry"]
     latest = helpdesk.history(a, uid, limit=1)[0]
     if latest["state"] != "done" and (

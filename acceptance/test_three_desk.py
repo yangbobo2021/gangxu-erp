@@ -12,7 +12,7 @@ from modules.mailroom.models import Arrival
 from runtime import intake, tracking, workspace
 from .test_adopt import Timeline, edit, manual, pair
 from .test_channel import message
-from .test_mr_evidence import SAME_USE
+from .test_mr_evidence import SAME_USE, finish_identity, receive
 
 
 def screen(person, view=workspace.intake, **scope):
@@ -83,3 +83,37 @@ class DutyToSales(TestCase):
         for person in (self.su, self.people["zhou"]):
             self.assertFalse(screen(person, workspace.page, inquiry=uid)["unverified"])
         self.assertEqual(screen(self.su)["records"][0], neighbor)
+
+    def test_first_invitation_on_both_surfaces_before_any_previous_completion(self):
+        clock("12:10", 24, advance=True)
+        uid = receive(self.people, pair())
+        finish_identity(self.people, uid)
+        zhou = self.people["zhou"]
+        self.assertEqual(screen(zhou, workspace.page)["tasks"], [])
+        due = clock("12:45", 24).isoformat()
+        reason = "交回时说明适用范围与未核项"
+        order = act(
+            self.lin,
+            "buy.request",
+            edit(row(self.lin, uid), to=zhou.id, due_at=due) | {"reason": reason},
+        )
+        board = screen(zhou, workspace.board)
+        self.assertIsNone(board["item"])
+        self.assertEqual(board["actor"], zhou.id)
+        self.assertEqual(board["tasks"], screen(zhou, workspace.page)["tasks"])
+        self.assertEqual(len(board["tasks"]), 1)
+        self.assertEqual(board["tasks"][0]["inquiry"], uid)
+        self.assertEqual(screen(self.people["chen"], workspace.page)["tasks"], [])
+        invite = screen(zhou, workspace.page, inquiry=uid)["help"][0]
+        self.assertEqual((invite["owner"], invite["pending"], invite["note"]), ("林悦", "周明", reason))
+        act(
+            zhou,
+            "buy.respond",
+            dict(id=order["object"], version=order["version"], decision="accept", reason="同意核价"),
+        )
+        for actor in (zhou, self.lin):
+            current = screen(actor, workspace.page, inquiry=uid)
+            help_item = current["help"][0]
+            self.assertEqual((current["q"]["owner"], help_item["owner"]), ("林悦", "周明"))
+            self.assertEqual((help_item["due_at"], help_item["note"]), (due, reason))
+            self.assertEqual(help_item["next_check"], clock("12:40", 24).isoformat())
