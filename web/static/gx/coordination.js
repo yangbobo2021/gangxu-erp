@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
-import {api,h,button,field,pick,roles,stamp,modal,facts} from "./ui.js";
+import {api,h,button,field,pick,roles,stamp,modal,facts,suggestedTime} from "./ui.js";
 
 const steps={accept:"接手核价",decline:"退回请求",return:"交回核价结果",release:"说明原因并退回"};
 const states={accepted:"已接手",offered:"待接",returned:"已退回",done:"已交回"};
@@ -54,12 +54,14 @@ export function form(s,step){
   const request=step==="request", row=s.help.find(open);
   const choices=s.me.members.filter(m=>m.id!==s.me.id&&["buy","lead"].includes(m.role))
     .map(m=>[m.id,m.name+" · "+roles[m.role]]);
+  const deadline=s.q.promise_due||s.q.due_at;
+  const due=suggestedTime(s.me.at,30,deadline);
   modal(request?"请同事核价":steps[step],h`<form data-help="${step}">
     <p class="hint">${s.q.reference} · 对客主责仍为 ${s.q.owner}。只核对已有运价，不联系供应商。</p>
     ${request?h`${pick("请谁核价","to",choices)}
-      ${field("交回时间（上海时间）","due_at","","datetime-local")}`:
+      ${field("交回时间（上海时间）","due_at",due,"datetime-local")}<small>可调整。客户期限 ${stamp(deadline,true)} 不变，接手前仍由你负责。</small>`:
       h`<p>${row.requester} 提请 · ${stamp(row.due_at,true)} 之前交回</p>`}
-    ${field("办理原因","reason")}<footer><button class="primary">预览变化</button></footer>
+    ${field("办理原因","reason",request?"核对本票可用运价、时效和附加费，按当前依据交回。":"")}<footer><button class="primary">预览变化</button></footer>
     </form>`);
 }
 export function params(s,f){

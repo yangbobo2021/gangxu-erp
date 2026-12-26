@@ -186,6 +186,7 @@ const onClick={
   proof:id=>{$("#sheet").close();return onClick["source-go"](id);},
   buy:name=>modal(titleOf[name],buyForm(s,name)),
   "verify-form":id=>reviewForm(s,id),"accept-all":markAll,
+  "verify-group":id=>reviewForm(s,id,s.unverified[id]),
   draft:id=>{s.draft=id;s.viewChanged=true;render();},
   "draft-open":id=>modal("起草报价",pricing.editor(s,id)),
   "draft-trail":async id=>pricing.trail((await api("events",{kind:"draft",object:id})).events),

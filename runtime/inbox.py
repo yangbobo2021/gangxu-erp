@@ -429,6 +429,22 @@ def related(a, pk):
     return str(row.pk) if row else None
 
 
+def registration(a, q, docs):
+    """Point back to each field's registration source, never infer acceptance from a match."""
+    row = demands.visible(a).filter(inquiry_id=q["id"]).first()
+    if not row:
+        return {}
+    grouped = {}
+    if q["owner_id"] == a.id and not any(h.get("intake") for h in q["holds"]):
+        live = {d["document"]: d["id"] for d in docs if d["category"] == "client"}
+        missing = set(q["missing"]) | {key for h in q["holds"] for key in h["fields"]}
+        for key, choice in row.decisions.get("accepted", {}).items():
+            link = live.get(choice["document"])
+            if key in missing and link:
+                grouped.setdefault(link, []).append(key)
+    return {"intake_id": str(row.pk), "unverified": grouped}
+
+
 def pending_origin(item, q, document):
     """One exact, currently readable client passage. Never substitute an older signed link."""
     if item["inquiry"] != q["id"] or item["reference"] != q["reference"]:

@@ -76,4 +76,10 @@ class DutyToSales(TestCase):
         self.assertEqual(owned["schedule"]["due_at"], first["due_at"])
         self.assertEqual(owned["current"]["missing"], ["preference"])
         self.assertFalse(owned["current"]["replied_at"])
+        view = screen(self.lin, workspace.page, inquiry=uid)
+        origin = next(doc for doc in view["docs"] if doc["document"] == first["available"][0])
+        self.assertEqual(view["unverified"], {origin["id"]: ["preference"]})
+        self.assertFalse(view["party"]["confirmed"])
+        for person in (self.su, self.people["zhou"]):
+            self.assertFalse(screen(person, workspace.page, inquiry=uid)["unverified"])
         self.assertEqual(screen(self.su)["records"][0], neighbor)

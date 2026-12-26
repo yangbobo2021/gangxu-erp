@@ -27,6 +27,8 @@ def page(a, body):
         "party": None,
         "docs": [],
         "pendingSource": None,
+        "intake_id": None,
+        "unverified": {},
         "extractions": {},
         "rates": [],
         "drafts": [],
@@ -38,8 +40,6 @@ def page(a, body):
         "review_log": None,
         "requires_review": False,
     }
-    if current and me["inbox"]:
-        response["intake_id"] = inbox.related(a, current["id"])
     if current:
         uid = current["id"]
         if a.role in COST:
@@ -57,6 +57,8 @@ def page(a, body):
         response["pendingSource"] = facts.get("pending")
         for key in ("docs", "rates", "drafts"):
             response[key] = facts[key]
+        if me["inbox"]:
+            response.update(inbox.registration(a, current, response["docs"]))
         if "party.confirm" in me["actions"]:
             response["party"] = operations.query(a, {"topic": "party", "object": uid})["rows"][0]
         if a.role in COST:
