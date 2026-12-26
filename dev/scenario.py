@@ -2,6 +2,7 @@
 """Disposable fictional office. Clock control belongs to the test harness only."""
 
 import secrets
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
@@ -68,6 +69,21 @@ def act(member, name, data, key=None):
         )
 
 
+def _practice_users(passwords):
+    """Prepare distinct disposable logins. Only the caller writes to the database."""
+    if not passwords:
+        return {}
+    User = get_user_model()
+
+    def prepare(login):
+        user = User(username=login)
+        user.set_password(passwords.get(login))
+        return user
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        return {user.username: user for user in pool.map(prepare, ROSTER)}
+
+
 @transaction.atomic
 def seed(passwords=None):
     for code in ("SHA-A", "SHA-B"):
@@ -75,11 +91,14 @@ def seed(passwords=None):
             code=code, name="澄原货运上海组" if code == "SHA-A" else "旁观组", exercise_at=clock("10:30")
         )
     people = {}
+    prepared = _practice_users(passwords)
     for login, (name, role) in ROSTER.items():
         team = "SHA-A" if login != "b" else "SHA-B"
-        user = get_user_model().objects.create_user(
-            login, password=passwords.get(login) if passwords else None
-        )
+        if prepared:
+            user = prepared[login]
+            user.save(force_insert=True)
+        else:
+            user = get_user_model().objects.create_user(login)
         people[login] = Member.objects.create(team_id=team, user=user, name=name, role=role)
     if passwords is None:
         # Non-login test office only. An interactive office always starts without a grant.
