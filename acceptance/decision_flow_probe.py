@@ -4,8 +4,10 @@
 from django.test import override_settings
 from playwright.sync_api import expect
 
+from dev.returned import returned
 from modules.inquiry.models import Inquiry
-from modules.procurement.models import RateCheck
+from modules.procurement.models import RateCheck, Selection
+from .test_resume_web import TwoDesks
 from .browser import Browser
 from . import three_desk_probe as journey
 
@@ -84,3 +86,47 @@ class DecisionPages(Browser):
         expect(summary).to_contain_text("已核 1/2")
         expect(summary.get_by_role("button", name="交回核价结果")).to_have_count(0)
         self.assertEqual(self.db(lambda: Inquiry.objects.get(pk=uid).owner.name), "林悦")
+
+
+@override_settings(GX_MR_RATES=True)
+class DecisionResults(TwoDesks):
+    def test_change_takes_priority_over_yesterdays_prices(self):
+        self.uid = self.db(lambda: returned(self.people))
+        self.start()
+        self.db(lambda: journey.Inbox().deliver("12:21", "更正 LC-184", "仅 LC-184 毛重更正为 251 kg。"))
+        expect(self.p.locator("[data-next]")).to_contain_text("251 kg", timeout=9000)
+        self.shot("18-review-weight")
+        expect(self.p.locator("h1")).to_contain_text("是否采信")
+        expect(self.p.get_by_role("link", name="核对待办补件")).to_be_in_viewport()
+        expect(self.p.locator(".decision-main")).not_to_contain_text("0 份有效核价")
+        self.assertEqual(self.db(lambda: Inquiry.objects.get(pk=self.uid).gross_kg), 245)
+        self.review.reload()
+        expect(self.review.locator("h1")).to_contain_text("待核")
+        self.assertNotIn("251 kg", self.review.locator("body").inner_text())
+
+    def test_receiving_the_draft_and_actually_choosing_it_are_separate(self):
+        self.uid = self.db(lambda: returned(self.people))
+        self.start()
+        expect(self.p.locator("h1")).to_contain_text("确定内部售价")
+        self.shot("19-price")
+        self.save("B-29", "乙", "895")
+        self.shot("20-saved")
+        self.send("乙")
+        offer = self.review.locator(".handoff-lead")
+        self.shot("21-offer", self.review)
+        expect(offer).to_contain_text("接手不会选用")
+        self.accept()
+        self.shot("22-evaluate", self.review)
+        expect(offer).to_contain_text("退回")
+        self.button("预览选用乙第 2 版", self.review)
+        confirm = self.review.locator("dialog")
+        expect(confirm).to_contain_text("189.00")
+        self.shot("23-scope", self.review)
+        for word in ("直达", "舱位", "林悦", "不会联系客户"):
+            self.assertIn(word, confirm.inner_text())
+        self.assertFalse(self.db(lambda: Selection.objects.exists()))
+        self.button("确认内部选用", self.review)
+        expect(self.p.locator("h1")).to_contain_text("已选用乙第 2 版", timeout=9000)
+        self.shot("24-result")
+        expect(self.p.locator(".handoff-lead")).to_contain_text("尚未回复客户")
+        self.assertEqual(self.db(lambda: Selection.objects.count()), 1)

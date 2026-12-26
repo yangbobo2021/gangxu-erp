@@ -67,17 +67,26 @@ function affected(s){
   </div>`;
 }
 
+function needsAnswer(s){
+  const d=s.item;
+  return d.seller&&s.pending?.item&&pending(s)&&!activeRate(d)&&!s.editor&&!d.review;
+}
+
 function nextStep(s){
   const d=s.item;
   if(pending(s)){
     const fields=new Set([...s.q.missing,...s.q.holds.flatMap(h=>h.fields)]);
     const source=s.pending?.item?"/inbox/"+s.pending.item:"/inquiries/"+d.inquiry+"#sources";
-    return h`<section class="handoff-warning" aria-label="待核事项">
+    return h`${needsAnswer(s)?h`<div class="decision-lead">
+      <h1>是否采信客户的新来件？</h1>
+      <p>先核对原话和变化。确认前保留原登记值，受影响的报价暂停使用。</p>
+    </div>`:null}
+    <section class="handoff-warning" aria-label="待核事项">
       <b>${d.owner} 跟进 · ${[...fields].map(k=>columns[k]||k).join("、")}待核</b>
-      <p>${s.q.checks.gross_kg?"上次核定 "+Number(s.q.checks.gross_kg.value)+" kg。":""}相关报价暂停。</p>
+      <p>${s.q.checks.gross_kg?"上次核定 "+Number(s.q.checks.gross_kg.value)+" kg。":""}${needsAnswer(s)?"":"相关报价暂停。"}</p>
       ${s.pending?.quote?h`<p>补件原话，尚未采信</p><blockquote>${s.pending.quote}</blockquote>`:null}
       ${affected(s)}
-      ${d.seller?h`<a href="${source}">${s.q.holds.length?"核对待办补件":"重新核实要求"}</a>`:null}
+      ${d.seller?h`<a class="${needsAnswer(s)?"decision-link":""}" href="${source}">${s.q.holds.length?"核对待办补件":"重新核实要求"}</a>`:null}
     </section>`;
   }
   if(d.seller&&!activeRate(d)&&(d.rate_work?.state==="returned"||!d.options.some(o=>o.verified))){
@@ -149,9 +158,10 @@ function blocked(d){
 function offers(s){
   const d=s.item,good=d.options.filter(o=>o.verified);
   return h`<div class="decision-lead">
-    <div class="decision-kicker">${icon("check",16)} ${d.rate_work?"上次 · ":""}${d.checker} 已交回 · ${good.length} 份有效核价</div>
+    ${good.length?h`<div class="decision-kicker">${icon("check",16)} ${d.rate_work?"上次 · ":""}${d.checker} 已交回 · ${good.length} 份有效核价</div>`:null}
     <h1>${good.length?"确定内部售价":"核价依据需要更新"}</h1>
-    <p>${good.length?"选择一份方案调整售价。保存后由你决定是否交给同事。":"当前没有与本票条件一致的交回结果，请先复核最新依据。"}</p>
+    <p>${s.editor?"填写本方案的售价和期限。售价减采购成本是预计毛利。先预览，再决定是否保存。":
+      good.length?"对照时效、中转条件和成本，先给一份方案定价。可另存备选，保存后再决定交哪一稿给同事。":"当前没有与本票条件一致的交回结果，请先复核最新依据。"}</p>
   </div>
   ${s.editor?editor(s):h`<div class="choice-grid">${good.map(o=>tile(s,o))}</div>`}
   ${good.length?h`<div class="decision-note">${icon("plane",18)}<span><b>${d.preference}</b>　${good.every(o=>["缺直飞证明","需要中转"].includes(o.transfer))?"现有方案均无法保证直飞。预计运输天数不能证明直达。":"请按各方案的航线依据核对，舱位和班期尚未确认。"}</span></div>`:null}
@@ -193,6 +203,7 @@ function rateLead(s){
 
 function body(s){
   const d=s.item,w=d.rate_work;
+  if(needsAnswer(s))return blocked(d);
   if(activeRate(d)&&!["offered","accepted"].includes(d.review?.state)){
     return h`<div class="decision-lead">${rateLead(s)}</div>`;
   }
@@ -207,7 +218,7 @@ function body(s){
     <p>上次交回 ${d.checks.length} 份，当前有效 ${d.options.filter(o=>o.verified).length} 份。
       ${d.owner} 负责跟进。如需你再核，新的邀请会在这里显示。</p>${action("核对上轮回执","evidence")}</div>`;
   if(!d.seller)return h`<div class="decision-lead"><div class="decision-kicker">${icon("check")} 已交回</div>
-    <h1>核价已交回${d.owner}</h1><p>本轮核价已交回。新的邀请会在这里显示。</p>${action("核对已交回内容","evidence")}</div>`;
+    <h1>核价已交回${d.owner}</h1><p>你的核价工作已完成。由${d.owner}确定售价并跟进客户。需要你选稿时，会收到另一份邀请。</p>${action("核对已交回内容","evidence")}</div>`;
   return s.item.state==="priced"&&!s.editor&&!s.comparing?saved(s):offers(s);
 }
 
