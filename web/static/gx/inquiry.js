@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 import {h,icon,avatar,button,stamp,field,pick,facts,titleOf,roles} from "./ui.js";
-import {returnInfo} from "./coordination.js";
+import {returnInfo,staleHelp} from "./coordination.js";
 
-export const transferLabel=policy=>({clarify:"中转限制待客户澄清",prefer_direct:"直达优先，允许中转",no_transfer:"全程禁止中转"})[policy]||"中转条件待核";
+export const transferLabel=policy=>({clarify:"中转限制待客户澄清",prefer_direct:"直达优先，中转仅作备选",no_transfer:"全程禁止中转"})[policy]||"中转条件待核";
 export const columns = {
   clarification:"待客户澄清",excerpt:"本次原话",transfer:"中转核对",transfer_sources:"补证依据",verdict:"判断",reply_revision:"补证修订",requirement:"客户要求依据",
   customer:"客户",link:"依据关联",link_version:"原件版本",agreement:"约定版本",party_version:"核实版",payer:"付款人",scope:"适用范围",until:"有效截止",roles:"授权范围",issues:"待核项",
@@ -79,8 +79,11 @@ function salesStep(s){
       "按登记依据分组核实。有新限制时，以客户有效原件为准。",
       [...wording,button("查看全部依据","tab","text","sources")]);
   }
-  if(s.help.some(h=>["offered","accepted"].includes(h.state))){
-    const task=s.help[0];
+  const task=s.help.find(h=>["offered","accepted"].includes(h.state));
+  if(task){
+    if(staleHelp(s,task))return lead("核价依据已变 · 等"+(task.pending||task.owner)+"退回",
+      "原委托已不能交回。退回后请按最新条件重新安排，你继续负责对客回复。",
+      button("查看核价进度","tab","primary","compare"));
     return lead(task.pending?"等"+task.pending+"接手核价":task.owner+"正在核价",
       "交回期限 "+stamp(task.due_at,true)+"。你继续负责对客回复。",button("查看核价进度","tab","primary","compare"));
   }

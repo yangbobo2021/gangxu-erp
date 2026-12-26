@@ -71,12 +71,14 @@ export function returnInfo(p){
   return "退回时"+parts.join("，")+"。本次未正式交回。";
 }
 
+export const staleHelp=(s,r)=>r.basis!==s.q.basis||s.q.holds.length>0||
+  r.checks.some(c=>!s.rates.some(x=>x.link===c.link&&x.checked&&x.binding===c.binding));
+
 export function handoff(s){
   const row=s.help.find(open);
   const canAsk=s.can_request;
   const incomplete=s.coverage?.total&&!s.coverage.complete;
-  const stale=r=>r.basis!==s.q.basis||s.q.holds.length>0||
-    r.checks.some(c=>!s.rates.some(x=>x.link===c.link&&x.checked&&x.binding===c.binding));
+  const stale=r=>staleHelp(s,r);
   const actions=row&&s.me.actions.includes("buy.respond")?
     row.state==="offered"&&row.pending_id===s.me.id?stale(row)?["decline"]:["accept","decline"]:
     row.state==="accepted"&&row.owner_id===s.me.id?stale(row)||incomplete?["release"]:["return","release"]:[]:[];

@@ -263,6 +263,49 @@ class PartialReturn(TestCase):
         self.assertEqual(desk["item"]["rate_work"]["progress"], gap)
         return gap
 
+    def test_direct_preference_is_not_permission_to_reroute(self):
+        case = test_resume_rates.ResumeRates()
+        case.setUp()
+        self.assertEqual(
+            (case.q["preference"], case.q["transfer_policy"]), ("直达优先", "prefer_direct")
+        )
+        snapshots = list(Draft.objects.order_by("id").values())
+        case.request()
+        case.attach("AB")
+        test_resume_rates.associate(case.buyer, case.uid, "B-proof")
+        for code in ("A-71", "B-29"):
+            case.check(code)
+        case.finish()
+        offer = test_resume_rates.pricing(case.buyer, case.uid)["B-29"]
+        current = act(
+            case.seller,
+            "draft.save",
+            test_resume_rates.edit(
+                case.q,
+                "核对本批直飞依据",
+                link=offer["link"],
+                sale="835.50",
+                valid_before=clock("14:00", 26).isoformat(),
+            ),
+        )
+        self.assertEqual(list(Draft.objects.filter(sequence=1).order_by("id").values()), snapshots)
+        self.assertEqual(row(case.seller, case.uid), case.q)
+        for d in [r["snapshot"] for r in snapshots] + [Draft.objects.get(pk=current["object"]).snapshot]:
+            with self.subTest(code=d["code"], route=d["transfer"]):
+                copy = d["customer_text"]
+                self.assertNotIn("允许中转", copy)
+                self.assertIn("直达优先", copy)
+                self.assertIn(
+                    {
+                        "需要中转": "本方案需要中转",
+                        "缺直飞证明": "是否中转待核",
+                        "全程直飞有据": "按直飞条件",
+                    }[d["transfer"]],
+                    copy,
+                )
+                self.assertNotIn(d["code"], copy)
+                self.assertNotIn("毛利", copy)
+
     def test_price_only_after_both_receipts_are_handed_back(self):
         case = test_resume_rates.ResumeRates()
         case.setUp()

@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 import {h,$,button,field,api,modal,pick} from "./ui.js";
-import {columns} from "./inquiry.js";
+import {columns,transferLabel} from "./inquiry.js";
 
 const attributes=["route","service","cargo","boxes","gross_kg","volume_cbm","ready_at","preference"];
 const valueOf=(q,key)=>key==="ready_at"?q[key].slice(0,16):q[key];
@@ -36,8 +36,8 @@ export async function reviewForm(s,id,group=null){
         ${seen.length?h`<small class="${seen.length>1?"late":""}">原文数值　${seen.join(" / ")} ${seen.length>1?"· 有差异":""}</small>`:null}
         ${suggested.length?h`<small>模型候选　${suggested.join(" / ")}</small>`:null}</div>`;
     })}
-    ${preference?h`${pick("中转条件","transfer_policy",[["","暂不核实"],["clarify","仅记录原话，待客户澄清"],["prefer_direct","直达优先，允许中转"],["no_transfer","全程禁止中转"]],"")}
-    <small>请在「客户原话」填入本次来件原文并采信。仅限制换机、经停或部分区段时，选择待客户澄清，原方案继续暂停。</small>`:null}
+    ${preference?h`${pick("中转条件","transfer_policy",[["","暂不核实"],["clarify","仅记录原话，待客户澄清"],["prefer_direct",transferLabel("prefer_direct")],["no_transfer",transferLabel("no_transfer")]],"")}
+    <small>请在「客户原话」填入本次来件原文并采信。直达优先可比较中转方案，不代表客户同意中转。仅限制换机、经停或部分区段时，选择待客户澄清，原方案继续暂停。</small>`:null}
     ${q.holds.some(h=>h.fields.includes("pricing"))?h`<label class="resume-pricing"><input type="checkbox" name="resume_pricing">核实本票较新原件已明确允许继续</label>`:null}
     <label>冲突核实依据（有差异时填写）<input name="resolution" placeholder="核对了哪份更正或哪项凭据"></label>
    `}

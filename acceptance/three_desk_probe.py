@@ -9,11 +9,14 @@ from playwright.sync_api import expect
 from core.models import Event
 from dev.returned import letter, office, returned
 from dev.scenario import act, clock
+from dev.journey import review, row
 from modules.inquiry.models import Demand, Inquiry
 from modules.mailroom.models import Arrival
 from modules.pricing.models import Draft
 from modules.procurement.models import Selection, RateHelp
 from runtime import intake
+from .test_adopt import edit, pair, rows
+from .test_mr_evidence import receive
 from .test_channel import Folder
 from .test_mr_pricing import associate
 from .test_resume_web import TwoDesks
@@ -112,6 +115,42 @@ class ThreeDesks(TwoDesks):
         self.shot("23-owner-updated")
         self.assertFalse(self.db(lambda: Inquiry.objects.filter(team_id="SHA-A").exists()))
 
+    def test_changed_terms_require_return_in_both_sales_views(self):
+        def arrange():
+            intake.configure("SHA-A", enabled=True, model=False)
+            clock("12:10", 24, advance=True)
+            uid = receive(self.people, pair())
+            seller, buyer = self.people["lin"], self.people["zhou"]
+            origin = next(r for r in rows(seller, "mail", object=uid) if r["category"] == "client")
+            act(seller, "party.confirm", dict(inquiry=uid, link=origin["id"], reason="核对付款方"))
+            order = act(
+                seller,
+                "buy.request",
+                edit(row(seller, uid), to=buyer.pk, due_at=clock("12:48", 24).isoformat()),
+            )
+            act(
+                buyer,
+                "buy.respond",
+                dict(id=order["object"], version=order["version"], decision="accept", reason="接手"),
+            )
+            review(seller, uid, origin["id"], ["preference"])
+            return uid
+
+        uid = self.db(arrange)
+        self.login("lin")
+        p = self.p
+        p.goto(self.live_server_url + "/inquiries/" + uid)
+        card = p.locator(".case-step")
+        expect(card).to_be_visible()
+        self.shot("25-await-return")
+        with self.subTest("overview"):
+            self.assertIn("等周明退回", card.inner_text())
+            self.assertNotIn("正在核价", card.inner_text())
+        self.button("查看核价进度")
+        expect(p.locator(".help-row")).to_contain_text("核价依据已变")
+        expect(p.get_by_role("button", name="请同事核价")).to_have_count(0)
+        self.shot("26-active-terms")
+
     def first(self):
         p = self.duty
         expect(p.locator(".in-diff")).to_contain_text("120 kg")
@@ -154,6 +193,9 @@ class ThreeDesks(TwoDesks):
         expect(f.locator(".verify-row")).to_have_count(1)
         expect(f).to_contain_text("直达优先")
         f.locator("[name=d_preference]").select_option("accept")
+        expect(f).to_contain_text("中转仅作备选")
+        expect(f).not_to_contain_text("允许中转")
+        self.shot("24-preference")
         f.locator("[name=transfer_policy]").select_option("prefer_direct")
         f.locator("[name=reason]").fill("直达是偏好，不能承诺")
         self.confirm()
@@ -264,6 +306,10 @@ class ThreeDesks(TwoDesks):
             ("周明", 2, "706.00", "182.60"),
         )
         self.assertEqual(Draft.objects.filter(sequence=1, picked_at=None).count(), 2)
+        self.assertNotIn("允许中转", d.snapshot["customer_text"])
+        self.assertIn(
+            "按直飞条件" if self.check_supplement else "是否中转待核", d.snapshot["customer_text"]
+        )
         self.assertEqual(Selection.objects.get().facts["draft"], str(d.id))
         self.assertEqual(Event.objects.filter(kind="selection").count(), 1)
 
