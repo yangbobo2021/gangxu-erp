@@ -13,6 +13,7 @@ from modules.mailroom.models import Arrival
 from modules.pricing.models import Draft
 from modules.procurement.models import RateCheck
 from runtime import intake, tracking, workspace
+from . import test_resume_rates
 from .test_adopt import Timeline, edit, manual, pair
 from .test_channel import message
 from .test_mr_evidence import SAME_USE, finish_identity, receive
@@ -184,3 +185,31 @@ class SuspendedCost(TestCase):
 
     def test_no_amount_outside_the_supplier_bracket(self):
         self.assertEqual(self.change("LC-184 毛重改为 9999 kg。"), {})
+
+
+@override_settings(GX_MR_RATES=True)
+class PartialReturn(TestCase):
+    def release(self, linked):
+        case = test_resume_rates.ResumeRates()
+        case.setUp()
+        case.request()
+        case.attach(linked)
+        case.check("A-71")
+        case.respond("release")
+        page = screen(case.seller, workspace.page, inquiry=case.uid)
+        desk = screen(case.seller, workspace.board, inquiry=case.uid)
+        self.assertTrue(page["can_request"])
+        last = page["help"][0]
+        self.assertEqual(
+            (last["state"], last["reason"], last["checks"]), ("returned", "只核当前原件", [])
+        )
+        self.assertEqual(page["q"]["owner"], "林悦")
+        gap = last["scope"]["progress"]
+        self.assertEqual(desk["item"]["rate_work"]["progress"], gap)
+        return gap
+
+    def test_shared_scope_names_both_linked_offers(self):
+        self.assertEqual(self.release("AB"), dict(checked=["A-71"], remaining=["B-29"], unresolved=0))
+
+    def test_unlinked_offer_only_contributes_a_count(self):
+        self.assertEqual(self.release("A"), dict(checked=["A-71"], remaining=[], unresolved=1))

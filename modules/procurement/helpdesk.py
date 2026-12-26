@@ -227,7 +227,22 @@ def respond(a, p, h, q, rates, missing):
         require(not missing, "还有本票适用的回价未关联，请核对获准原件。")
         require(progress["complete"], "缺少当前有效方案、本人核价或补证，请重新核实或说明原因退回。")
         checks = progress["checks"]
-    held = coverage(a, h, rates, [])["checks"] if p.decision == "release" else []
+    held, progress_at_return = [], None
+    if p.decision == "release":
+        # Retain the gap, not a deliverable. Unlinked material stays outside the sales scope.
+        count = coverage(a, h, rates, [])
+        held = count["checks"]
+        checked = {c["link"] for c in held}
+        remaining = sorted(
+            r["code"]
+            for r in rates
+            if (r["transfer_pending"] or r["eligible"]) and r["link"] not in checked
+        )
+        progress_at_return = dict(
+            checked=sorted(c["code"] for c in held),
+            remaining=remaining,
+            unresolved=max(0, count["total"] - len(held) - len(remaining)),
+        )
     action = {
         "accept": "接手核价",
         "decline": "谢绝协助",
@@ -247,7 +262,7 @@ def respond(a, p, h, q, rates, missing):
                 h.scope = h.scope | {"links": [c["link"] for c in checks], "total": len(checks)}
             elif p.decision == "release":
                 # An explicit return is not a delivery. Keep its progress on the original event.
-                h.scope = h.scope | {"checked_count": len(held)}
+                h.scope = h.scope | {"checked_count": len(held), "progress": progress_at_return}
         task.pending = None
         h.checks = checks
         return [_change(h, before, p.reason)]
@@ -258,6 +273,7 @@ def respond(a, p, h, q, rates, missing):
             before=before,
             checks=checks,
             held=held,
+            progress=progress_at_return,
             contact_owner=q["owner"],
             version=q["version"],
             effect=action,

@@ -3,6 +3,7 @@
 import {h,$,api,avatar,brand,field,icon,modal,notify,roles,stamp} from "./ui.js";
 
 import {columns} from "./inquiry.js";
+import {returnInfo} from "./coordination.js";
 import {action,day,usd,draftSummary,saved,handoff,trail,request,submitRequest,respond,stateText} from "./handoff.js";
 
 const delta=v=>Number(v)===0?"持平":(Number(v)>0?"增加 ":"减少 ")+usd(Math.abs(Number(v)));
@@ -80,7 +81,7 @@ function nextStep(s){
     </section>`;
   }
   if(d.seller&&!activeRate(d)&&(d.rate_work?.state==="returned"||!d.options.some(o=>o.verified))){
-    return h`<div class="handoff-warning">${d.rate_work?.reason?h`<p>本次核价已退回 · ${d.rate_work.reason}</p>`:null}
+    return h`<div class="handoff-warning">${d.rate_work?.reason?h`<p>本次核价已退回 · ${d.rate_work.reason}。${returnInfo(d.rate_work.progress)}</p>`:null}
       ${d.owner} 跟进 · 请按本轮依据核对可用回价。
       <a href="/inquiries/${d.inquiry}#compare">重新安排核价</a></div>`;
   }

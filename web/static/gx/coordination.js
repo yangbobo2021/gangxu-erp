@@ -55,6 +55,14 @@ function progress(s,row){
   </div>`;
 }
 
+export function returnInfo(p){
+  if(!p)return "";
+  const parts=[p.checked.length?"已核 "+p.checked.join("、"):"未核完任何一份"];
+  if(p.remaining.length)parts.push("待核 "+p.remaining.join("、"));
+  if(p.unresolved)parts.push("另有 "+p.unresolved+" 份范围待核");
+  return "退回时"+parts.join("，")+"。本次未正式交回。";
+}
+
 export function handoff(s){
   const row=s.help.find(open);
   const canAsk=s.can_request;
@@ -71,7 +79,7 @@ export function handoff(s){
       ${stale(r)?h`<strong>${open(r)?"核价依据已变，请退回后由对客主责重新安排。":"历史协助 · 原结果不能沿用，请按当前依据核实。"}</strong>`:null}
       ${r===row?h`<small>${r.requester} 提请 · ${r.note||r.scope.requirement} · 复查 ${stamp(r.next_check,true)}</small>`:null}
       ${r===row&&!stale(r)?progress(s,r):null}
-      ${r.state==="returned"?h`<small>${r.reason} · ${r.scope.checked_count!=null?"退回时已核 "+r.scope.checked_count+" 份，未正式交回。":""}退回后由对客主责跟进。</small>`:null}
+      ${r.state==="returned"?h`<small>${r.reason} · ${returnInfo(r.scope.progress)||(r.scope.checked_count!=null?"退回时已核 "+r.scope.checked_count+" 份，未正式交回。":"")}退回后由对客主责跟进。</small>`:null}
       ${r===row?actions.map(k=>button(steps[k],"help",["accept","return"].includes(k)&&s.coverage?.total!==0?"primary":"",k)):null}
       ${button("协助履历","chain","text","help/"+r.id)}
       ${r.checks.map(c=>h`<small>${c.code} · USD ${c.cost} · 核价回执 ${c.receipt.slice(0,8)}</small>`)}
@@ -95,7 +103,7 @@ export function form(s,step){
   const choices=s.me.members.filter(m=>m.id!==s.me.id&&["buy","lead"].includes(m.role))
     .map(m=>[m.id,m.name+" · "+roles[m.role]]);
   const excluded=[...s.candidates.filter(c=>!c.required),...s.rates.filter(r=>!r.eligible&&!r.transfer_pending)];
-  const note=excluded.map(r=>r.code+" 未列入，"+r.issues.slice(0,2).join("、")).join("。");
+  const note=excluded.map(r=>r.code+" 未列入，"+r.issues.join("、")).join("。");
   const reason=request?"核对本票可用运价、时效和附加费，按当前依据交回。":
     step==="return"?"按本票现有依据交回核价。"+(note.length<200?note:"另有不适用的回价，详见原件。"):"";
   const deadline=s.q.promise_due||s.q.due_at;
@@ -120,6 +128,7 @@ export function preview(p){
   return facts([["本票",scope.reference],["对客主责",r.contact_owner],["核价",r.to||r.effect],
     ["范围",scope.requirement],["期限",stamp(r.due_at||r.before.due_at,true)],
     ...(r.missing?.length?[["待关联",r.missing.join("、")]]:[]),
+    ...(r.progress?[["退回范围",returnInfo(r.progress)]]:[]),
     ...(r.held||[]).map(k=>[k.code,"保留核价 "+k.receipt.slice(0,8)+"，不计作交齐"]),
     ...(r.checks||[]).map(k=>[k.code,"USD "+k.cost+" · "+(k.reconfirm?"复核本人原回执 ":"核价回执 ")+k.receipt.slice(0,8)])]);
 }

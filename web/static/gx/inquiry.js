@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 import {h,icon,avatar,button,stamp,field,pick,facts,titleOf,roles} from "./ui.js";
+import {returnInfo} from "./coordination.js";
 
 export const transferLabel=policy=>({clarify:"中转限制待客户澄清",prefer_direct:"直达优先，允许中转",no_transfer:"全程禁止中转"})[policy]||"中转条件待核";
 export const columns = {
@@ -23,8 +24,8 @@ const state=q=>q.pending?"待接手":"跟进中";
 const deadline=(q,me)=>h`<span class="deadline ${isLate(q,me)?"late":""}">${icon("time",15)} ${stamp(q.promise_due||q.due_at,true)}</span>`;
 export function listing(s) {
   const {rows,me,term,scope}=s;
-  const screens=[["all","全部",()=>true],["mine","我负责的",q=>q.owner_id===me.id],
-    ["pending","待我接手",q=>q.pending_id===me.id],["late","已超时",q=>isLate(q,me)]];
+  const screens=[["all","全部",()=>true],["mine","我主责",q=>q.owner_id===me.id],
+    ["pending","待我接手主责",q=>q.pending_id===me.id],["late","已超时",q=>isLate(q,me)]];
   const matches=rows.filter(screens.find(x=>x[0]===scope)[2]).filter(q=>[q.reference,q.customer,q.contact,
       q.customer_code,q.owner,q.route].join(" ").toLowerCase().includes(term.trim().toLowerCase()));
   return h`<section class="page-title"><div><h1>客户询价</h1><p>空运出口 <span class="dot">·</span> 机场到机场</p></div>
@@ -83,6 +84,10 @@ function salesStep(s){
     return lead(task.pending?"等"+task.pending+"接手核价":task.owner+"正在核价",
       "交回期限 "+stamp(task.due_at,true)+"。你继续负责对客回复。",button("查看核价进度","tab","primary","compare"));
   }
+  const returned=s.help[0];
+  if(s.can_request&&returned?.state==="returned")return lead("核价已退回 · 请重新安排",
+    returned.reason+"。"+returnInfo(returned.scope.progress)+"你仍负责客户回复。",
+    [button("请同事核价","help","primary","request","people"),button("查看核价进度","tab","text","compare")]);
   if(s.can_request)return lead("可以请同事核价",q.service+" · "+transferLabel(q.transfer_policy)+
     "。只核已有运价，你继续负责对客回复。",button("请同事核价","help","primary","request","people"));
   if(s.review_state)return lead("核价已交回","从本票查看核价、内部稿和选用回执。",h`<a class="review-link" href="/decisions/${q.id}">继续本票办理</a>`);

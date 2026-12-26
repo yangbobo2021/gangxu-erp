@@ -147,6 +147,10 @@
 
 当对客主责核对待采信的改重原话 [[collaboration-39](#collaboration-39)] 时，工作项应列明暂停的核价与对应稿件，仅在单一同票重量、授权、原核价和新旧适用条件均可核对时，按原计价口径 [[procurement-1](procurement.md#procurement-1)] 展示有条件的成本差额，禁止据此恢复旧稿或替代新核价。
 
+### collaboration-55
+
+当已接手人提前退回核价 [[collaboration-38](#collaboration-38)] 时，系统应让对客主责从本票查到当时已核、仍待核、未能辨明的数量及退回理由，未获准查阅的原件不得因交接而公开。
+
 ## 验证
 
 ### collaboration-12
@@ -219,7 +223,7 @@
 
 ### collaboration-52
 
-当同一票遇到重复到件、拒接、部分退回、复查超时或撤权时，集成验收应核对各人的继续入口 [[collaboration-48](#collaboration-48)]、唯一责任 [[collaboration-3](#collaboration-3)]、交付缺口 [[collaboration-38](#collaboration-38)] 和各次检查的实际结果 [[collaboration-4](#collaboration-4)]。
+当同一票遇到重复到件、拒接、部分退回、复查超时或撤权时，集成验收应核对各人的继续入口 [[collaboration-48](#collaboration-48)]、唯一责任 [[collaboration-3](#collaboration-3)]、退回时的交付缺口 [[collaboration-55](#collaboration-55)] 和各次检查的实际结果 [[collaboration-4](#collaboration-4)]。
 
 ### collaboration-54
 

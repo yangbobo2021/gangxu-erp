@@ -211,7 +211,7 @@ def board(a, body):
     ):
         current["rate_work"] = {
             k: latest.get(k) for k in ("state", "owner", "pending", "pending_id", "due_at", "reason")
-        } | {"late": iso(a.at) >= latest["due_at"]}
+        } | {"late": iso(a.at) >= latest["due_at"], "progress": latest["scope"].get("progress")}
     facts, basis = cowork.snapshot(a, uid, prices=prices)
     seller = current["seller"] and not facts["q"]["holds"] and not facts["q"]["missing"]
     desk = cowork.state(a, uid, basis, seller_facts=facts if seller else None)
