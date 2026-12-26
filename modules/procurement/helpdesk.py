@@ -78,7 +78,7 @@ def snapshot(h):
         requester=h.requester.name,
         inquiry=str(h.inquiry),
         basis=h.basis,
-        scope=h.scope,
+        scope={k: v for k, v in h.scope.items() if k != "expected"},
         checks=h.checks,
     )
 
@@ -91,6 +91,62 @@ def _change(h, before, reason):
     return Change("help", str(h.job_id), h.job.version, before, snapshot(h), str(h.inquiry), reason)
 
 
+def needs_help(a, q, offers):
+    if q["holds"]:
+        return False
+    if not any(r["eligible"] for r in offers) or any(r["transfer_pending"] for r in offers):
+        return True
+    delivered = next(iter(latest(a, q["id"]).values()), None)
+    return any(
+        r["eligible"]
+        and not (r["checked"] and verified(delivered, q, r["link"], r["binding"], r["check_version"]))
+        for r in offers
+    )
+
+
+def confirmed(a, h, rate):
+    """A previous receipt counts only on explicit handback by its actual checker."""
+    if not rate["checked"]:
+        return None
+    proof = access.proof(a, "rate_check", rate["link"], rate["check_version"])
+    if proof["actor"] != h.job.owner_id:
+        return None
+    prior = h.scope.get("prior", {}).get(rate["link"])
+    if proof["at"] < h.job.opened_at and proof["receipt"] != prior:
+        return None
+    return dict(
+        code=rate["code"],
+        link=rate["link"],
+        version=rate["check_version"],
+        binding=rate["binding"],
+        cost=rate["cost"],
+        receipt=proof["receipt"],
+        reconfirm=proof["receipt"] == prior,
+    )
+
+
+def coverage(a, h, rates, missing):
+    """The invitation is a floor. Accepting pins the authorized set even before linking."""
+    pending = [r for r in rates if r["transfer_pending"]]
+    eligible = sorted((r for r in rates if r["eligible"]), key=lambda r: r["link"])
+    expected = set(h.scope.get("expected", ())) | {r["sha"] for r in eligible + pending + missing}
+    checked = [c for r in eligible if (c := confirmed(a, h, r))]
+    ready = {c["link"] for c in checked}
+    return dict(
+        total=len(expected),
+        done=len(checked),
+        missing=[r["code"] for r in missing],
+        pending=[r["code"] for r in pending],
+        recheck=[r["link"] for r in eligible if r["checked"] and r["link"] not in ready],
+        checks=checked,
+        complete=bool(checked)
+        and not missing
+        and not pending
+        and set(h.scope["links"]) <= ready
+        and {r["sha"] for r in eligible if r["link"] in ready} == expected,
+    )
+
+
 def ask(a, p, q, offers):
     allowed(q["owner_id"] == a.id)
     require(p.version == q["version"] and p.due_at > a.at, "请核实询价版本和未来的交回时间。")
@@ -98,6 +154,7 @@ def ask(a, p, q, offers):
     target = access.colleague(a, p.to, PROCURE)
     require(target.pk != a.id, "本人可直接核价。")
     require(not q["holds"], "客户补件待核，请先处理。")
+    require(needs_help(a, q, offers), "当前没有需要核价的可用方案。")
     who = access.colleague(a, a.id)
     scope = dict(
         requires_review=True,
@@ -105,9 +162,13 @@ def ask(a, p, q, offers):
         service=q["service"],
         route=q["route"],
         requirement="核对本票现有可用运价并交回有效核价回执，不得联系供应商",
-        links=sorted(x["link"] for x in offers if x["eligible"] and not x["checked"]),
+        links=sorted(r["link"] for r in offers if r["eligible"] or r["transfer_pending"]),
+        prior={
+            r["link"]: access.proof(a, "rate_check", r["link"], r["check_version"])["receipt"]
+            for r in offers
+            if r["checked"]
+        },
     )
-    require(scope["links"] or not offers, "当前没有需要核价的可用方案。")
 
     def apply():
         task = jobs.open_job(a, "rates", who, a.at, p.due_at)
@@ -129,7 +190,7 @@ def ask(a, p, q, offers):
     )
 
 
-def respond(a, p, h, q, rates):
+def respond(a, p, h, q, rates, missing):
     task = h.job
     require(task.version == p.version and task.state in ("accepted", "offered"))
     before = snapshot(h)
@@ -140,28 +201,15 @@ def respond(a, p, h, q, rates):
         allowed(task.state == "accepted" and task.owner_id == a.id)
     if p.decision in {"accept", "return"}:
         require(h.basis == q["basis"] and not q["holds"], "依据已变，请明确退回，由本票主责重新核定。")
+    expected = sorted(
+        {r["sha"] for r in rates if r["eligible"] or r["transfer_pending"]} | {r["sha"] for r in missing}
+    )
     if p.decision == "return":
-        checked = {x["link"]: x for x in rates if x["eligible"]}
-        expected = h.scope["links"] or sorted(checked)
-        require(expected and set(expected) <= checked.keys(), "缺少当前有效方案，请重新核实或退回。")
-        for link in expected:
-            r = checked[link]
-            require(r["checked"], "请先完成约定方案的核价。")
-            receipt = access.proof(a, "rate_check", link, r["check_version"])
-            require(
-                receipt["actor"] == a.id and receipt["at"] >= task.opened_at,
-                "须由本次接手人按当前依据核价。",
-            )
-            checks.append(
-                dict(
-                    code=r["code"],
-                    link=link,
-                    version=r["check_version"],
-                    binding=r["binding"],
-                    cost=r["cost"],
-                    receipt=receipt["receipt"],
-                )
-            )
+        progress = coverage(a, h, rates, missing)
+        require(not missing, "还有本票适用的回价未关联，请核对获准原件。")
+        require(progress["complete"], "缺少本轮有效核价或补证，请重新核实或说明原因退回。")
+        checks = progress["checks"]
+    held = coverage(a, h, rates, [])["checks"] if p.decision == "release" else []
     action = {
         "accept": "接手核价",
         "decline": "谢绝协助",
@@ -173,9 +221,15 @@ def respond(a, p, h, q, rates):
         if p.decision == "accept":
             task.owner = task.pending
             task.state = "accepted"
+            h.scope = h.scope | {"expected": expected, "total": len(expected)}
         else:
             task.state = "done" if checks else "returned"
             task.outcome = action
+            if checks:
+                h.scope = h.scope | {"links": [c["link"] for c in checks], "total": len(checks)}
+            elif p.decision == "release":
+                # An explicit return is not a delivery. Keep its progress on the original event.
+                h.scope = h.scope | {"checked_count": len(held)}
         task.pending = None
         h.checks = checks
         return [_change(h, before, p.reason)]
@@ -183,7 +237,14 @@ def respond(a, p, h, q, rates):
     return Plan(
         action,
         dict(
-            before=before, checks=checks, contact_owner=q["owner"], version=q["version"], effect=action
+            before=before,
+            checks=checks,
+            held=held,
+            contact_owner=q["owner"],
+            version=q["version"],
+            effect=action,
+            expected=expected if p.decision == "accept" else [],
+            missing=[r["code"] for r in missing],
         ),
         apply,
     )

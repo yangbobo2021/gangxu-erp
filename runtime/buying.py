@@ -41,17 +41,7 @@ def target(a, p, facts=None):
 
 def check(a, p):
     q, _, offer = target(a, p)
-    plan = procurement.check(a, p, q, offer)
-    h = procurement.helpdesk.active(a).filter(inquiry=p.id).first()
-    if h and (not h.scope["links"] or str(p.link) in h.scope["links"]):
-        require(
-            h.job.state == "accepted" and h.job.owner_id == a.id and h.basis == q["basis"],
-            "请当前协助人接手后核价。依据已变时须明确退回。",
-        )
-        return Plan(
-            plan.title, plan.impact | {"help": str(h.pk), "help_version": h.job.version}, plan.apply
-        )
-    return plan
+    return procurement.check(a, p, q, offer)
 
 
 def review_inputs(a, uid, facts=None):
@@ -173,10 +163,16 @@ def request(a, p):
     return procurement.helpdesk.ask(a, p, q, offers)
 
 
+def missing(a, q, party, offers):
+    docs = mail.unlinked_rates(a, {r["sha"] for r in offers})
+    return procurement.uncovered(a, q, party, docs)
+
+
 def respond(a, p):
     h = procurement.helpdesk.one(a, p.id)
-    q, _, offers = evaluate(a, h.inquiry)
-    return procurement.helpdesk.respond(a, p, h, q, offers)
+    q, party, offers = evaluate(a, h.inquiry)
+    pending = missing(a, q, party, offers) if p.decision in {"accept", "return"} else []
+    return procurement.helpdesk.respond(a, p, h, q, offers, pending)
 
 
 ASSIST = (

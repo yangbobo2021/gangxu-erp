@@ -3,9 +3,9 @@
 
 from uuid import UUID
 
-from core.contracts import COST, Input, READ, iso
+from core.contracts import COST, Input, PROCURE, READ, SELL, iso
 from modules.procurement.api import helpdesk, reviews
-from . import assistance, cowork, operations, inbox, decisions
+from . import assistance, buying, cowork, operations, inbox, decisions
 
 
 class Load(Input):
@@ -31,6 +31,8 @@ def page(a, body):
         "drafts": [],
         "desk": None,
         "help": [],
+        "coverage": None,
+        "can_request": False,
         "review_state": None,
         "review_log": None,
         "requires_review": False,
@@ -59,6 +61,21 @@ def page(a, body):
             response[key] = facts[key]
         if "party.confirm" in me["actions"]:
             response["party"] = operations.query(a, {"topic": "party", "object": uid})["rows"][0]
+        if a.role in COST:
+            h = helpdesk.active(a).filter(inquiry=uid).first()
+            response["can_request"] = bool(
+                not h
+                and a.id == current["owner_id"]
+                and a.role in SELL
+                and helpdesk.needs_help(a, current, response["rates"])
+            )
+            if h and h.job.state == "accepted":
+                rates = response["rates"]
+                pending = []
+                if a.role in PROCURE and a.id == h.job.owner_id:
+                    q, party, _ = buying.evaluate(a, uid)
+                    pending = buying.missing(a, q, party, rates)
+                response["coverage"] = helpdesk.coverage(a, h, rates, pending)
         if "extract" in me["skills"]:
             response["extractions"] = assistance.extractions(a, {"inquiry": uid})["records"]
     return response

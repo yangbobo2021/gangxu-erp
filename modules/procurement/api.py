@@ -33,6 +33,19 @@ def available(a, q, docs):
     return rates
 
 
+def uncovered(a, q, party, documents):
+    """Assess the unlinked batch without turning candidates or proof replies into offers."""
+    vendors = {v["address"]: v for v in Supplier.objects.filter(team_id=a.team).values()}
+    candidates, _ = group(documents)
+    missing = []
+    for doc in candidates:
+        rate = assess(q, doc, vendors.get(doc["sender"]), a.at)
+        assess_transfer(q, doc, rate, [])
+        if calculate(q, party, rate)["eligible"] or rate["transfer_pending"]:
+            missing.append(dict(code=rate["code"], sha=rate["sha"]))
+    return missing
+
+
 def rate_fields():
     names = "code supplier link link_version sha received_at subject scope currency per_kg security days lower upper factor valid_before issues applicable terms transfer transfer_sources reply_revision transfer_pending"
     labels = "方案 供应商 依据 依据版本 指纹 回价时间 主题 服务范围 币种 空运单价 安检费 预计天数 最低计费重 最高计费重 体积系数 截止前有效 待核项 条件匹配 原始条款 中转核对 补证依据 补证修订 中转待核原因"
@@ -126,11 +139,13 @@ def compare(a, q, party, docs):
     return rows
 
 
-def _plan(a, p, q, offer, model, identifier, kind, title):
+def _plan(a, p, q, offer, model, identifier, kind, title, *, replace_checker=False):
     require(offer["eligible"], "缺少可用的完整回价。")
     old = model.objects.filter(team_id=a.team, **identifier).first()
     new_target = kind == "selection" and p.draft and old and old.facts.get("draft") != str(p.draft)
-    require(not old or old.binding != offer["binding"] or new_target, "这份依据已处理。")
+    require(
+        not old or old.binding != offer["binding"] or new_target or replace_checker, "这份依据已处理。"
+    )
     before = old.facts if old else {}
     version = old.version if old else 0
     data = {
@@ -190,7 +205,27 @@ def _plan(a, p, q, offer, model, identifier, kind, title):
 
 
 def check(a, p, q, offer):
-    return _plan(a, p, q, offer, RateCheck, {"link": p.link}, "rate_check", "核实当前回价")
+    h = helpdesk.active(a).filter(inquiry=p.id).first()
+    if h:
+        require(
+            h.job.state == "accepted" and h.job.owner_id == a.id and h.basis == q["basis"],
+            "请当前协助人接手后核价。依据已变时须明确退回。",
+        )
+    replace = bool(h and offer["checked"] and not helpdesk.confirmed(a, h, offer))
+    plan = _plan(
+        a,
+        p,
+        q,
+        offer,
+        RateCheck,
+        {"link": p.link},
+        "rate_check",
+        "由本次接手人重新核价" if replace else "核实当前回价",
+        replace_checker=replace,
+    )
+    if not h:
+        return plan
+    return Plan(plan.title, plan.impact | {"help": str(h.pk), "help_version": h.job.version}, plan.apply)
 
 
 def select(a, p, q, offer):
