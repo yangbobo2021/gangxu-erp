@@ -61,7 +61,8 @@
 .status-steps button.text{font-size:13px;min-height:26px;padding:5px 0 0;color:var(--sea)}
 .decision-due b{margin-left:3px;color:var(--sea)}
 .standard-link{display:flex;align-items:center;justify-content:space-between;margin-top:18px;padding-top:16px;border-top:1px solid var(--edge);text-decoration:none}
-.decision-nav{display:flex;gap:16px;margin-bottom:12px;flex-wrap:wrap}
+.decision-nav{display:flex;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap;overflow-wrap:anywhere}
+.decision-task{color:var(--sea);background:#e2f4ed;padding:10px 14px;border:1px solid #bcded0;border-radius:12px;font-size:14px}
 
 .price-editor .price-fields{margin-top:16px}
 .price-editor input,.decision-form input,.decision-form select,.decision-form textarea{background:white;font-size:15px;min-height:42px}

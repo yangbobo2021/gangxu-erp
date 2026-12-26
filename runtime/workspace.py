@@ -5,7 +5,7 @@ from uuid import UUID
 
 from core.contracts import COST, Input, PROCURE, READ, SELL, iso
 from modules.procurement.api import helpdesk, reviews
-from . import assistance, buying, cowork, operations, inbox, decisions
+from . import assistance, buying, cowork, operations, inbox, decisions, tracking
 
 
 class Load(Input):
@@ -140,6 +140,18 @@ def board(a, body):
     allowed(a.role in COST)
     req = Load.model_validate(body)
     items = decisions.rows(a)
+    # Only direct work belongs above the current decision. Leave reminders and escalations
+    # in the work list. An invitation can precede the very first completed rate check.
+    queue = [
+        {k: t[k] for k in ("kind", "inquiry", "reference", "pending_id", "due_at", "late")}
+        for t in tracking.rows(a)
+        if (t["kind"] in {"help", "draft_review"} and a.id in (t["owner_id"], t["pending_id"]))
+        or (t["kind"] == "inquiry" and t["pending_id"] == a.id)
+    ]
+    priority = {}
+    for t in queue:
+        priority.setdefault(t["inquiry"], t["due_at"])
+    items.sort(key=lambda item: priority.get(item["inquiry"], "z"))
     current = next((item for item in items if item["inquiry"] == str(req.inquiry)), None)
     if req.inquiry:
         found(current)
@@ -150,8 +162,15 @@ def board(a, body):
         for item in items
     ]
     if not current:
-        return {"items": menu, "item": None}
+        return {"items": menu, "item": None, "tasks": queue}
     uid = current["inquiry"]
+    latest = helpdesk.history(a, uid, limit=1)[0]
+    if latest["state"] != "done" and (
+        current["seller"] or a.id in (latest["owner_id"], latest["pending_id"])
+    ):
+        current["rate_work"] = {
+            k: latest.get(k) for k in ("state", "owner", "pending", "pending_id", "due_at", "reason")
+        }
     facts, basis = cowork.snapshot(a, uid)
     desk = cowork.state(a, uid, basis)
     if (w := (desk["view"] or {}).get("working")) and current["seller"]:
@@ -166,6 +185,7 @@ def board(a, body):
         )
     return dict(
         items=menu,
+        tasks=queue,
         item=current,
         desk=desk,
         q=facts["q"],

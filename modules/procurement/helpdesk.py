@@ -83,11 +83,11 @@ def snapshot(h):
     )
 
 
-def history(a, uid):
+def history(a, uid, *, limit=None):
     items = list(records(a).filter(inquiry=uid))
     order = access.completion_order(a, "help", [h.pk for h in items])
     rows = []
-    for h in sorted(items, key=lambda h: order[str(h.pk)], reverse=True):
+    for h in sorted(items, key=lambda h: order[str(h.pk)], reverse=True)[:limit]:
         row = snapshot(h)
         if h.job.state == "returned":
             row["reason"] = access.history(a, "help", str(h.pk))["events"][-1]["reason"]
