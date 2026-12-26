@@ -37,13 +37,21 @@ export function draftSummary(o,d,send=false,proof=true,unsent=false){
 
 export function saved(s,again=false){
   const d=s.item,current=d.options.filter(o=>o.current);
-  const allowed=d.accepting&&d.reviewers.length>0;
+  if(!current.length)return d.options.some(o=>o.verified)?h`<p>已有新的核价依据，需要重新定价。</p>${action("继续调整","compare","primary")}`:null;
+  const hasSlot=current.some(o=>o.current.latest_due);
+  const allowed=d.accepting&&d.reviewers.length>0&&!s.q.pending_id;
+  const conflict=d.due_at&&current.some(o=>Date.parse(d.due_at)<=Date.parse(o.current.valid_before));
   const seen=new Set(d.review?[d.review.scope.draft,...d.review.previous.map(v=>v.draft)]:[]);
   return h`${again?h`<h3 class="again">重新安排</h3>`:h`<div class="decision-lead">
       <div class="decision-kicker">${icon("check",16)} <span>已保存，尚未送选</span></div>
-      <h1>核对内部稿</h1><p>${current.length>1?"选一份交给同事。其他稿保留，不能一并选用。":"你可以先停在这里，也可以把这一稿交给同事判断是否选用。"}</p></div>`}
-    ${!d.accepting?h`<p class="handoff-warning">维护期间暂停新送选。内部稿已保留，请继续跟进客户。</p>`:!allowed?h`<p class="handoff-warning">没有在岗且具备选用资格的同事，请先联系主管。客户仍由你跟进。</p>`:null}
-    ${current.map(o=>draftSummary(o,o.current,allowed,true,again&&!seen.has(o.current.id)))}
+      <h1>核对内部稿</h1><p>${!hasSlot||!allowed?"已保留内部稿，暂时不能发起送选。":current.length>1?"选一份交给同事。其他稿保留，不能一并选用。":"你可以先停在这里，也可以把这一稿交给同事判断是否选用。"}</p></div>`}
+    ${!hasSlot?h`<div class="handoff-warning"><b>没有可选的交回时间</b>
+      <p>${d.owner} 仍负责客户跟进。${conflict?h`交回须早于 ${day(d.due_at)} 的${d.replied_at?"承诺反馈":"首次回复"}期限。
+        请立即跟进，只有已有真实回复才可登记。<a href="/inquiries/${d.inquiry}#sources">核对客户回复依据</a>`:
+        "内部稿即将失效，请核实采购有效期后调整稿件。"}</p></div>`:null}
+    ${s.q.pending_id?h`<p class="handoff-warning">询价正在交接，请先核实对客主责。</p>`:!d.accepting?h`<p class="handoff-warning">维护期间暂停新送选。内部稿已保留，请继续跟进客户。</p>`:!allowed?h`<p class="handoff-warning">没有在岗且具备选用资格的同事，请先联系主管。客户仍由你跟进。</p>`:null}
+    ${current.map(o=>h`${draftSummary(o,o.current,allowed&&o.current.latest_due,true,again&&!seen.has(o.current.id))}
+      ${hasSlot&&!o.current.latest_due?h`<p class="handoff-warning">${o.code} 没有可选的交回时间，请复核有效期。</p>`:null}`)}
     ${action("继续调整","compare","", "","back")}`;
 }
 
@@ -88,6 +96,7 @@ export function handoff(s){
         h`${action("退回补充","return")}${stale?null:action("预览选用"+name,"pick","primary","","check")}`}
       </div>
       ${!finished&&!returned?alternatives(d,r):null}`}
+      ${outdated&&seller?saved(s,true):null}
       ${!finished&&(!returned||seller)?action("查看交接记录","history","text","","file"):null}`;
 }
 
@@ -128,8 +137,9 @@ function shanghai(ms){
 
 export function request(s,key,o,values={}){
   const d=s.item,forward=key==="send",draft=o?.current,people=d.reviewers;
-  const end=forward?Math.min(Date.parse(draft.valid_before),d.due_at?Date.parse(d.due_at):Infinity):0;
-  const due=values.due_at||shanghai(Math.min(Date.parse(s.at)+45*60000,end-60000));
+  const end=forward?Date.parse(draft.latest_due):0;
+  if(forward&&!(end>Date.parse(s.at)))throw Error("没有可选的交回时间，请刷新后核对期限。");
+  const due=values.due_at||shanghai(Math.min(Date.parse(s.at)+45*60000,end));
   const text=forward?"送选":replyWords[key];
   const prompt=forward?"只交这一稿，由接手人判断是否内部选用。":"交还给 "+d.owner+" 跟进，保留原稿与客户回复期限。";
   const title=forward?"请同事选用"+edition(o,draft):text+"本次送选";
@@ -139,8 +149,8 @@ export function request(s,key,o,values={}){
       <label>选用人<select required name="to" aria-label="选用人">
         ${people.length>1?h`<option value="">选择一位同事</option>`:null}
         ${people.map(m=>h`<option value="${m.id}" ${String(m.id)===values.to?"selected":""}>${m.name}</option>`)}</select></label>
-      ${field("交回时间 · 上海","due_at",due,"datetime-local",h`min="${shanghai(Date.parse(s.at)+60000)}" max="${shanghai(end-1)}"`)}</div>
-      <small>交回须早于 ${day(shanghai(end))}。接手前仍由你负责。</small>
+      ${field("交回时间 · 上海","due_at",due,"datetime-local",h`min="${shanghai(Date.parse(s.at)+60000)}" max="${shanghai(end)}"`)}</div>
+      <small>最晚可选 ${day(draft.latest_due)}。接手前仍由你负责。</small>
       ${reasonField("给选用人的说明",values.reason??"请按本轮核价和客户要求核对 "+draft.code+"，仅在内部选用或说明原因退回。")}`:
       reasonField(text+"原因",values.reason)}
     <footer>${cancel()}<button type="submit" class="primary">预览${text} ${icon("chevron",16)}</button></footer></form>`);

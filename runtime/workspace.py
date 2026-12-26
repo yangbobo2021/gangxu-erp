@@ -158,6 +158,19 @@ def board(a, body):
         rate = next((o for o in current["options"] if o["link"] == w["link"] and o["verified"]), None)
         if rate:
             desk["trial"] = pricing.trial(rate["cost"], w["sale"], rate["current"] or rate["previous"])
+    pending = None
+    if current["seller"] and any(h.get("intake") for h in facts["q"]["holds"]):
+        pending = dict(
+            item=inbox.related(a, uid),
+            quote=facts.get("pending", {}).get("quote"),
+        )
     return dict(
-        items=menu, item=current, desk=desk, q=facts["q"], docs=facts["docs"], at=iso(a.at), actor=a.id
+        items=menu,
+        item=current,
+        desk=desk,
+        q=facts["q"],
+        docs=facts["docs"],
+        pending=pending,
+        at=iso(a.at),
+        actor=a.id,
     )

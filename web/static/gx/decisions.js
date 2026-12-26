@@ -2,6 +2,7 @@
 // The board presents one decision at a time. Only typed actions can change a business record.
 import {h,$,api,avatar,brand,field,icon,modal,notify,roles,stamp} from "./ui.js";
 
+import {columns} from "./inquiry.js";
 import {action,day,usd,draftSummary,saved,handoff,trail,request,submitRequest,respond,stateText} from "./handoff.js";
 
 const delta=v=>Number(v)===0?"持平":(Number(v)>0?"增加 ":"减少 ")+usd(Math.abs(Number(v)));
@@ -40,14 +41,34 @@ function summary(d){
     ${action("改重原文","origin","text","","file")}</div></div>`;
 }
 
+const pending=s=>s.q.holds.length>0||s.q.missing.length>0;
+
+function nextStep(s){
+  const d=s.item;
+  if(pending(s)){
+    const fields=new Set([...s.q.missing,...s.q.holds.flatMap(h=>h.fields)]);
+    const source=s.pending?.item?"/inbox/"+s.pending.item:"/inquiries/"+d.inquiry+"#sources";
+    return h`<section class="handoff-warning" aria-label="待核事项">
+      <b>${d.owner} 跟进 · ${[...fields].map(k=>columns[k]||k).join("、")}待核</b>
+      <p>${s.q.checks.gross_kg?"上次核定 "+Number(s.q.checks.gross_kg.value)+" kg。":""}相关报价暂停。</p>
+      ${s.pending?.quote?h`<p>补件原话，尚未采信</p><blockquote>${s.pending.quote}</blockquote>`:null}
+      ${d.seller?h`<a href="${source}">${s.q.holds.length?"核对待办补件":"重新核实要求"}</a>`:null}
+    </section>`;
+  }
+  if(d.seller&&!d.options.some(o=>o.verified)&&d.options.some(o=>o.eligible)){
+    return h`<div class="handoff-warning">${d.owner} 跟进 · 现有回价须按本轮依据核价。
+      <a href="/inquiries/${d.inquiry}#compare">重新安排核价</a></div>`;
+  }
+}
+
 function receipt(s){
   const d=s.item,good=d.options.filter(o=>o.verified);
   return h`<aside class="decision-status">
     <h3>办理进度</h3>
     <div class="status-steps">
-      <section class="ok"><b>客户要求已核对</b><p>${s.q.cargo} · ${s.q.boxes} 箱 · ${+s.q.volume_cbm} m³</p>
+      <section class="${pending(s)?"":"ok"}"><b>${pending(s)?"客户要求待核":"客户要求已核对"}</b><p>${s.q.cargo} · ${s.q.boxes} 箱 · ${+s.q.volume_cbm} m³</p>
       <p>${d.preference} · ${d.owner} 对客</p></section>
-      <section class="ok"><b>${d.checker} 已交回核价</b>
+      <section class="${good.length?"ok":""}"><b>${good.length?"":"上次 · "}${d.checker} 已交回核价</b>
       <p>${day(d.checked_at)}　${good.length} 份当前有效</p>
       ${action("查看核价回执","evidence","text","","file")}</section>
       <section class="${d.state==="selected"?"ok":""}"><b>${stateText[d.state]}</b>
@@ -56,7 +77,8 @@ function receipt(s){
     </div>
     <div class="decision-due">${icon("time",17)} <b>${d.replied_at?"客户回复已登记":"尚未回复客户"}</b>
       <p>${d.due_at?day(d.due_at)+" 前"+(d.replied_at?"履行承诺":"首次回复"):"暂无待处理回复"} · 上海</p>
-      ${d.next_check?h`<p>下次复查 ${day(d.next_check)}</p>`:null}</div>
+      ${d.overdue?h`<p class="late">已到期 · ${d.owner} 立即跟进</p>`:null}
+      ${d.next_check?h`<p>下次复查 ${day(d.next_check)}${d.reminder?" · "+d.reminder:""}</p>`:null}</div>
     <a class="standard-link" href="/inquiries/${d.inquiry}#compare">打开询价详情 ${icon("chevron",16)}</a>
   </aside>`;
 }
@@ -132,7 +154,7 @@ function render(s){
     <main class="decision-work">
     ${s.items.length>1?h`<nav class="decision-nav">${s.items.map(x=>h`<a href="/decisions/${x.inquiry}">${x.reference} · ${stateText[x.state]}</a>`)}</nav>`:null}
     ${d?h`${summary(d)}
-      <div class="decision-layout"><div class="decision-main"><span class="watch-warning" role="status" data-wait-error></span>${body(s)}<div class="error" role="alert"></div></div>
+      <div class="decision-layout"><div class="decision-main"><span class="watch-warning" role="status" data-wait-error></span>${nextStep(s)}${body(s)}<div class="error" role="alert"></div></div>
       ${receipt(s)}</div>`:h`<section class="panel empty"><h2>暂无需要处理的定价事项</h2><a href="/inquiries/">查看客户询价</a></section>`}
     </main></div>`;
 }

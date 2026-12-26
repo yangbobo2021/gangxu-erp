@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 """A named invitation for one verified draft. No personal workspace is handed over."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Literal
 from uuid import UUID
 
@@ -169,6 +169,17 @@ def _bound(a, q, drafts, h, draft):
     )
 
 
+def _limit(draft, deadline):
+    expiry = datetime.fromisoformat(draft["valid_before"])
+    return min(expiry, datetime.fromisoformat(deadline)) if deadline else expiry
+
+
+def last_minute(at, draft, deadline):
+    """The picker takes whole minutes. Both ends of the allowed interval are open."""
+    last = (_limit(draft, deadline) - timedelta(microseconds=1)).replace(second=0, microsecond=0)
+    return iso(last) if last > at else None
+
+
 def submit(a, p, q, drafts, h, deadline, name):
     allowed(a.id == q["owner_id"] and a.id != p.to)
     require(accepting(), "维护期间暂停新送选。可保留稿件或继续办理在途送选。")
@@ -188,8 +199,7 @@ def submit(a, p, q, drafts, h, deadline, name):
         "请指定这次核价交回的当前有效稿。",
     )
     require(
-        a.at < p.due_at < datetime.fromisoformat(scope["valid_before"])
-        and (not deadline or p.due_at < datetime.fromisoformat(deadline)),
+        a.at < p.due_at < _limit(scope, deadline),
         "交回时间须在当前时刻之后，并早于稿件失效和客户回复期限。",
     )
     scope.update(name)

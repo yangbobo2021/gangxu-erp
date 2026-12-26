@@ -143,7 +143,9 @@
 .handoff-instruction p{color:var(--ink);margin:3px 0}
 .handoff-instruction span,.handoff-warning,.watch-warning{display:block;color:#835218;font-size:13px;margin-top:7px}
 .watch-warning:empty{display:none}
-.handoff-warning{background:#fff6e3}
+.handoff-warning{background:#fff6e3;overflow-wrap:anywhere;margin-bottom:15px}
+.handoff-warning blockquote{margin:5px 0;padding-left:10px;border-left:2px solid #b5792c}
+.handoff-warning a{display:inline-block;padding-block:7px;color:var(--sea);font-weight:600}
 .handoff-buttons{margin:17px 0 8px}
 .handoff-buttons button:only-child{margin-left:auto}
 .decision-form .price-fields{grid-template-columns:1fr minmax(0,1.5fr);margin-bottom:6px}
