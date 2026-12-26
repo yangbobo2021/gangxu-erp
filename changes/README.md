@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com> -->
 # 港序当前工作
 
-[QR13D · 先看懂再办理](QR13D.md) 按 [IR-007](../specs/intents/007-decision-first.md) 改进 1.3 三岗首见与决策体验。停止于内部选用。
+[QR13D · 先看懂再办理](QR13D.md) 按 [IR-007](../specs/intents/007-decision-first.md) 完成三岗首见和隔离实办复核。集成以实际提交的检查为准，真人体验另评。停止于 1.3 内部选用。
 
 ## 1.3 原基线
 
