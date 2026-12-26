@@ -1,5 +1,6 @@
 # SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 from collections import Counter
+from decimal import Decimal
 import hashlib
 import json
 from uuid import UUID
@@ -8,7 +9,7 @@ from core.contracts import COST, Change, Column, Edit, Plan, Topic, Version, all
 from . import helpdesk as helpdesk
 from . import reviews as reviews
 from .domain import assess, calculate
-from .transfer import assess_transfer, group
+from .transfer import assess_transfer, group, pending_supplements
 from .models import RateCheck, Selection, Supplier
 
 
@@ -33,17 +34,46 @@ def available(a, q, docs):
     return rates
 
 
-def uncovered(a, q, party, documents):
+def assess_batch(a, q, party, documents, *, linked=(), rates=()):
     """Assess the unlinked batch without turning candidates or proof replies into offers."""
     vendors = {v["address"]: v for v in Supplier.objects.filter(team_id=a.team).values()}
-    candidates, _ = group(documents)
-    missing = []
-    for doc in candidates:
+    originals, replies = group(documents)
+    options = []
+    for doc in originals:
         rate = assess(q, doc, vendors.get(doc["sender"]), a.at)
         assess_transfer(q, doc, rate, [])
-        if calculate(q, party, rate)["eligible"] or rate["transfer_pending"]:
-            missing.append(dict(code=rate["code"], sha=rate["sha"]))
-    return missing
+        result = calculate(q, party, rate)
+        options.append(
+            {
+                "filename": doc["filename"],
+                "sender": doc["sender"],
+                "required": bool(result["eligible"] or result["transfer_pending"]),
+                **{
+                    key: result[key]
+                    for key in (
+                        "code",
+                        "supplier",
+                        "sha",
+                        "subject",
+                        "received_at",
+                        "terms",
+                        "transfer",
+                        "transfer_pending",
+                        "issues",
+                        "valid_before",
+                        "days",
+                        "per_kg",
+                        "security",
+                    )
+                },
+            }
+        )
+    missing = [dict(code=c["code"], sha=c["sha"]) for c in options if c["required"]]
+    return options, missing, list(pending_supplements(q, linked, rates, replies))
+
+
+def uncovered(a, q, party, documents):
+    return assess_batch(a, q, party, documents)[1]
 
 
 def rate_fields():
@@ -137,6 +167,34 @@ def compare(a, q, party, docs):
             }
         )
     return rows
+
+
+def weight_impacts(a, q, party, docs, checks, prior, weight):
+    """Read only. Expose amounts, never new bindings, usable checks or approvals."""
+    old = q | {"basis": prior, "holds": []}
+    changed = old | {"gross_kg": weight}
+    by_link = {c["link"]: c for c in checks}
+    # A rate or its supporting evidence may cover only the previous shipment.
+    proposed = {r["link"]: r for r in available(a, changed, docs)}
+    amounts = {}
+    for rate in compare(a, old, party, docs):
+        c = by_link.get(rate["link"])
+        if (
+            not c
+            or not rate["checked"]
+            or c["binding"] != rate["binding"]
+            or c["version"] != rate["check_version"]
+            or c["cost"] != rate["cost"]
+        ):
+            continue
+        after = calculate(changed, party, proposed[rate["link"]])
+        if after["eligible"]:
+            amounts[c["link"]] = dict(
+                charged=after["chargeable"],
+                cost=after["cost"],
+                delta=f"{Decimal(after['cost']) - Decimal(c['cost']):.2f}",
+            )
+    return amounts
 
 
 def _plan(a, p, q, offer, model, identifier, kind, title, *, replace_checker=False):

@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 import {h,$,button,field,api,modal,pick} from "./ui.js";
-import {columns} from "./inquiry.js";
+import {columns,transferLabel} from "./inquiry.js";
 
 const attributes=["route","service","cargo","boxes","gross_kg","volume_cbm","ready_at","preference"];
 const valueOf=(q,key)=>key==="ready_at"?q[key].slice(0,16):q[key];
@@ -10,21 +10,24 @@ export function tools(s,m) {
   if(m.category==="reply"&&!s.q.replied_at)return button("登记历史回复","verify-form","primary",m.id);
   if(m.category==="client")return button("逐项核实","verify-form","primary",m.id,"check");
 }
-export async function reviewForm(s,id){
+export async function reviewForm(s,id,group=null){
   const doc=s.docs.find(x=>x.id===id);
   const q=s.q,receipt=doc.category==="reply";
   const op=receipt?"inquiry.reply":"inquiry.verify";
   const hits=receipt?[]:(await api("observations",{inquiry:q.id,link:id})).observed;
   const run=s.extractions?.[id];
   const suggestion=run?.state==="ready"?run.id:"";
+  const keys=group?attributes.filter(k=>group.includes(k)):attributes;
+  const preference=keys.includes("preference");
   const unique=key=>Array.from(new Set(hits.filter(x=>x.field===key).map(x=>x.value)));
   modal(receipt?"登记已有回复":"核实运输要求",h`<form data-review="${op}" data-link="${id}" data-suggestion="${suggestion}">
    <p class="hint">${q.reference} · ${doc.filename} · ${receipt?"仅记历史，不会发送消息。":"每一项均须由你确认，保留原始证据。"}</p>
    ${doc.thread_notice?h`<p class="hint caution">关联待核 · ${doc.thread_notice}</p>`:null}
-   <details><summary>核对来件和附件文字</summary><pre class="wrap">${doc.body}</pre>${doc.parts.map(p=>h`<pre class="wrap">${p.text}</pre>`)}</details>
+   ${group?h`<p>${doc.subject} · 仅核对下列 ${keys.length} 项。登记时的原话供你核实，其他已核值不变。</p>`:null}
+   <details ${group?"open":""}><summary>核对来件和附件文字</summary><pre class="wrap">${doc.body}</pre>${doc.parts.map(p=>h`<pre class="wrap">${p.text}</pre>`)}</details>
    ${receipt?field("下次反馈期限 · 上海","promise_due","","datetime-local"):h`
-    <div class="between verify-all"><h3>核对登记值</h3>${button("全部标为采信","accept-all","text")}</div>
-    ${attributes.map(key=>{
+    <div class="between verify-all"><h3>核对登记值</h3>${keys.length>1?button(group?"采信本组登记值":"全部标为采信","accept-all","text"):null}</div>
+    ${keys.map(key=>{
       const seen=unique(key);
       const suggested=run?.result?.items.filter(i=>i.field===key).map(i=>i.value)||[];
       return h`<div class="verify-row">
@@ -33,8 +36,8 @@ export async function reviewForm(s,id){
         ${seen.length?h`<small class="${seen.length>1?"late":""}">原文数值　${seen.join(" / ")} ${seen.length>1?"· 有差异":""}</small>`:null}
         ${suggested.length?h`<small>模型候选　${suggested.join(" / ")}</small>`:null}</div>`;
     })}
-    ${pick("中转条件","transfer_policy",[["","暂不核实"],["clarify","仅记录原话，待客户澄清"],["prefer_direct","直达优先，允许中转"],["no_transfer","全程禁止中转"]],"")}
-    <small>请在「客户原话」填入本次来件原文并采信。仅限制换机、经停或部分区段时，选择待客户澄清，原方案继续暂停。</small>
+    ${preference?h`${pick("中转条件","transfer_policy",[["","暂不核实"],["clarify","仅记录原话，待客户澄清"],["prefer_direct",transferLabel("prefer_direct")],["no_transfer",transferLabel("no_transfer")]],"")}
+    <small>请在「客户原话」填入本次来件原文并采信。直达优先可比较中转方案，不代表客户同意中转。仅限制换机、经停或部分区段时，选择待客户澄清，原方案继续暂停。</small>`:null}
     ${q.holds.some(h=>h.fields.includes("pricing"))?h`<label class="resume-pricing"><input type="checkbox" name="resume_pricing">核实本票较新原件已明确允许继续</label>`:null}
     <label>冲突核实依据（有差异时填写）<input name="resolution" placeholder="核对了哪份更正或哪项凭据"></label>
    `}
@@ -50,6 +53,7 @@ export function reviewData(s,f){
   if(f.dataset.review==="inquiry.reply")return {...common,promise_due:data.promise_due+":00+08:00"};
   const accept=[],reject=[],patch={};
   for(const key of attributes){
+    if(!f.elements["d_"+key])continue;
     const decision=data["d_"+key],raw=data["v_"+key].trim();
     if(decision==="accept")accept.push(key);
     if(decision==="reject")reject.push(key);

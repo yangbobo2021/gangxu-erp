@@ -930,7 +930,7 @@ def explain(task, a, facts, focus, work):
     condition = {
         "clarify": "中转限制待客户澄清",
         "no_transfer": "全程禁止中转",
-        "prefer_direct": "直达优先，允许中转",
+        "prefer_direct": "直达优先，中转仅作备选",
     }.get(q["transfer_policy"], "客户中转要求待核")
     notes = dict.fromkeys(h["clarification"].rstrip("。") for h in q["holds"] if h.get("clarification"))
     if any(h.get("notes", {}).get("preference") for h in q["holds"]):

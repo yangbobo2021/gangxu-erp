@@ -3,6 +3,8 @@
 
 import re
 
+from pydantic import TypeAdapter, ValidationError
+
 from core import jobs, mandates
 from core.contracts import (
     Action,
@@ -427,6 +429,50 @@ COVERAGE = Topic(
 def related(a, pk):
     row = demands.visible(a).filter(inquiry_id=pk).first()
     return str(row.pk) if row else None
+
+
+def registration(a, q, docs):
+    """Point back to each field's registration source, never infer acceptance from a match."""
+    row = demands.visible(a).filter(inquiry_id=q["id"]).first()
+    if not row:
+        return {}
+    grouped = {}
+    if q["owner_id"] == a.id and not any(h.get("intake") for h in q["holds"]):
+        live = {d["document"]: d["id"] for d in docs if d["category"] == "client"}
+        missing = set(q["missing"]) | {key for h in q["holds"] for key in h["fields"]}
+        for key, choice in row.decisions.get("accepted", {}).items():
+            link = live.get(choice["document"])
+            if key in missing and link:
+                grouped.setdefault(link, []).append(key)
+    return {"intake_id": str(row.pk), "unverified": grouped}
+
+
+def weight_change(a, uid, q, origin):
+    """Only the single, scoped body measurement visible to the responsible seller."""
+    if not origin or len(q["holds"]) != 1 or q["missing"] or q["owner_id"] != a.id:
+        return None
+    (item,) = rows(a, uid)
+    draft = item["draft"]
+    kg = draft["suggestions"].get("gross_kg")
+    if (
+        item["available"] != [origin["id"]]
+        or item["pending_count"] != 1
+        or item["issues"]
+        or draft["issues"]
+        or not kg
+        or kg["source"] != "body"
+        or kg["document"] != origin["id"]
+        or kg["quote"] not in origin["quote"]
+    ):
+        return None
+    doc = next(m for m in item["materials"] if m["document"] == origin["id"])
+    if adoption.outstanding(doc, q, {}) != ["gross_kg"]:
+        return None
+    try:
+        value = TypeAdapter(inquiry.Weight).validate_python(kg["value"])
+    except ValidationError:
+        return None
+    return value, doc["sender"]
 
 
 def pending_origin(item, q, document):

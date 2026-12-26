@@ -131,6 +131,42 @@
 
 当整票依据改变时，系统应仅在本人授权、所改回价的核价依据和该稿版本仍一致时，供本人对照取回已同步的人工输入 [[collaboration-42](#collaboration-42)]，仍须按当前条件预览确认。
 
+### collaboration-48
+
+当经办人打开或停留在工作入口时，系统应按当前身份与实际责任 [[collaboration-3](#collaboration-3)] 呈现本人待接、需办、等待和已办的事项及办理入口，更新时不得覆盖正在核对的输入或替人确认。
+
+### collaboration-49
+
+当同票从来件进入询价或收到补件时，工作项应结合可查的原件和未决事项 [[intake-13](intake.md#intake-13)]，说明本人的下一决定、尚待谁履行和何时再查，给出可调整的复查时间并区分登记、同用途核实和对客承诺。
+
+### collaboration-50
+
+当经办人办理协助核价时，工作项应从当次范围 [[collaboration-37](#collaboration-37)] 指向可关联的原件 [[procurement-16](procurement.md#procurement-16)]、仍待本人核对的回价或确切阻断，正式交回后让销售从同票进入定价 [[collaboration-25](#collaboration-25)]。
+
+### collaboration-53
+
+当对客主责核对待采信的改重原话 [[collaboration-39](#collaboration-39)] 时，工作项应列明暂停的核价与对应稿件，仅在单一同票重量、授权、原核价和新旧适用条件均可核对时，按原计价口径 [[procurement-1](procurement.md#procurement-1)] 展示有条件的成本差额，禁止据此恢复旧稿或替代新核价。
+
+### collaboration-55
+
+当已接手人提前退回核价 [[collaboration-38](#collaboration-38)] 时，系统应让对客主责从本票查到当时已核、仍待核、未能辨明的数量及退回理由，未获准查阅的原件不得因交接而公开。
+
+### collaboration-56
+
+当具名核价协助 [[collaboration-37](#collaboration-37)] 尚在待接或办理时，系统应在比选与定价入口提示本次交回进度，暂停按零散回执存稿，保留没有在办协助的独立定价 [[pricing-1](pricing.md#pricing-1)]。
+
+### collaboration-57
+
+当交回依据不再全部有效时，工作项应区分历史交回与当前可用结果 [[collaboration-50](#collaboration-50)]，明确待核原因和责任，禁止把上次完成表达成当前核价完成。
+
+### collaboration-58
+
+当有权人查看核价依据或选稿回执时，工作项应按当时核价回执展示获准的原报价和逐份补证 [[pricing-7](pricing.md#pricing-7)] 及当时适用结论，跨页复查仍指向本人点选的同一版本，版本不符或不可见时明确缺证，不得以其他原件替代。
+
+### collaboration-60
+
+当同票补件在登记中到达时，收件台应允许本人就地核对新原件与尚未保存的手填值 [[collaboration-48](#collaboration-48)]，只在主责、登记对象和可核对来源仍一致时保留输入供对照，冲突输入不得覆盖新候选，旧勾选及核价授权不得自动沿用 [[intake-9](intake.md#intake-9)]。
+
 ## 验证
 
 ### collaboration-12
@@ -196,3 +232,23 @@
 ### collaboration-46
 
 当跨端连续改价、改理由、另一窗口预览前后同步或另一份回价撤下后再交齐时，系统验收应核对本人历史输入的取回范围 [[collaboration-47](#collaboration-47)]、冲突提示和实际存稿 [[collaboration-42](#collaboration-42)]。
+
+### collaboration-51
+
+当一票在值班、销售和采购之间流转时，系统验收应从没有预建询价的收件开始，逐岗核对等待和接手 [[collaboration-48](#collaboration-48)]、澄清和更正 [[collaboration-49](#collaboration-49)]、交回和再核 [[collaboration-50](#collaboration-50)]、指定稿回执与未完回复 [[collaboration-30](#collaboration-30)]，核实旁观票不变。
+
+### collaboration-52
+
+当同一票遇到重复到件、拒接、部分退回、复查超时或撤权时，集成验收应核对各人的继续入口 [[collaboration-48](#collaboration-48)]、唯一责任 [[collaboration-3](#collaboration-3)]、退回时的交付缺口 [[collaboration-55](#collaboration-55)] 和各次检查的实际结果 [[collaboration-4](#collaboration-4)]。
+
+### collaboration-54
+
+当补件只改重量、同时修改其他条件、超出适用档或使必需的直飞补证不再适用时，集成验收应核对有条件差额的可见范围和缺口 [[collaboration-53](#collaboration-53)]，对照正式重量、回执和未改稿件。
+
+### collaboration-59
+
+当三岗经历补证和改重时，系统验收应核对交回前的存稿边界 [[collaboration-56](#collaboration-56)]、改重前后核价人的进度 [[collaboration-57](#collaboration-57)] 和不同岗位从工作项及选用回执查验的原件 [[collaboration-58](#collaboration-58)]，覆盖跨岗更新期间的明确定位、补证失效和不受影响的独立报价。
+
+### collaboration-61
+
+当已手填并勾选后收到补件或发生交接时，系统验收应核对原件、表单、重选范围、实际登记和不同经办人之间的隔离 [[collaboration-60](#collaboration-60)]。

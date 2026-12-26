@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 """Read only the supported archived service clauses. Silence is not a guarantee."""
 
+from collections import Counter
 from decimal import Decimal
 import re
 
@@ -51,19 +52,45 @@ def group(docs):
     return rates, replies
 
 
-def _check(q, d, rate, reply):
-    m = _BATCH.fullmatch(_text(reply))
-    if not m:
-        return "补证条款待核"
-    if (
+def _matches(q, d, rate, reply, m):
+    return not (
         not re.match(r"^re\s*:\s*" + re.escape(rate["code"]) + r"\b", reply["subject"], re.I)
         or m["code"] != rate["code"]
         or reply["received_at"] < d["received_at"]
         or reply["message_id"] == d["message_id"]
-        or reply["inquiry"] != q["id"]
         or m["reference"] != q["reference"]
         or (m["origin"] + "-" + m["dest"]) != q["route"]
-    ):
+    )
+
+
+def pending_supplements(q, docs, rates, replies):
+    """Offer a reference for human review. Never invent a link or count a quote."""
+    parents, _ = group(docs)
+    counts = Counter(p["message_id"] for p in parents)
+    offers = {r["link"]: r for r in rates}
+    for parent in parents:
+        key = parent["message_id"]
+        rate = offers.get(parent["id"])
+        if not rate or counts[key] != 1 or parent["inquiry"] != q["id"]:
+            continue
+        for reply in replies.get((parent["sender"], key), ()):
+            m = _BATCH.fullmatch(_text(reply))
+            if m and _matches(q, parent, rate, reply, m):
+                yield {
+                    k: reply[k] for k in ("filename", "subject", "sender", "received_at", "sha")
+                } | dict(
+                    code=rate["code"],
+                    supplier=rate["supplier"],
+                    terms=reply["body"],
+                    matches=_shipment(q, m["boxes"], m["kg"], m["cbm"]),
+                )
+
+
+def _check(q, d, rate, reply):
+    m = _BATCH.fullmatch(_text(reply))
+    if not m:
+        return "补证条款待核"
+    if reply["inquiry"] != q["id"] or not _matches(q, d, rate, reply, m):
         return "补证与本票、回价或路线不符"
     if not _shipment(q, m["boxes"], m["kg"], m["cbm"]):
         return "补证件数、毛重或体积与本票不符"

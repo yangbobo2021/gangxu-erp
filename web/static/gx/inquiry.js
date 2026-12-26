@@ -1,13 +1,14 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 import {h,icon,avatar,button,stamp,field,pick,facts,titleOf,roles} from "./ui.js";
+import {returnInfo,staleHelp} from "./coordination.js";
 
-export const transferLabel=policy=>({clarify:"中转限制待客户澄清",prefer_direct:"直达优先，允许中转",no_transfer:"全程禁止中转"})[policy]||"中转条件待核";
+export const transferLabel=policy=>({clarify:"中转限制待客户澄清",prefer_direct:"直达优先，中转仅作备选",no_transfer:"全程禁止中转"})[policy]||"中转条件待核";
 export const columns = {
   clarification:"待客户澄清",excerpt:"本次原话",transfer:"中转核对",transfer_sources:"补证依据",verdict:"判断",reply_revision:"补证修订",requirement:"客户要求依据",
   customer:"客户",link:"依据关联",link_version:"原件版本",agreement:"约定版本",party_version:"核实版",payer:"付款人",scope:"适用范围",until:"有效截止",roles:"授权范围",issues:"待核项",
   checks:"核实记录",missing:"未核要求",accept:"采信",reject:"拒绝",before:"原值",patch:"更正",resolution:"核实依据",response_minutes:"耗时（分钟）",replied_at:"实质回复",promise_due:"下次反馈",reply_link:"回复原件",
   sale:"售价（USD）",profit:"预计毛利（USD）",sequence:"草稿版",customer_text:"客户版校对",delta:"较上版",draft:"选择的草稿",draft_version:"草稿变更版",
-  chargeable:"计费重（kg）",code:"方案",supplier:"供应商",cost:"采购总成本（USD）",freight:"空运费",security:"安检费",valid_before:"接受截止前",binding:"依据指纹",check_version:"核价版本",prior_version:"原版本",
+  help:"核价委托",help_version:"委托版本",chargeable:"计费重（kg）",code:"方案",supplier:"供应商",cost:"采购总成本（USD）",freight:"空运费",security:"安检费",valid_before:"接受截止前",binding:"依据指纹",check_version:"核价版本",prior_version:"原版本",
   pricing:"核价依据",resume_pricing:"核实客户恢复核价",checked_by:"核价经办人",amendment_version:"更改授权核实版",effect:"本次影响",inquiry_version:"询价版本",holds:"待核变更",filename:"文件名",inquiry:"询价",sha:"SHA-256",category:"来件类型",link_version:"关联版本",
   document:"原件编号",message_id:"消息标识",subject:"主题",active:"当前有效",sender:"发件人",root:"原始消息",
   id:"询价标识",reference:"客户参考",customer_code:"客户编号",contact:"联系人",
@@ -23,8 +24,8 @@ const state=q=>q.pending?"待接手":"跟进中";
 const deadline=(q,me)=>h`<span class="deadline ${isLate(q,me)?"late":""}">${icon("time",15)} ${stamp(q.promise_due||q.due_at,true)}</span>`;
 export function listing(s) {
   const {rows,me,term,scope}=s;
-  const screens=[["all","全部",()=>true],["mine","我负责的",q=>q.owner_id===me.id],
-    ["pending","待我接手",q=>q.pending_id===me.id],["late","已超时",q=>isLate(q,me)]];
+  const screens=[["all","全部",()=>true],["mine","我主责",q=>q.owner_id===me.id],
+    ["pending","待我接手主责",q=>q.pending_id===me.id],["late","已超时",q=>isLate(q,me)]];
   const matches=rows.filter(screens.find(x=>x[0]===scope)[2]).filter(q=>[q.reference,q.customer,q.contact,
       q.customer_code,q.owner,q.route].join(" ").toLowerCase().includes(term.trim().toLowerCase()));
   return h`<section class="page-title"><div><h1>客户询价</h1><p>空运出口 <span class="dot">·</span> 机场到机场</p></div>
@@ -56,9 +57,49 @@ export function header(s,tabs) {
     ${q.holds.map(issue=>h`<div class="hold"><div><b>客户补件 · 旧依据已暂停</b><p>${issue.filename}　待核实 ${issue.fields.map(k=>columns[k]||k).join("、")} · ${q.owner} 跟进</p>${issue.clarification?h`<p>${issue.clarification}</p>`:null}</div>${button("核对来件","source-go","",issue.link,"file")}</div>`)}
     <nav class="tabs">${tabs.map(([k,t])=>button(t,"tab",s.tab===k?"active":"",k))}</nav>`;
 }
+function salesStep(s){
+  const {q,me,party}=s;
+  if(!s.intake_id||!party||q.owner_id!==me.id||q.pending||!me.actions.includes("buy.request"))return;
+  const lead=(title,note,actions)=>h`<section class="case-step" aria-label="本票下一步">
+    <div><h2>${title}</h2><p>${note}</p></div><div class="actions">${actions}</div></section>`;
+  if(q.holds.some(h=>h.intake))return lead("先核实客户补件","新来件尚未采信，受影响的核价和报价暂停。",
+    h`<a class="review-link" href="/inbox/${s.intake_id}">核实这次来件</a>`);
+  if(!party.confirmed){
+    const contact=party.roles.includes("amend")?"有更改权":"更改权待核";
+    return lead("核对客户与付款依据",party.issues.length?party.issues.join("、"):
+      q.contact+" · "+(party.roles.includes("inquire")?"有询价权":"询价权待核")+" · "+contact+
+      "。付款方 "+party.payer+"，"+party.basis+"。确认后仍须核对运输要求。",
+      party.issues.length?button("核对客户来件","tab","","sources"):button("核实客户与付款方","party-confirm","primary"));
+  }
+  if(q.holds.length||q.missing.length){
+    const groups=Object.entries(s.unverified||{});
+    const wording=groups.map(([id,keys])=>button("核实"+keys.map(k=>columns[k]).join("、"),"verify-group","primary",id,"file"));
+    return lead("核对仍未确认的运输要求",q.missing.includes("preference")?
+      "客户原话「"+q.preference+"」。请对照原件，确认中转条件。已核的普通字段无须重填。":
+      "按登记依据分组核实。有新限制时，以客户有效原件为准。",
+      [...wording,button("查看全部依据","tab","text","sources")]);
+  }
+  const task=s.help.find(h=>["offered","accepted"].includes(h.state));
+  if(task){
+    if(staleHelp(s,task))return lead("核价依据已变 · 等"+(task.pending||task.owner)+"退回",
+      "原委托已不能交回。退回后请按最新条件重新安排，你继续负责对客回复。",
+      button("查看核价进度","tab","primary","compare"));
+    return lead(task.pending?"等"+task.pending+"接手核价":task.owner+"正在核价",
+      "交回期限 "+stamp(task.due_at,true)+"。你继续负责对客回复。",button("查看核价进度","tab","primary","compare"));
+  }
+  const returned=s.help[0];
+  if(s.can_request&&returned?.state==="returned")return lead("核价已退回 · 请重新安排",
+    returned.reason+"。"+returnInfo(returned.scope.progress)+"你仍负责客户回复。",
+    [button("请同事核价","help","primary","request","people"),button("查看核价进度","tab","text","compare")]);
+  if(s.can_request)return lead("可以请同事核价",q.service+" · "+transferLabel(q.transfer_policy)+
+    "。只核已有运价，你继续负责对客回复。",button("请同事核价","help","primary","request","people"));
+  if(s.review_state)return lead("核价已交回","从本票查看核价、内部稿和选用回执。",h`<a class="review-link" href="/decisions/${q.id}">继续本票办理</a>`);
+}
+
 export function overview(s){
   const {q,me}=s;
-  return h`<div class="split">
+  const next=salesStep(s);
+  return h`${next}<div class="split">
   <div><section class="panel space"><div class="between"><h2>运输要求</h2><span class="flag ${q.missing.length?"amber":""}">${q.holds.some(h=>h.fields.includes("pricing"))?"待核客户指令":q.missing.length?"待核 "+q.missing.length+" 项":"要求已核实"}</span></div><div class="route-card">
     <b>PVG<small>上海浦东</small></b><span>${icon("plane",22)}<small>空运出口</small></span><b>FRA<small>法兰克福</small></b>
   </div>${facts([["品名",q.cargo],["装载",physical(q)],["货好时间",stamp(q.ready_at,true)],["服务范围",q.service],
@@ -71,7 +112,7 @@ export function overview(s){
     <div class="between"><h2>客户与付款方</h2><span id="identity-status" class="flag ${s.party.confirmed?"":"amber"}">${s.party.confirmed?"已核实":"待核实"}</span></div>
     ${facts([["联系人",s.party.sender||q.contact],["联系权限",!s.party.confirmed?"待核实":s.party.roles.includes("amend")?"询价与更改":"仅可询价，请核实更改授权"],["付款人",s.party.payer],["适用范围",s.party.scope],["约定",s.party.basis]])}
     ${s.party.issues.length?h`<p class="hint">${s.party.issues.join("、")}，由 ${s.party.owner} 负责。</p>${button("查看原件","tab","text","sources","file")}`:
-      !s.party.confirmed&&(me.id===q.owner_id||me.role==="lead")?button("核实客户与付款方","party-confirm","primary"):null}
+      !next&&!s.party.confirmed&&(me.id===q.owner_id||me.role==="lead")?button("核实客户与付款方","party-confirm","primary"):null}
   </section>`:null}</div>
   <aside><section class="panel space"><h2>责任与时限</h2>
     ${facts([["当前主责",q.owner],["派发待接",q.pending||"无"],["原始收件",stamp(q.received_at,true)],["实际登记",stamp(q.registered_at,true)],

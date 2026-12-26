@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 // All business effects are signed by the existing action preview. This module presents the choice.
-import {h,field,icon,modal,stamp} from "./ui.js";
+import {h,field,icon,modal,stamp,shanghai} from "./ui.js";
 
 export const action=(label,key,cls="",id="",symbol="")=>h`<button type="button" class="${cls}" data-choice="${key}" data-value="${id}">${symbol?icon(symbol,16):null}${label}</button>`;
 export const usd=x=>x==null?"—":Number(x).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -26,7 +26,7 @@ const reasonField=(label,value="")=>h`<label>${label}<textarea name="reason" ari
 export function draftSummary(o,d,send=false,proof=true,unsent=false){
   return h`<section class="price-editor summary-draft">
     <div class="between"><span class="option-title"><strong>${o.label}</strong> ${d.code} · 第 ${d.sequence} 版</span>
-    ${proof?action("核价依据","basis","text",d.link||o.link,"file"):null}</div>
+    ${proof?action("核价依据",d.check_receipt?"original":"basis","text",d.link||o.link,"file"):null}</div>
     ${unsent?h`<div class="decision-kicker">${icon("check",16)} <span>已保存，尚未送选</span></div>`:null}
     <p>${o.supplier} · 预计 ${d.days??o.days} 天 · ${d.transfer??o.transfer}</p>
     <div data-estimate><div><span>售价 · USD</span><strong>${usd(d.sale)}</strong></div>
@@ -38,6 +38,7 @@ export function draftSummary(o,d,send=false,proof=true,unsent=false){
 export function saved(s,again=false){
   const d=s.item,current=d.options.filter(o=>o.current);
   if(!current.length)return d.options.some(o=>o.verified)?h`<p>已有新的核价依据，需要重新定价。</p>${action("继续调整","compare","primary")}`:null;
+  const unpriced=d.options.filter(o=>o.verified&&!o.current&&!o.previous);
   const hasSlot=current.some(o=>o.current.latest_due);
   const allowed=d.accepting&&d.reviewers.length>0&&!s.q.pending_id;
   const conflict=d.due_at&&current.some(o=>Date.parse(d.due_at)<=Date.parse(o.current.valid_before));
@@ -52,6 +53,9 @@ export function saved(s,again=false){
     ${s.q.pending_id?h`<p class="handoff-warning">询价正在交接，请先核实对客主责。</p>`:!d.accepting?h`<p class="handoff-warning">维护期间暂停新送选。内部稿已保留，请继续跟进客户。</p>`:!allowed?h`<p class="handoff-warning">没有在岗且具备选用资格的同事，请先联系主管。客户仍由你跟进。</p>`:null}
     ${current.map(o=>h`${draftSummary(o,o.current,allowed&&o.current.latest_due,true,again&&!seen.has(o.current.id))}
       ${hasSlot&&!o.current.latest_due?h`<p class="handoff-warning">${o.code} 没有可选的交回时间，请复核有效期。</p>`:null}`)}
+    ${unpriced.length?h`<section class="handoff-instruction"><b>还有 ${unpriced.length} 份已核回价未定价</b>
+      <p>可继续存一份备选。已保存的内部稿都会保留，送选须另外确认。</p>
+      ${unpriced.map(o=>action("填写 "+o.code+" 售价","edit","choose-price",o.link,"chevron"))}</section>`:null}
     ${action("继续调整","compare","", "","back")}`;
 }
 
@@ -131,9 +135,6 @@ export function trail(d){
 }
 
 const replyWords={decline:"拒接",return:"退回",recall:"收回"};
-function shanghai(ms){
-  return new Date(ms+8*3600000).toISOString().slice(0,16);
-}
 
 export function request(s,key,o,values={}){
   const d=s.item,forward=key==="send",draft=o?.current,people=d.reviewers;

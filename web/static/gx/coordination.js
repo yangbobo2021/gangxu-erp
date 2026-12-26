@@ -1,9 +1,49 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
-import {api,h,button,field,pick,roles,stamp,modal,facts} from "./ui.js";
+import {api,h,button,field,pick,roles,stamp,modal,facts,suggestedTime} from "./ui.js";
 
 const steps={accept:"接手核价",decline:"退回请求",return:"交回核价结果",release:"说明原因并退回"};
 const states={accepted:"已接手",offered:"待接",returned:"已退回",done:"已交回"};
 const open=row=>["accepted","offered"].includes(row.state);
+const supplementText=c=>c.matches?"件数、毛重和体积相符，关联后仍须核价。":"货量与本票不符，不能据此认定直飞或更改客户要求。";
+function candidates(s){
+  const list=s.candidates;
+  if(!list.length&&!s.supplements.length)return;
+  return h`<div class="batch" aria-label="获准的现有运价">
+    <strong>已有运价 · 尚未关联</strong><small>按原文核对。关联后仍需逐份核价，补证不单独计价。</small>
+    ${s.supplements.map(c=>h`<div class="batch-rate supplement">
+      <div><b>${c.code} · 有补证待核</b><p>${supplementText(c)}</p>
+        <small>${c.subject} · ${stamp(c.received_at,true)}</small></div>
+      ${button("核对 "+c.code+" 补证","candidate","",c.filename,"file")}
+    </div>`)}
+    ${list.map(c=>h`<div class="batch-rate">
+      <div><b>${c.supplier} · ${c.code}</b>
+        ${c.required?h`<p>${c.transfer_pending||c.transfer} · ${c.days?c.days+" 天":"时效待核"} · ${stamp(c.valid_before,true)} 前有效</p>
+          <small>每计费公斤 USD ${c.per_kg}，安检费 USD ${c.security} / 票</small>`:
+          h`<p class="late">未列入 · ${c.issues.join("、")}</p>`}
+        <details><summary>核对原信 · ${c.filename}</summary>
+          <b>${c.subject}</b><p>${c.sender} · ${stamp(c.received_at,true)}</p>
+          <pre class="wrap">${c.terms}</pre><small>SHA-256　${c.sha}</small>
+        </details>
+      </div>
+      ${button((c.required?"关联 ":"留档 ")+c.code,"candidate",c.required?"primary":"",c.filename,"file")}
+    </div>`)}
+  </div>`;
+}
+
+export function candidate(s,filename){
+  const proof=s.supplements.find(m=>m.filename===filename);
+  const c=proof||s.candidates.find(m=>m.filename===filename);
+  if(!c)throw Error("候选已变化，请重新核对。");
+  modal("核对关联范围",h`<form data-evidence="mail.link">
+    <h3>${s.q.reference} · ${c.supplier} · ${c.code}</h3>
+    <p>${c.subject} · ${c.sender}</p><pre class="wrap">${c.terms}</pre>
+    <p class="hint">${proof?supplementText(c)+" 关联补证会重核适用范围，原核价可能失效。不新增费用。":
+      c.required?"只将这封原信关联到本票，尚未核价。":"这份材料未列入核价。关联仅供对照，仍须按当前条件复查。"}</p>
+    <input type="hidden" name="filename" value="${filename}">
+    ${field("关联原因","reason",proof?"核对补证与本票货量和运输要求的适用范围":c.required?"核实已有报价的来源及本票范围":"留存不适用依据供核对")}
+    <footer><button class="primary">预览变化</button></footer></form>`);
+}
+
 function progress(s,row){
   const c=s.coverage;
   if(!c)return null;
@@ -17,17 +57,28 @@ function progress(s,row){
     <b>${c.total?"已核 "+c.done+"/"+c.total:"范围待核"} · ${row.owner} 负责交回</b>
     ${mine?h`<span>${note}</span>`:null}
     ${mine&&(c.missing.length||c.pending.length)?button("关联待核原件","evidence-form","","mail.link","file"):null}
+    ${mine?waiting.map(r=>button("核对 "+r.code,"inspect-rate","",r.link,"chevron")):null}
     ${c.checks.map(v=>h`<small>${v.code} · ${v.reconfirm?"交回时需复核本人原回执":"本轮已核"} · ${v.receipt.slice(0,8)}</small>`)}
     ${excluded.map(r=>h`<small>${r.code} 未列入 · ${r.issues.join("、")}</small>`)}
   </div>`;
 }
 
+export function returnInfo(p){
+  if(!p)return "";
+  const parts=[p.checked.length?"已核 "+p.checked.join("、"):"未核完任何一份"];
+  if(p.remaining.length)parts.push("待核 "+p.remaining.join("、"));
+  if(p.unresolved)parts.push("另有 "+p.unresolved+" 份范围待核");
+  return "退回时"+parts.join("，")+"。本次未正式交回。";
+}
+
+export const staleHelp=(s,r)=>r.basis!==s.q.basis||s.q.holds.length>0||
+  r.checks.some(c=>!s.rates.some(x=>x.link===c.link&&x.checked&&x.binding===c.binding));
+
 export function handoff(s){
   const row=s.help.find(open);
   const canAsk=s.can_request;
   const incomplete=s.coverage?.total&&!s.coverage.complete;
-  const stale=r=>r.basis!==s.q.basis||s.q.holds.length>0||
-    r.checks.some(c=>!s.rates.some(x=>x.link===c.link&&x.checked&&x.binding===c.binding));
+  const stale=r=>staleHelp(s,r);
   const actions=row&&s.me.actions.includes("buy.respond")?
     row.state==="offered"&&row.pending_id===s.me.id?stale(row)?["decline"]:["accept","decline"]:
     row.state==="accepted"&&row.owner_id===s.me.id?stale(row)||incomplete?["release"]:["return","release"]:[]:[];
@@ -36,8 +87,9 @@ export function handoff(s){
   const lines=s.help.map(r=>h`<div class="help-row">
       <span>核价 · ${r.owner}　${states[r.state]} ${r.pending} · ${stamp(r.due_at,true)} 前</span>
       ${stale(r)?h`<strong>${open(r)?"核价依据已变，请退回后由对客主责重新安排。":"历史协助 · 原结果不能沿用，请按当前依据核实。"}</strong>`:null}
+      ${r===row?h`<small>${r.requester} 提请 · ${r.note||r.scope.requirement} · 复查 ${stamp(r.next_check,true)}</small>`:null}
       ${r===row&&!stale(r)?progress(s,r):null}
-      ${r.state==="returned"?h`<small>${r.reason} · ${r.scope.checked_count!=null?"退回时已核 "+r.scope.checked_count+" 份，未正式交回。":""}退回后由对客主责跟进。</small>`:null}
+      ${r.state==="returned"?h`<small>${r.reason} · ${returnInfo(r.scope.progress)||(r.scope.checked_count!=null?"退回时已核 "+r.scope.checked_count+" 份，未正式交回。":"")}退回后由对客主责跟进。</small>`:null}
       ${r===row?actions.map(k=>button(steps[k],"help",["accept","return"].includes(k)&&s.coverage?.total!==0?"primary":"",k)):null}
       ${button("协助履历","chain","text","help/"+r.id)}
       ${r.checks.map(c=>h`<small>${c.code} · USD ${c.cost} · 核价回执 ${c.receipt.slice(0,8)}</small>`)}
@@ -46,6 +98,12 @@ export function handoff(s){
     ${canAsk?button("请同事核价","help","","request","people"):null}
     ${selected?button("选用与依据","chain","text","selection","stack"):null}</div>
     ${lines[0]}
+    ${row&&s.coverage&&row.owner_id===s.me.id&&!stale(row)?candidates(s):null}
+    ${!row&&s.help[0]?.state==="done"&&s.review_state&&!canAsk&&(!stale(s.help[0])||s.review_log)?h`<div class="case-step">
+      <div><h2>${stale(s.help[0])?"上次核价仅供回查":s.help[0].owner+" 已交回核价"}</h2>
+        <p>${s.review_log?"请查看本票的送选进度、办理回执与下一位负责人。":s.q.owner_id===s.me.id?"请核对每份成本，保存内部稿后再决定是否送选。":"对客和定价由 "+s.q.owner+" 负责。新的委托会在我的工作中更新。"}</p></div>
+      <a class="review-link" href="/decisions/${s.q.id}">${s.q.owner_id===s.me.id&&!s.review_log?"查看核价并定价":"查看本票工作"}</a>
+    </div>`:null}
     ${lines.length>1?h`<details class="past-rates"><summary>此前的核价协助 · ${lines.length-1} 次</summary>${lines.slice(1)}</details>`:null}
   </section>`;
 }
@@ -54,12 +112,18 @@ export function form(s,step){
   const request=step==="request", row=s.help.find(open);
   const choices=s.me.members.filter(m=>m.id!==s.me.id&&["buy","lead"].includes(m.role))
     .map(m=>[m.id,m.name+" · "+roles[m.role]]);
+  const excluded=[...s.candidates.filter(c=>!c.required),...s.rates.filter(r=>!r.eligible&&!r.transfer_pending)];
+  const note=excluded.map(r=>r.code+" 未列入，"+r.issues.join("、")).join("。");
+  const reason=request?"核对本票可用运价、时效和附加费，按当前依据交回。":
+    step==="return"?"按本票现有依据交回核价。"+(note.length<200?note:"另有不适用的回价，详见原件。"):"";
+  const deadline=s.q.promise_due||s.q.due_at;
+  const due=suggestedTime(s.me.at,30,deadline);
   modal(request?"请同事核价":steps[step],h`<form data-help="${step}">
     <p class="hint">${s.q.reference} · 对客主责仍为 ${s.q.owner}。只核对已有运价，不联系供应商。</p>
     ${request?h`${pick("请谁核价","to",choices)}
-      ${field("交回时间（上海时间）","due_at","","datetime-local")}`:
+      ${field("交回时间（上海时间）","due_at",due,"datetime-local")}<small>可调整。客户期限 ${stamp(deadline,true)} 不变，接手前仍由你负责。</small>`:
       h`<p>${row.requester} 提请 · ${stamp(row.due_at,true)} 之前交回</p>`}
-    ${field("办理原因","reason")}<footer><button class="primary">预览变化</button></footer>
+    ${field("办理原因","reason",reason)}<footer><button class="primary">预览变化</button></footer>
     </form>`);
 }
 export function params(s,f){
@@ -74,6 +138,7 @@ export function preview(p){
   return facts([["本票",scope.reference],["对客主责",r.contact_owner],["核价",r.to||r.effect],
     ["范围",scope.requirement],["期限",stamp(r.due_at||r.before.due_at,true)],
     ...(r.missing?.length?[["待关联",r.missing.join("、")]]:[]),
+    ...(r.progress?[["退回范围",returnInfo(r.progress)]]:[]),
     ...(r.held||[]).map(k=>[k.code,"保留核价 "+k.receipt.slice(0,8)+"，不计作交齐"]),
     ...(r.checks||[]).map(k=>[k.code,"USD "+k.cost+" · "+(k.reconfirm?"复核本人原回执 ":"核价回执 ")+k.receipt.slice(0,8)])]);
 }

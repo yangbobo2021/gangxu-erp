@@ -1,7 +1,11 @@
 <!-- SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com> -->
 # 港序当前工作
 
-[QR12 续办](QR12R.md) 及 [IR-005](../specs/intents/005-resume-review.md) 已完成 1.2 双岗技术复验，集成状态按实际提交核对。保留 [QR12 原验收](QR12.md) 及 [IR-004](../specs/intents/004-draft-review.md)。未开放 1.3、M2 或外部渠道。
+[QR13 · 从第一封来件到内部选用](QR13.md) 已完成 [IR-006](../specs/intents/006-three-desk.md) 的三岗候选技术核验，集成结论按实际提交复核。止于 1.3，不做新一轮智能准备、外发或 M2。
+
+## 1.2 历史基线
+
+[QR12 续办](QR12R.md) 及 [IR-005](../specs/intents/005-resume-review.md) 已完成 1.2 双岗技术复验，集成状态按实际提交核对。保留 [QR12 原验收](QR12.md) 及 [IR-004](../specs/intents/004-draft-review.md)。当时未开放 1.3、M2 或外部渠道。
 
 ## M1-R 历史基线
 

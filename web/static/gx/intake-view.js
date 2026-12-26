@@ -32,11 +32,13 @@ export function queue(s){
     [r.reference,r.customer,r.subject,r.owner].join(" ").toLowerCase().includes(term.toLowerCase()));
   return list.length?list.map(r=>{
     const isMe=r.pending_id===me.id;
+    const waiting=r.state==="waiting"||r.pending_id;
     const warn=r.attention;
     return h`<button type="button" class="in-ticket ${r.id===item?.id?"current":""}" data-in="item" data-key="${r.id}" aria-pressed="${String(r.id===item?.id)}">
       <span class="in-flex"><strong>${roleName(r)}</strong><time>${stamp(r.latest)}</time></span>
       <span class="in-subject">${r.subject}</span>
-      <span class="in-flex"><span class="in-pill ${warn?"warn":r.pending_count?"":"neutral"}">${isMe?"待我接手":warn?"待核实":r.pending_count?r.inquiry?"有补件":"待核对":r.pending?"待接手":"已关联"}</span><span>${r.owner} · ${r.count} 份</span></span>
+      ${isMe||r.owner_id===me.id&&(waiting||r.pending_count)?h`<span class="in-card-clock">${r.state==="waiting"?"复查 "+stamp(r.next_check,true):"截止 "+stamp(r.due_at,true)}</span>`:null}
+      <span class="in-flex"><span class="in-pill ${warn?"warn":r.pending_count?"":"neutral"}">${isMe?"待我接手":r.state==="waiting"?"等复查":warn?"待核实":r.pending_count?r.inquiry?"有补件":"待核对":r.pending?"待接手":"已关联"}</span><span>${r.owner} · ${r.count} 份</span></span>
     </button>`;
   }):h`<p class="in-no">${records.length?"没有符合条件的事项":"正在等候新来件"}</p>`;
 }
@@ -50,9 +52,8 @@ export function layout(s){
       <button data-act="logout" class="icon-button" aria-label="退出登录">${icon("exit")}</button></div>
     </header>
     <div class="in-toolbar"><div class="in-heading"><h1>收件工作台</h1><span class="in-caption">上海时间</span></div><div id="mail-status">${coverage(s.coverage)}</div>
-      <div class="in-tools"><button type="button" class="launch" data-w="open">${icon("spark")} 我的助理</button>${cmd("refresh","刷新","","","sync")}${me.actions.includes("intake.import")?cmd("import","补入原信","","","plus"):null}</div>
+      <div class="in-tools"><button type="button" class="launch" data-w="open">${icon("spark")} 我的助理</button><span id="in-new" role="status" hidden><span>有更新，请复核原件</span>${cmd("refresh","重新核对")}</span>${cmd("refresh","刷新","","","sync")}${me.actions.includes("intake.import")?cmd("import","补入原信","","","plus"):null}</div>
     </div>
-    <section id="in-new" role="status" hidden>有新来件或依据变化，当前输入已保留。${cmd("refresh","重新核对")}</section>
     <div class="in-switch">${[["queue","事项"],["mail","原件"],["draft","核对"],["log","记录"]].map(([key,title])=>cmd("mode",title,key,key===s.mode?"current":""))}</div>
     <div class="in-shell">
       <aside class="in-side" aria-label="收件事项">
@@ -66,10 +67,40 @@ export function layout(s){
   </div>`;
 }
 
+function direction(s){
+  const {item:d,me}=s;
+  if(d.purpose!=="inquiry")return null;
+  const mine=d.owner_id===me.id;
+  const tell=(title,note)=>h`<div class="in-next" role="status"><strong>${title}</strong><span>${note}</span></div>`;
+  if(d.pending_id===me.id)return tell("待你决定是否接手",
+    "接手后由你跟进客户和原回复期限。退回时说明原因，"+d.owner+" 继续负责。");
+  if(d.pending_id)return tell("等"+d.pending+"接手",d.owner+" 仍负责跟进，接手后才转交。"+
+    (d.inquiry&&d.state==="linked"?"来件已核，按询价时钟复查，原回复期限不变。":""));
+  if(!mine)return tell(d.owner+" 正在跟进",d.inquiry?"登记和交接记录可查。":"可查原件，确认由当前主责办理。");
+  const hand=s.events.at(-1);
+  if(["inquiry.decline","intake.transfer"].includes(hand?.action)&&hand.before?.pending&&hand.before.owner_id===d.owner_id){
+    return tell(hand.before.pending+" 已退回",hand.reason+"。请继续跟进或重新派发。");
+  }
+  if(d.state==="waiting")return tell("已安排复查","由你继续跟进。新来件会在这里更新，不会自动回复客户。");
+  if(Object.values(d.draft.differences).some(group=>group.unresolved)){
+    return tell("先等客户澄清","数值冲突，暂不能采信。请约定复查，已有依据可部分保存。");
+  }
+  if(d.pending_count){
+    if(!d.available.length||d.issues.length)return tell("先核对来件限制",d.next_step+"。未解决前保留待核。");
+    if(d.inquiry)return tell("核对本次变更","只选本票原件和确实改变的字段。用于核价须另勾选，确认前保留原值。");
+    const missing=d.draft.missing.map(label);
+    return tell("核实后登记询价", (missing.length?"请对照原件核实并补齐"+missing.join("、")+"。":"请核实有值项和原文位置。")+
+      "勾选核价沿用范围并确认接手人，未接手前由你负责。");
+  }
+  if(d.inquiry)return tell("已登记 · 你负责跟进",
+    me.role==="duty"?"可重新派发给销售。原回复期限不变。":"打开询价，核对客户、付款方与运输要求，再按本票进度继续。");
+}
+
 function detail(s){
   const {item:d,me}=s;
   const canOffer=d.owner_id===me.id||me.role==="lead";
   const check=d.schedule?.next_check||d.next_check;
+  const conflict=Object.values(d.draft.differences||{}).some(g=>g.unresolved);
   const active=!["linked","resolved"].includes(d.state);
   return h`<main class="in-main" id="work" data-item="${d.id}" data-version="${d.version}">
     <header class="in-case">
@@ -77,17 +108,18 @@ function detail(s){
         <span class="in-tag">${d.inquiry?"已登记":"待办理"}</span></div>
         <div class="in-times"><span>主责 <b>${d.owner}</b></span>${d.pending?h`<span>待接 <b>${d.pending}</b></span>`:null}
           <span>到件 ${stamp(d.received_at,true)}</span><span class="${d.due_at<me.at?"in-amber":""}">${d.purpose==="inquiry"?"回复":"办理"}期限 ${stamp(d.due_at,true)}</span>
-          ${d.state==="resolved"?h`<span>已凭据核结</span>`:d.schedule||active?h`<span class="${check<me.at?"in-amber":""}">${check<me.at?"待复查":"复查"} ${stamp(check,true)}</span>`:null}
+          ${d.state==="resolved"?h`<span>已凭据核结</span>`:d.schedule||active?h`<span class="${check<me.at?"in-amber":""}">${d.state==="linked"?"询价":"来件"}${check<me.at?"待复查":"复查"} ${stamp(check,true)}</span>`:null}
           ${d.schedule?.last_check?h`<span>已查 ${stamp(d.schedule.last_check,true)} · 回执 ${d.schedule.receipt?.slice(0,8)}</span>`:null}</div>
       </div><div class="in-actions">
-        ${d.inquiry?h`<a class="in-button" href="/inquiries/${d.inquiry}">打开询价 ${icon("chevron",15)}</a>`:null}
+        ${d.inquiry?h`<a class="in-button ${d.owner_id===me.id&&!d.pending_id&&!active?"in-continue":""}" href="/inquiries/${d.inquiry}">打开询价 ${icon("chevron",15)}</a>`:null}
         ${d.pending_id===me.id?[cmd("handover","退回","decline"),cmd("handover","接手","accept","primary")]:null}
         ${d.state!=="resolved"&&d.purpose==="inquiry"&&canOffer&&me.role!=="finance"?cmd("handover","派发","offer","","people"):null}
         ${active&&d.owner_id===me.id&&["finance","unmatched"].includes(d.purpose)&&d.materials.every(x=>x.intact&&!x.sealed)?cmd("resolve","凭据核结"):null}
-        ${active&&canOffer?cmd("wait","约定复查","","","time"):null}
+        ${active&&canOffer?cmd("wait","约定复查","",conflict&&d.state!=="waiting"?"primary":"","time"):null}
         ${cmd("history","记录","","wide-only","stack")}
       </div>
     </header>
+    ${direction(s)}
     <div id="in-receipt" role="status">${s.receipt?h`<div class="in-done">${icon("check")} ${s.receipt.title} · 回执 ${s.receipt.id.slice(0,8)} ${cmd("history","查看记录","","in-small")}</div>`:null}</div>
     <div class="in-panels">
       <section class="in-mails" aria-label="原件核对">${letters(s)}</section>
@@ -211,6 +243,7 @@ function editor(s){
     ${d.inquiry?h`<section class="in-scope"><strong>本次关联</strong>
       ${d.materials.map((doc,i)=>doc.status==="pending"&&!doc.sealed?h`<label class="in-check"><input type="checkbox" name="original" value="${doc.document}" ${d.available.length===1?"checked":""}>${number(i)} · ${doc.subject}</label>`:null)}
       <small>只修改勾选的字段。暂停指令只关联原件，不勾选字段。收到明确恢复来件后关联，再到原件页单独核实恢复。</small></section>`:null}
+    ${!d.inquiry&&d.available.length>1?h`<p class="in-field-tip">首封与补件一起核实。手填时请确认右侧依据指向对应原话。</p>`:null}
     <div class="in-flex in-note"><span>${d.inquiry?"逐项选择要修改的值":"勾选已核实的字段"}</span>
       ${cmd("check-all","选用有值项","","in-small")}</div>
     ${Object.keys(d.draft.labels).map(k=>fieldRow(d,k))}
@@ -218,7 +251,7 @@ function editor(s){
       <option value="">由当前主责继续跟进</option>
       ${people(s,d.pending_id||d.recommend.id)}</select></label>`:null}
     <label class="in-check in-use"><input type="checkbox" name="reuse">已核实的普通字段同时用于本票核价</label>
-    <small>仅限本次勾选且有原文支持的字段。客户、付款与中转要求另核。</small>
+    <small>仅限本次勾选且有原文支持的字段。不勾选时由后续经办人逐项核实。客户、付款与中转要求另核。</small>
     <label>核对依据<textarea name="reason" rows="2" maxlength="240" placeholder="说明核对过程，以及手改或退回的原因" required></textarea></label>
     <div class="in-inline" role="alert"></div>
     <div class="in-bottom"><button type="submit" name="method" value="partial">保存部分核对</button>

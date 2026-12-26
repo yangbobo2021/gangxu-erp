@@ -5,6 +5,7 @@ from functools import cache
 from uuid import UUID
 
 from core.contracts import COST, Input, PROCURE, READ, SELL, iso
+from modules.mailroom.api import mailbox
 from modules.procurement.api import helpdesk, reviews
 from . import assistance, buying, cowork, operations, inbox, decisions, tracking
 
@@ -13,13 +14,27 @@ class Load(Input):
     inquiry: UUID | None = None
 
 
+def direct_work(a, schedule):
+    # Only direct work belongs above the current decision. Leave reminders and escalations
+    # in the work list. An invitation can precede the very first completed rate check.
+    return [
+        {k: t[k] for k in ("kind", "inquiry", "reference", "pending_id", "due_at", "late")}
+        for t in tracking.rows(a, schedule=schedule)
+        if (t["kind"] in {"help", "draft_review"} and a.id in (t["owner_id"], t["pending_id"]))
+        or (t["kind"] == "inquiry" and t["pending_id"] == a.id)
+    ]
+
+
 def page(a, body):
     req = Load.model_validate(body)
     me = operations.identity(a)
     rows = operations.query(a, {"topic": "inquiry"})["rows"] if a.role in READ else []
     current = next((r for r in rows if r["id"] == str(req.inquiry)), None)
+    watch = a.role in COST and mailbox.configured(a)
+    schedule = tracking.scheduled(a) if watch else []
     response = {
         "me": me,
+        "tasks": direct_work(a, schedule) if watch else None,
         "catalog": operations.catalog(a, {}),
         "rows": rows,
         "q": current,
@@ -27,19 +42,21 @@ def page(a, body):
         "party": None,
         "docs": [],
         "pendingSource": None,
+        "intake_id": None,
+        "unverified": {},
         "extractions": {},
         "rates": [],
         "drafts": [],
         "desk": None,
         "help": [],
         "coverage": None,
+        "candidates": [],
+        "supplements": [],
         "can_request": False,
         "review_state": None,
         "review_log": None,
         "requires_review": False,
     }
-    if current and me["inbox"]:
-        response["intake_id"] = inbox.related(a, current["id"])
     if current:
         uid = current["id"]
         if a.role in COST:
@@ -51,12 +68,22 @@ def page(a, body):
                 if review:
                     response["review_log"] = decisions.review_history(a, review, current["owner_id"])
             response["help"] = helpdesk.history(a, uid)
+            if response["help"] and response["help"][0]["state"] in {"offered", "accepted"}:
+                task = response["help"][0]
+                task["note"] = operations.events(a, {"kind": "help", "object": task["id"]})["events"][0][
+                    "reason"
+                ]
+                for check in schedule:
+                    if check["kind"] == "help" and check["id"] == task["id"]:
+                        task["next_check"] = check["next_check"]
         facts, basis = cowork.snapshot(a, uid)
         response["desk"] = cowork.state(a, uid, basis) | {"records": cowork.history(a, uid, basis)}
         response["events"] = operations.events(a, {"kind": "inquiry", "object": uid})["events"]
         response["pendingSource"] = facts.get("pending")
         for key in ("docs", "rates", "drafts"):
             response[key] = facts[key]
+        if me["inbox"]:
+            response.update(inbox.registration(a, current, response["docs"]))
         if "party.confirm" in me["actions"]:
             response["party"] = operations.query(a, {"topic": "party", "object": uid})["rows"][0]
         if a.role in COST:
@@ -72,7 +99,10 @@ def page(a, body):
                 pending = []
                 if a.role in PROCURE and a.id == h.job.owner_id:
                     q, party, _ = buying.evaluate(a, uid)
-                    pending = buying.missing(a, q, party, rates)
+                    candidates, pending, supplements = buying.batch(a, q, party, rates, response["docs"])
+                    if h.basis == q["basis"] and not q["holds"]:
+                        response["candidates"] = candidates
+                        response["supplements"] = supplements
                 response["coverage"] = helpdesk.coverage(a, h, rates, pending)
         if "extract" in me["skills"]:
             response["extractions"] = assistance.extractions(a, {"inquiry": uid})["records"]
@@ -89,19 +119,32 @@ def intake(a, body):
     me = operations.identity(a)
     records = operations.query(a, {"topic": "intake"})["rows"]
     coverage = operations.query(a, {"topic": "coverage"})["rows"][0] if a.role in READ else None
-    current = next((r for r in records if r["id"] == str(req.item)), None)
-    if not current and records:
-        current = next((r for r in records if r["pending_id"] == a.id), None) or next(
-            (r for r in records if r["owner_id"] == a.id and r["pending_count"]), records[0]
-        )
+    # Use the live review clock. The job's original next_check is retained for history.
+    schedule = {
+        item["id"]: item
+        for item in operations.query(a, {"topic": "work"})["rows"]
+        if item["kind"] in ("demand", "inquiry")
+    }
+
+    for record in records:
+        if duty := schedule.get(record["inquiry"] or record["id"]):
+            record["schedule"] = duty
+
+    def priority(record):
+        mine = record["owner_id"] == a.id
+        invited = record["pending_id"] == a.id
+        waiting = record["state"] == "waiting"
+        actionable = invited or (mine and record["pending_count"] and not waiting)
+        pending = mine and (record["pending_id"] or record["pending_count"])
+        when = record.get("schedule", record)
+        group = 0 if actionable else 1 if pending else 2
+        return group, min(when["due_at"], when["next_check"])
+
+    records.sort(key=priority)
+    current = next((r for r in records if r["id"] == str(req.item)), records[0] if records else None)
     events = (
         operations.events(a, {"kind": "demand", "object": current["id"]})["events"] if current else []
     )
-    if current:
-        item_key = current["inquiry"] or current["id"]
-        for duty in operations.query(a, {"topic": "work", "object": item_key})["rows"]:
-            if duty["kind"] in ("demand", "inquiry"):
-                current["schedule"] = duty
     # Only the selected task needs the original, proposed fields, manual decisions and receipts.
     cards = [
         {
@@ -119,10 +162,13 @@ def intake(a, body):
                 "subject",
                 "latest",
                 "pending_count",
+                "state",
             )
         }
         | dict(
             count=len(r["materials"]),
+            due_at=r.get("schedule", r)["due_at"],
+            next_check=r.get("schedule", r)["next_check"],
             customer=r["party"].get("customer", ""),
             attention=bool(r["issues"]),
             activity=[(m["reading"].get("version"), len(m.get("arrivals", []))) for m in r["materials"]],
@@ -144,14 +190,7 @@ def board(a, body):
     prices = cache(buying.priced)
     schedule = tracking.scheduled(a)
     items = decisions.rows(a, prices=prices, schedule=schedule)
-    # Only direct work belongs above the current decision. Leave reminders and escalations
-    # in the work list. An invitation can precede the very first completed rate check.
-    queue = [
-        {k: t[k] for k in ("kind", "inquiry", "reference", "pending_id", "due_at", "late")}
-        for t in tracking.rows(a, schedule=schedule)
-        if (t["kind"] in {"help", "draft_review"} and a.id in (t["owner_id"], t["pending_id"]))
-        or (t["kind"] == "inquiry" and t["pending_id"] == a.id)
-    ]
+    queue = direct_work(a, schedule)
     priority = {}
     for t in queue:
         priority.setdefault(t["inquiry"], t["due_at"])
@@ -166,7 +205,7 @@ def board(a, body):
         for item in items
     ]
     if not current:
-        return {"items": menu, "item": None, "tasks": queue}
+        return {"items": menu, "item": None, "tasks": queue, "actor": a.id, "at": iso(a.at)}
     uid = current["inquiry"]
     latest = helpdesk.history(a, uid, limit=1)[0]
     if latest["state"] != "done" and (
@@ -174,7 +213,7 @@ def board(a, body):
     ):
         current["rate_work"] = {
             k: latest.get(k) for k in ("state", "owner", "pending", "pending_id", "due_at", "reason")
-        } | {"late": iso(a.at) >= latest["due_at"]}
+        } | {"late": iso(a.at) >= latest["due_at"], "progress": latest["scope"].get("progress")}
     facts, basis = cowork.snapshot(a, uid, prices=prices)
     seller = current["seller"] and not facts["q"]["holds"] and not facts["q"]["missing"]
     desk = cowork.state(a, uid, basis, seller_facts=facts if seller else None)
@@ -187,9 +226,12 @@ def board(a, body):
             desk["trial"] = pricing.trial(rate["cost"], w["sale"], rate["current"] or rate["previous"])
     pending = None
     if current["seller"] and any(h.get("intake") for h in facts["q"]["holds"]):
+        demand = inbox.related(a, uid)
+        change = inbox.weight_change(a, demand, facts["q"], facts.get("pending")) if demand else None
         pending = dict(
-            item=inbox.related(a, uid),
+            item=demand,
             quote=facts.get("pending", {}).get("quote"),
+            cost_changes=buying.weight_impacts(a, current, prices(a, uid), change),
         )
     return dict(
         items=menu,

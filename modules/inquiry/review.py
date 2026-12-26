@@ -196,7 +196,7 @@ def transfer(q, p, doc, clean, docs):
         "请从本次客户原文摘录完整中转要求。",
     )
     if p.transfer_policy == "prefer_direct":
-        require(not hard and _SOFT.search(quote), "请核对原文是否明确允许中转。")
+        require(not hard and _SOFT.search(quote), "请核对原文中的直达偏好或中转约定。")
     else:
         require(
             not soft and not _CANCELLED.search(body) and _HARD.search(quote),

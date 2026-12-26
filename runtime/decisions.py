@@ -144,7 +144,9 @@ def rows(a, pk=None, *, prices=buying.priced, schedule=None):
         if any(o["current"] for o in choices):
             state = "priced"
         if not seller:
-            state = "returned"
+            # A completed handback is historical if even one of its receipts no longer applies.
+            valid = sum(o["verified"] for o in choices)
+            state = "returned" if valid and valid == len(h.checks) and not q["holds"] else "hold"
         review = None
         if r:
             state, review = handoff(a, q, drafts, h, r, work)
@@ -167,6 +169,9 @@ def rows(a, pk=None, *, prices=buying.priced, schedule=None):
                 checker=h.job.owner.name,
                 checked_at=check["at"],
                 receipt=check["receipt"],
+                delivery=dict(
+                    basis=h.basis, reason=check["reason"] if seller or h.job.owner_id == a.id else ""
+                ),
                 options=choices,
                 due_at=deadline,
                 overdue=bool(deadline and a.at >= datetime.fromisoformat(deadline)),
@@ -183,8 +188,8 @@ def rows(a, pk=None, *, prices=buying.priced, schedule=None):
     return sorted(results, key=lambda x: (x["due_at"] or "z", x["inquiry"]))
 
 
-KEYS = "inquiry reference customer owner seller version basis state checker checked_at receipt options due_at replied_at route gross_kg preference transfer_policy service checks review reviewers next_check accepting overdue reminder"
-LABELS = "询价 客户参考 客户 对客主责 本人定价 当前版本 本票依据 当前环节 核价人 交回时间 交回回执 比选明细 回复期限 已回复时间 航线 毛重 客户原话 中转要求 服务范围 核价凭据 送选记录 可送选人 对客复查 可新送选 对客到期 提醒级别"
+KEYS = "inquiry reference customer owner seller version basis state checker checked_at receipt delivery options due_at replied_at route gross_kg preference transfer_policy service checks review reviewers next_check accepting overdue reminder"
+LABELS = "询价 客户参考 客户 对客主责 本人定价 当前版本 本票依据 当前环节 核价人 交回时间 交回回执 交回依据与说明 比选明细 回复期限 已回复时间 航线 毛重 客户原话 中转要求 服务范围 核价凭据 送选记录 可送选人 对客复查 可新送选 对客到期 提醒级别"
 TOPIC = Topic(
     "decisions",
     "我的工作项",

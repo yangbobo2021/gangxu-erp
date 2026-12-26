@@ -9,11 +9,14 @@ from core.contracts import iso
 def customer_text(q, r, sale, until):
     ready = q["ready_at"][:16].replace("T", " ")
     cutoff = iso(until)[:16].replace("T", " ")
-    routing = (
-        "本报价以全程禁止中转为条件，舱位与订舱均未确认。"
-        if q["transfer_policy"] == "no_transfer"
-        else "直达优先，允许中转。" + ("本方案需要中转。" if r["transfer"] == "需要中转" else "")
-    )
+    if q["transfer_policy"] == "no_transfer":
+        routing = "本报价以全程禁止中转为条件，舱位与订舱均未确认。"
+    elif r["transfer"] == "需要中转":
+        routing = "直达优先。本方案需要中转，路线须经您确认后方可采用。"
+    elif r["transfer"] == "全程直飞有据":
+        routing = "直达优先。本方案按直飞条件报价，舱位与订舱均未确认。"
+    else:
+        routing = "直达优先，是否中转待核。实际路径须另行确认。"
     return (
         f"空运出口报价草稿 · 仅供内部校对\n"
         f"致{q['customer']}{q['contact']}　客户参考 {q['reference']}\n"

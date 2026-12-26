@@ -46,6 +46,7 @@ export function drafts(s){
         <span><b>${d.sale}</b><small>预计毛利 ${d.profit}</small></span>
         <span class="flag ${d.current?"":"amber"}">${!d.current?"已失效":d.selected?"已选用":"内部草稿"}</span></button>`)}
       <div class="between minor-title"><h2>客户版校对</h2><small>仅供内部使用</small></div>
+      ${chosen.transfer_policy==="prefer_direct"?h`<p class="hint">中转方案仅供内部比选。实际路径以客户确认记录为准。</p>`:null}
       <pre class="wrap customer-copy">${chosen.customer_text}</pre>
     </section>
     <aside class="panel space" data-draft="${chosen.id}" data-version="${chosen.version}" data-sequence="${chosen.sequence}">

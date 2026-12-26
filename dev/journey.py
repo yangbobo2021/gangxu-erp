@@ -87,8 +87,11 @@ def offered(people, *, ordered=(7, 8, 9), reverse=False):
 
 
 def make_drafts(people, uid, *, codes=("A-71", "B-29")):
+    """Run the practice checks. Return the pending assignment if pricing must wait for handback."""
     buyer = people["zhou"]
     with principal(buyer.user) as actor:
+        work = query(actor, {"topic": "work"})["rows"]
+        pending = next((r["id"] for r in work if r["kind"] == "help" and r["inquiry"] == str(uid)), None)
         offers = {r["code"]: r for r in query(actor, {"topic": "compare", "object": uid})["rows"]}
     version = row(buyer, uid)["version"]
     for code in codes:
@@ -96,6 +99,8 @@ def make_drafts(people, uid, *, codes=("A-71", "B-29")):
         data = {"id": uid, "version": version, "link": offer["link"], "reason": "逐项对照回价"}
         if not offer["checked"]:
             act(buyer, "buy.check", data)
+        if pending:
+            continue
         act(
             people["lin"],
             "draft.save",
@@ -106,6 +111,7 @@ def make_drafts(people, uid, *, codes=("A-71", "B-29")):
                 "reason": "内部核对售价及利润",
             },
         )
+    return pending
 
 
 def drafted(people, *, codes=("A-71", "B-29"), **options):
