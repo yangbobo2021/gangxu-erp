@@ -55,6 +55,26 @@ class QuoteReference(test_quote_review.ReviewFixture, TestCase):
         self.assertEqual({o["label"]: o["verified"] for o in options}, {"甲": False, "乙": True})
         self.assertEqual(self.decision(self.buyer)["review"]["scope"], scope)
 
+    def test_account_and_inquiry_identifiers_do_not_substitute_for_a_supplier_quote(self):
+        before = Receipt.objects.count()
+        for index, ref in enumerate((self.q["reference"], self.q["customer_code"])):
+            question = f"客户 {ref} 的这票由谁核价"
+            plan = dict(goals=[dict(part=question, tasks=["owner"])], tab="history")
+            state, _ = self.ask(plan, question, "owner" + str(index))
+            self.assertIn("周明", str(state["result"]["cards"]))
+        for index, target in enumerate((self.q["customer_code"], "A-9999")):
+            question = f"给{target}预填售价 868"
+            plan = dict(
+                goals=[dict(part=question, tasks=["prefill"])],
+                tab="compare",
+                prefill_code="B-29",
+                sale="868",
+            )
+            state, _ = self.ask(plan, question, "edit" + str(index))
+            self.assertNotIn("result", state)
+            self.assertIn("指定完整报价号", state["detail"])
+        self.assertEqual(Receipt.objects.count(), before)
+
     def test_missing_or_ambiguous_alias_does_not_authorize_the_model_fallback(self):
         self.remove("A-71")
         proposal = dict(test_cowork.PROPOSAL, prefill_code="B-29")

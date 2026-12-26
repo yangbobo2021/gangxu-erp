@@ -603,8 +603,13 @@ def decide(a, facts, request, plan, prior):
         question = request["question"]
         mentioned = set(question) & set(VENDOR_LABELS.values())
         codes = re.findall(r"(?<![\w-])([A-Za-z]+-\d+)(?![A-Za-z0-9_-])", question, re.ASCII)
+        # A customer or inquiry identifier may share the supplier-code format. It cannot
+        # identify an editing target by itself, even if the proposal included one.
+        identifiers = {reference.upper()}
+        if "prefill" not in tasks or named_rates(question, rows):
+            identifiers.add((q.get("customer_code") or "").upper())
         unresolved = any(
-            code.upper() != reference.upper()
+            code.upper() not in identifiers
             and sum(r["code"].upper() == code.upper() for r in rows) != 1
             for code in codes
         )
