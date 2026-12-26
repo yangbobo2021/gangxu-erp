@@ -49,10 +49,7 @@ def page(a, body):
                 response["review_state"] = review.job.state if review else "rates"
                 if review:
                     response["review_log"] = decisions.review_history(a, review, current["owner_id"])
-            response["help"] = [
-                helpdesk.snapshot(h)
-                for h in helpdesk.records(a).filter(inquiry=uid).order_by("-job__opened_at")
-            ]
+            response["help"] = helpdesk.history(a, uid)
         facts, basis = cowork.snapshot(a, uid)
         response["desk"] = cowork.state(a, uid, basis) | {"records": cowork.history(a, uid, basis)}
         response["events"] = operations.events(a, {"kind": "inquiry", "object": uid})["events"]

@@ -83,6 +83,18 @@ def snapshot(h):
     )
 
 
+def history(a, uid):
+    items = list(records(a).filter(inquiry=uid))
+    order = access.completion_order(a, "help", [h.pk for h in items])
+    rows = []
+    for h in sorted(items, key=lambda h: order[str(h.pk)], reverse=True):
+        row = snapshot(h)
+        if h.job.state == "returned":
+            row["reason"] = access.history(a, "help", str(h.pk))["events"][-1]["reason"]
+        rows.append(row)
+    return rows
+
+
 def _change(h, before, reason):
     if before:
         h.job.version += 1
@@ -207,7 +219,7 @@ def respond(a, p, h, q, rates, missing):
     if p.decision == "return":
         progress = coverage(a, h, rates, missing)
         require(not missing, "还有本票适用的回价未关联，请核对获准原件。")
-        require(progress["complete"], "缺少本轮有效核价或补证，请重新核实或说明原因退回。")
+        require(progress["complete"], "缺少当前有效方案、本人核价或补证，请重新核实或说明原因退回。")
         checks = progress["checks"]
     held = coverage(a, h, rates, [])["checks"] if p.decision == "release" else []
     action = {

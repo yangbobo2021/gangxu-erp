@@ -592,7 +592,14 @@ def decide(a, facts, request, plan, prior):
         )
     held = prior.get("working") if prior else None
     rows = facts["rates"]
-    if tasks & {"compare", "arrange", "prefill", "changes", "open", "owner"}:
+    if "compare" in facts["tabs"] and tasks & {
+        "compare",
+        "arrange",
+        "prefill",
+        "changes",
+        "open",
+        "owner",
+    }:
         question = request["question"]
         mentioned = set(question) & set(VENDOR_LABELS.values())
         codes = re.findall(r"(?<![\w-])([A-Za-z]+-\d+)(?![A-Za-z0-9_-])", question, re.ASCII)

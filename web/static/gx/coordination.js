@@ -4,27 +4,50 @@ import {api,h,button,field,pick,roles,stamp,modal,facts} from "./ui.js";
 const steps={accept:"接手核价",decline:"退回请求",return:"交回核价结果",release:"说明原因并退回"};
 const states={accepted:"已接手",offered:"待接",returned:"已退回",done:"已交回"};
 const open=row=>["accepted","offered"].includes(row.state);
+function progress(s,row){
+  const c=s.coverage;
+  if(!c)return null;
+  const mine=row.owner_id===s.me.id;
+  const waiting=s.rates.filter(r=>r.eligible&&(!r.checked||c.recheck.includes(r.link)));
+  const excluded=s.rates.filter(r=>!r.eligible&&!r.transfer_pending);
+  const note=c.complete?"请核对回执后交回。":!c.total?"尚无可交回的有效方案。":
+    c.missing.length?"待关联 "+c.missing.join("、"):c.pending.length?"待补证 "+c.pending.join("、"):
+    waiting.length?"待核 "+waiting.map(r=>r.code).join("、"):"范围或依据有变化，请核实或退回。";
+  return h`<div class="rate-coverage">
+    <b>${c.total?"已核 "+c.done+"/"+c.total:"范围待核"} · ${row.owner} 负责交回</b>
+    ${mine?h`<span>${note}</span>`:null}
+    ${mine&&(c.missing.length||c.pending.length)?button("关联待核原件","evidence-form","","mail.link","file"):null}
+    ${c.checks.map(v=>h`<small>${v.code} · ${v.reconfirm?"交回时需复核本人原回执":"本轮已核"} · ${v.receipt.slice(0,8)}</small>`)}
+    ${excluded.map(r=>h`<small>${r.code} 未列入 · ${r.issues.join("、")}</small>`)}
+  </div>`;
+}
+
 export function handoff(s){
   const row=s.help.find(open);
-  const canAsk=!row&&s.q.owner_id===s.me.id&&s.me.actions.includes("buy.request")&&
-    !s.q.holds.length&&(!s.rates.length||s.rates.some(r=>r.eligible&&!r.checked));
+  const canAsk=s.can_request;
+  const incomplete=s.coverage?.total&&!s.coverage.complete;
   const stale=r=>r.basis!==s.q.basis||s.q.holds.length>0||
     r.checks.some(c=>!s.rates.some(x=>x.link===c.link&&x.checked&&x.binding===c.binding));
   const actions=row&&s.me.actions.includes("buy.respond")?
     row.state==="offered"&&row.pending_id===s.me.id?stale(row)?["decline"]:["accept","decline"]:
-    row.state==="accepted"&&row.owner_id===s.me.id?stale(row)?["release"]:["return","release"]:[]:[];
+    row.state==="accepted"&&row.owner_id===s.me.id?stale(row)||incomplete?["release"]:["return","release"]:[]:[];
   const selected=s.rates.find(x=>x.choice_version);
   if(!canAsk&&!s.help.length&&!selected)return null;
+  const lines=s.help.map(r=>h`<div class="help-row">
+      <span>核价 · ${r.owner}　${states[r.state]} ${r.pending} · ${stamp(r.due_at,true)} 前</span>
+      ${stale(r)?h`<strong>${open(r)?"核价依据已变，请退回后由对客主责重新安排。":"历史协助 · 原结果不能沿用，请按当前依据核实。"}</strong>`:null}
+      ${r===row&&!stale(r)?progress(s,r):null}
+      ${r.state==="returned"?h`<small>${r.reason} · ${r.scope.checked_count!=null?"退回时已核 "+r.scope.checked_count+" 份，未正式交回。":""}退回后由对客主责跟进。</small>`:null}
+      ${r===row?actions.map(k=>button(steps[k],"help",["accept","return"].includes(k)&&s.coverage?.total!==0?"primary":"",k)):null}
+      ${button("协助履历","chain","text","help/"+r.id)}
+      ${r.checks.map(c=>h`<small>${c.code} · USD ${c.cost} · 核价回执 ${c.receipt.slice(0,8)}</small>`)}
+    </div>`);
   return h`<section class="panel handoff"><div class="between"><b>对客跟进 · ${s.q.owner}</b>
     ${canAsk?button("请同事核价","help","","request","people"):null}
     ${selected?button("选用与依据","chain","text","selection","stack"):null}</div>
-    ${s.help.map(r=>h`<div class="help-row">
-      <span>核价 · ${r.owner}　${states[r.state]} ${r.pending} · ${stamp(r.due_at,true)} 前</span>
-      ${stale(r)?h`<strong>${open(r)?"核价依据已变，请退回后由对客主责重新安排。":"历史协助 · 原结果不能沿用，请按当前依据核实。"}</strong>`:null}
-      ${r===row?actions.map((k,j)=>button(steps[k],"help",j?"":"primary",k)):null}
-      ${button("协助履历","chain","text","help/"+r.id)}
-      ${r.checks.map(c=>h`<small>${c.code} · USD ${c.cost} · 核价回执 ${c.receipt.slice(0,8)}</small>`)}
-    </div>`)}</section>`;
+    ${lines[0]}
+    ${lines.length>1?h`<details class="past-rates"><summary>此前的核价协助 · ${lines.length-1} 次</summary>${lines.slice(1)}</details>`:null}
+  </section>`;
 }
 
 export function form(s,step){
@@ -50,7 +73,9 @@ export function preview(p){
   const r=p.impact, scope=r.scope||r.before.scope;
   return facts([["本票",scope.reference],["对客主责",r.contact_owner],["核价",r.to||r.effect],
     ["范围",scope.requirement],["期限",stamp(r.due_at||r.before.due_at,true)],
-    ...(r.checks||[]).map(k=>[k.code,"USD "+k.cost+" · 核价回执 "+k.receipt.slice(0,8)])]);
+    ...(r.missing?.length?[["待关联",r.missing.join("、")]]:[]),
+    ...(r.held||[]).map(k=>[k.code,"保留核价 "+k.receipt.slice(0,8)+"，不计作交齐"]),
+    ...(r.checks||[]).map(k=>[k.code,"USD "+k.cost+" · "+(k.reconfirm?"复核本人原回执 ":"核价回执 ")+k.receipt.slice(0,8)])]);
 }
 export async function trace(s,id){
   const [kind,object=s.q.id]=id.split("/");
