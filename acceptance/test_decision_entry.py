@@ -14,6 +14,8 @@ from .three_desk_probe import Inbox
 class DecisionEntry(Browser):
     def receive(self):
         office(self.people)
+        self.unrelated = list(Inquiry.objects.values())
+        self.assertEqual([q["team_id"] for q in self.unrelated], ["SHA-B"])
         self.box = Inbox()
         self.box.deliver(
             "12:10", "询价 LC-184", "PVG 到 FRA。印刷品，8 箱，毛重 118 kg。机场到机场，直达优先。", True
@@ -54,7 +56,7 @@ class DecisionEntry(Browser):
                 )
             ),
         )
-        self.assertFalse(self.db(Inquiry.objects.exists))
+        self.assertEqual(self.db(lambda: list(Inquiry.objects.values())), self.unrelated)
 
     def test_phone_wait_and_recheck_against_the_current_letter(self):
         self.db(self.receive)
@@ -69,7 +71,7 @@ class DecisionEntry(Browser):
         self.button("约定复查")
         self.confirm()
         expect(lead).to_contain_text("已安排")
-        self.assertFalse(self.db(Inquiry.objects.exists))
+        self.assertEqual(self.db(lambda: list(Inquiry.objects.values())), self.unrelated)
         self.db(
             lambda: self.box.deliver("12:13", "Re: LC-184", "确认 LC-184 毛重 123 kg，体积 1.6 m³。")
         )
@@ -81,7 +83,7 @@ class DecisionEntry(Browser):
         self.button("核对登记内容")
         expect(p.get_by_label("毛重", exact=True)).to_have_value("123")
         expect(p.locator("#in-edit input:checked")).to_have_count(0)
-        self.assertFalse(self.db(Inquiry.objects.exists))
+        self.assertEqual(self.db(lambda: list(Inquiry.objects.values())), self.unrelated)
 
     def test_buyer_waits_for_owner_without_an_unreadable_original(self):
         def change():

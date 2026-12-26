@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 import {h,$,api,icon,modal,notify,stamp,facts,suggestedTime} from "./ui.js";
-import {cmd,layout,coverage,queue,letters,people,label,text,log} from "./intake-view.js";
+import {cmd,layout,coverage,queue,letters,people,label,text,log,followUp} from "./intake-view.js";
 
 let s, timer, generation=0, staged;
 const objectURLs=[];
@@ -23,7 +23,7 @@ function snapshot(data){
 
 export async function open(me,fail){
   stop();
-  s={me,fail,mode:mobile()&&!pathId()?"queue":"mail",term:"",filter:"all",dirty:false};
+  s={me,fail,mode:mobile()&&!pathId()?"queue":"top",term:"",filter:"all",dirty:false};
   const active=s;
   await refresh(pathId());
   if(s===active)timer=setInterval(()=>poll().catch(error=>{if(s===active)fail(error);}),8000);
@@ -49,9 +49,9 @@ async function poll(){
         $("#in-new").hidden=false;
       }else{
         const sameMaterials=data.item?.materials.length===s.item?.materials.length;
-        const position=$(".in-review")?.scrollTop;
+        const position=$(".in-scroll")?.scrollTop;
         apply(data,false);
-        if(position&&sameMaterials&&$(".in-review"))$(".in-review").scrollTop=position;
+        if(position&&sameMaterials&&$(".in-scroll"))$(".in-scroll").scrollTop=position;
       }
     }else if(!s.coverage?.complete&&s.coverage){
       $("#mail-status").innerHTML=coverage(s.coverage);
@@ -97,7 +97,7 @@ function reconcileInputs(before,oldForm){
     <small>未提交，未沿用之前的勾选。核实新内容后再预览。</small></div>`;
   form.insertAdjacentHTML("afterbegin",String(message));
   s.dirty=true;
-  if(mobile())switchMode("mail");
+  if(mobile())switchMode("top");
 }
 
 async function refresh(id,receipt=null,keep=false){
@@ -175,6 +175,13 @@ function switchMode(key){
   if(mobile())window.scrollTo(0,0);
 }
 
+function focusPanel(key){
+  switchMode(key);
+  const target=$(key==="mail"?".in-mails":".in-review");
+  target.focus({preventScroll:true});
+  target.scrollIntoView({block:"start"});
+}
+
 function showLetter(index,focus){
   if(index<0)return;
   s.letter=index;
@@ -183,7 +190,7 @@ function showLetter(index,focus){
   $(".in-mails").innerHTML=letters(s);
   loadImages();
   switchMode("mail");
-  $(".in-mails").scrollTop=0;
+  if(!focus)focusPanel("mail");
   const highlight=$("#in-highlight")||document.getElementById("loc-"+focus?.source);
   if(focus&&highlight)highlight.scrollIntoView({block:"center",behavior:"smooth"});
 }
@@ -217,9 +224,9 @@ function decide(f,final){
   return data;
 }
 
-function showInput(title,mode,extra,key=""){
+function showInput(title,mode,extra,key="",reason=""){
   modal(title,h`<form class="in-form" data-inbox="${mode}" data-key="${key}">
-    ${extra}<label>办理依据<textarea name="reason" rows="3" required maxlength="240" placeholder="说明原因或凭据"></textarea></label>
+    ${extra}<label>办理依据<textarea aria-label="办理依据" name="reason" rows="3" required maxlength="240" placeholder="说明原因或凭据">${reason}</textarea></label>
     <footer>${cmd("cancel","取消")}<button class="primary">预览变化 ${icon("chevron")}</button></footer>
   </form>`);
 }
@@ -277,8 +284,9 @@ async function commit(){
     id=result.effects.find(x=>x.kind==="demand")?.object||null;
     if(id)history.replaceState({},"","/inbox/"+id);
   }
-  s.mode=mobile()?"draft":s.mode;
+  s.mode=mobile()?"top":s.mode;
   await refresh(id,{id:result.receipt,title});
+  if(mobile())window.scrollTo(0,0);
   notify(commitButton(name));
 }
 
@@ -334,12 +342,13 @@ async function click(action,key){
     case "item":
       if(key===d?.id&&!s.refreshing){
         if(location.pathname!=="/inbox/"+key)history.replaceState({},"","/inbox/"+key);
-        switchMode("mail");
+        switchMode("top");
+        $(".in-scroll").scrollTop=0;
         return;
       }
       if(!dirtyCheck())return;
       history.pushState({},"","/inbox/"+key);
-      s.mode="mail";
+      s.mode="top";
       await refresh(key);
       window.scrollTo(0,0);
       break;
@@ -348,8 +357,22 @@ async function click(action,key){
       for(const el of document.querySelectorAll("[data-in=filter]"))el.classList.toggle("current",el.dataset.key===key);
       $("#in-list").innerHTML=queue(s);
       break;
+    case "fields":
+      focusPanel("draft");
+      break;
+    case "read":
+      showLetter(Number(key),null);
+      break;
+    case "top":
+      switchMode("top");
+      $(".in-scroll").scrollTop=0;
+      break;
+    case "details":
+      focusPanel("mail");
+      break;
     case "mode":
-      switchMode(key);
+      if(["mail","draft"].includes(key)&&s.item)focusPanel(key);
+      else switchMode(key);
       break;
     case "letter":
       showLetter(Number(key),null);
@@ -420,9 +443,9 @@ async function click(action,key){
     case "wait":{
       const at=s.me.at, check=d.schedule?.next_check||d.next_check;
       const when=suggestedTime(at,15,check>at?check:d.due_at);
-      if(dirtyCheck())showInput("保留待核","wait",h`<p>${d.reference} · ${d.owner} 继续跟进。只安排复查，不登记、不发信。</p>
+      if(dirtyCheck())showInput("约定复查时间","wait",h`<p>${d.reference} · ${d.owner} 继续跟进。只安排复查，不登记、不发信。</p>
         <label>下次复查（上海时间）<input name="next_check" type="datetime-local" value="${when}" required></label>
-        <small>可调整。原办理期限 ${stamp(d.due_at,true)} 不变。</small>`);
+        <small>可调整。原办理期限 ${stamp(d.due_at,true)} 不变。</small>`,"",followUp(d));
       break;
     }
     case "import":
