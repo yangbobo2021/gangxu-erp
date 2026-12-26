@@ -42,8 +42,8 @@ def letter(subject, body, at, packing=False):
 
 
 @transaction.atomic
-def returned(people, *, live=False):
-    """Only exercise data. Live uses the real clock, never a production mailbox or an LLM."""
+def office(people, *, live=False):
+    """Fictional roles, approval and time only. No customer material, actions or model."""
     if not settings.GX_MR_RATES:
         raise ValueError("本次只支持获准的 12 月 29 日虚构运价。")
     now = timezone.now().astimezone(SHANGHAI) if live else clock("12:10", 24)
@@ -51,10 +51,10 @@ def returned(people, *, live=False):
         raise ValueError("这批虚构运价不在演练窗口，请更换有效材料。")
     team = Team.objects.select_for_update().get(pk="SHA-A")
     if team.exercise_at != clock("10:30"):
-        raise ValueError("只能从全新演练库建立交回场景。")
+        raise ValueError("只能从全新演练库建立本次协作。")
     team.exercise_at = None if live else now
     team.save(update_fields=["exercise_at"])
-    duty, seller, buyer = (people[k] for k in ("su", "lin", "zhou"))
+    buyer = people["zhou"]
     # This office designates a reviewer expressly. Checking freight is not a grant.
     buyer.user.user_permissions.add(
         Permission.objects.get(
@@ -64,6 +64,15 @@ def returned(people, *, live=False):
         )
     )
     intake.configure("SHA-A", enabled=True, model=False, reason="单独的本地虚构练习，不接外部邮箱")
+
+    return now
+
+
+@transaction.atomic
+def returned(people, *, live=False):
+    """Only exercise data. Live uses the real clock, never a production mailbox or an LLM."""
+    now = office(people, live=live)
+    duty, seller, buyer = (people[k] for k in ("su", "lin", "zhou"))
 
     def deliver(subject, text, minutes, packing=False):
         at = now - timedelta(minutes=minutes)

@@ -1,0 +1,213 @@
+# SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
+"""One public UI journey. Only the isolated mail carrier and test clock run outside the UI."""
+
+from base64 import b64decode
+
+from django.test import override_settings
+from playwright.sync_api import expect
+
+from core.models import Event
+from dev.returned import letter, office
+from dev.scenario import clock
+from modules.inquiry.models import Demand, Inquiry
+from modules.mailroom.models import Arrival
+from modules.pricing.models import Draft
+from modules.procurement.models import Selection, RateHelp
+from runtime import intake
+from .test_channel import Folder
+from .test_resume_web import TwoDesks
+
+
+class Inbox(Folder):
+    def fetch(self, uid):
+        return self.items[int(uid) - 1]
+
+    def deliver(self, minute, subject, body, packing=False):
+        at = clock(minute, 24, advance=True)
+        self.items.append((at, b64decode(letter(subject, body, at, packing))))
+        intake.collect("SHA-A", self)
+
+
+@override_settings(GX_MR_RATES=True)
+class ThreeDesks(TwoDesks):
+    def prepare(self):
+        office(self.people)
+        self.box = Inbox()
+        self.box.deliver(
+            "12:10",
+            "询价 LC-184",
+            "PVG 到 FRA。纸质笔记本，15 箱，毛重 120 kg。机场到机场，直达优先。",
+            True,
+        )
+        self.box.deliver("12:11", "询价 LC-185", "另请核对 LC-185，6 箱印刷品，60 kg。")
+        intake.collect("SHA-A", self.box)
+        self.assertFalse(Inquiry.objects.filter(team_id="SHA-A").exists())
+        self.assertEqual(Arrival.objects.count(), 2)
+        return Demand.objects.values().get(reference="LC-185")
+
+    def intake_action(self, p, button, reason):
+        self.button(button, p)
+        p.locator("dialog textarea").fill(reason)
+        self.confirm(p)
+        expect(p.locator("#in-receipt")).to_contain_text("回执")
+
+    def first(self):
+        p = self.duty
+        expect(p.locator(".in-diff")).to_contain_text("120 kg")
+        expect(p.locator(".in-diff")).to_contain_text("125 kg")
+        self.shot("01-conflict", p)
+        self.intake_action(p, "约定复查", "重量不一致，等有权联系人核实")
+        expect(p.locator(".in-next")).to_contain_text("已安排")
+        self.db(
+            lambda: self.box.deliver(
+                "12:12", "Re: LC-184", "确认 LC-184 毛重 125 kg，体积 1.3 m³，2026-12-29 09:00 货好。"
+            )
+        )
+        expect(p.locator(".in-diff")).to_contain_text("已有补件", timeout=13000)
+        p.get_by_label("品名", exact=True).fill("纸质笔记本")
+        p.get_by_label("客户要求", exact=True).fill("直达优先")
+        self.button("选用有值项", p)
+        p.locator("[name=reuse]").check()
+        p.get_by_label("核对依据", exact=True).fill("按客户确认和首封原件，普通项目可沿用")
+        self.button("预览登记", p)
+        expect(p.locator("dialog")).to_contain_text("同时核实 7 项")
+        self.shot("02-invite", p)
+        self.button("确认办理", p)
+        expect(p.locator(".in-times")).to_contain_text("待接 林悦")
+        uid = self.db(lambda: str(Inquiry.objects.get(team_id="SHA-A").pk))
+        self.assertEqual(self.db(lambda: Inquiry.objects.get(pk=uid).owner.name), "苏禾")
+        return uid
+
+    def take_sales(self):
+        p = self.p
+        invite = p.locator(".in-ticket").filter(has_text="LC-184")
+        expect(invite).to_contain_text("待我接手", timeout=13000)
+        invite.click()
+        self.intake_action(p, "接手", "本人跟进，核实客户和服务")
+        expect(self.duty.locator(".in-times")).to_contain_text("主责 林悦", timeout=13000)
+        p.get_by_role("link", name="打开询价", exact=True).click()
+        self.button("核实客户与付款方")
+        self.button("确认办理")
+        self.button("核实客户原话")
+        f = p.locator("dialog [data-review]")
+        expect(f.locator(".verify-row")).to_have_count(1)
+        expect(f).to_contain_text("直达优先")
+        f.locator("[name=d_preference]").select_option("accept")
+        f.locator("[name=transfer_policy]").select_option("prefer_direct")
+        f.locator("[name=reason]").fill("直达是偏好，不能承诺")
+        self.confirm()
+        expect(p.locator(".case-step")).to_contain_text("请同事核价")
+        self.shot("03-sales")
+
+    def ask(self):
+        self.button("请同事核价")
+        self.p.get_by_label("请谁核价").select_option(str(self.people["zhou"].pk))
+        self.confirm()
+
+    def purchase(self, first):
+        buyer = self.review
+        if first:
+            link = buyer.get_by_role("link", name="LC-184 · 待我接手核价")
+        else:
+            link = buyer.get_by_role("link", name="办理核价协助")
+        expect(link).to_be_visible(timeout=10000)
+        link.click()
+        self.reply("接手核价")
+        if first:
+            for phrase in ("C-03", "服务范围不同", "缺安检费"):
+                expect(buyer.locator(".batch")).to_contain_text(phrase)
+            self.shot("04-scope", buyer)
+            for code in ["A-71", "B-29"]:
+                self.button("关联 " + code, buyer)
+                expect(buyer.locator("dialog")).to_contain_text("尚未核价")
+                self.confirm(buyer)
+        for i, (code, amount) in enumerate(
+            zip(["A-71", "B-29"], ["562.50", "627.60"] if first else ["632.50", "706.00"], strict=True)
+        ):
+            self.button("核对 " + code, buyer)
+            expect(buyer.locator('[data-panel="costs"]')).to_contain_text(amount)
+            self.reply("确认核价")
+            expect(buyer.locator(".rate-coverage")).to_contain_text(f"已核 {i + 1}/2")
+            if i == 0:
+                expect(buyer.get_by_role("button", name="交回核价结果")).to_have_count(0)
+        self.shot("05-initial" if first else "08-recheck", buyer)
+        self.reply("交回核价结果", "核对两份，丙服务范围不同且安检费不明")
+        buyer.get_by_role("link", name="查看本票工作", exact=True).click()
+        expect(buyer.locator("h1")).to_contain_text("核价已交回")
+        nxt = self.p.get_by_role("link", name="继续本票办理", exact=True)
+        expect(nxt).to_be_visible(timeout=10000)
+        nxt.click()
+        expect(self.p.locator(".decision-main")).to_contain_text("2 份有效核价")
+
+    def initial_drafts(self):
+        for code, label, price in (("A-71", "甲", "815"), ("B-29", "乙", "860")):
+            self.button("填写 " + code + " 售价")
+            self.p.get_by_label("内部售价（USD）").fill(price)
+            self.button("预览保存")
+            self.button("确认保存" + label + "稿")
+            expect(self.p.get_by_text("已保存，尚未送选", exact=True)).to_be_visible()
+        self.assertEqual(self.db(lambda: Draft.objects.filter(sequence=1).count()), 2)
+        self.shot("06-first-drafts")
+
+    def change(self):
+        p = self.p
+        self.db(
+            lambda: self.box.deliver(
+                "12:21", "更正 LC-184", "仅 LC-184 毛重更正为 245 kg。LC-185 不变。"
+            )
+        )
+        expect(p.locator(".decision-main")).to_contain_text("245 kg", timeout=9000)
+        self.assertEqual(self.db(lambda: Inquiry.objects.get(pk=self.uid).gross_kg), 125)
+        expect(p.locator("[data-choice=send]")).to_have_count(0)
+        self.shot("07-correction")
+        p.get_by_role("link", name="核对待办补件").click()
+        expect(p.locator("#in-edit [name=gross_kg]")).to_have_value("245")
+        p.locator("#in-edit [name=use_gross_kg]").check()
+        p.locator("#in-edit [name=reuse]").check()
+        p.locator("#in-edit textarea").fill("只采信本次毛重")
+        self.button("预览关联")
+        self.button("确认办理")
+        expect(p.locator("#in-receipt")).to_contain_text("回执")
+        p.get_by_role("link", name="打开询价", exact=True).click()
+        expect(p.locator(".case-step")).to_contain_text("请同事核价")
+
+    def results(self):
+        self.assertEqual(self.neighbor, Demand.objects.values().get(reference="LC-185"))
+        self.assertEqual(Arrival.objects.count(), 4)
+        self.assertEqual(RateHelp.objects.filter(job__state="done").count(), 2)
+        self.assertEqual(Event.objects.filter(kind="rate_check").count(), 4)
+        q = Inquiry.objects.get(pk=self.uid)
+        self.assertEqual(
+            (q.owner.name, q.gross_kg, q.due_at, q.replied_at), ("林悦", 245, clock("14:10", 24), None)
+        )
+        d = Draft.objects.get(picked_at__isnull=False)
+        self.assertEqual(
+            (d.picked_by.name, d.sequence, d.snapshot["cost"], d.snapshot["profit"]),
+            ("周明", 2, "706.00", "182.60"),
+        )
+        self.assertEqual(Draft.objects.filter(sequence=1, picked_at=None).count(), 2)
+        self.assertEqual(Selection.objects.get().facts["draft"], str(d.id))
+        self.assertEqual(Event.objects.filter(kind="selection").count(), 1)
+
+    def test_mail_to_one_internal_selection(self):
+        self.neighbor = self.db(self.prepare)
+        self.duty = self.new_page()
+        self.review = self.new_page(390, 844)
+        self.login("su", self.duty)
+        self.login("lin")
+        self.login("zhou", self.review)
+        self.uid = self.first()
+        self.take_sales()
+        self.ask()
+        self.purchase(True)
+        self.initial_drafts()
+        self.change()
+        self.ask()
+        self.purchase(False)
+        self.save("B-29", "乙", "888.60")
+        self.send("乙")
+        self.accept()
+        self.select("乙")
+        expect(self.p.locator(".decision-status")).to_contain_text("尚未回复客户")
+        self.shot("09-selection")
+        self.db(self.results)
