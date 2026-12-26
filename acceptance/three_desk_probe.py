@@ -138,6 +138,7 @@ class ThreeDesks(TwoDesks):
         expect(nxt).to_be_visible(timeout=10000)
         nxt.click()
         expect(self.p.locator(".decision-main")).to_contain_text("2 份有效核价")
+        expect(self.p.locator(".decision-status")).to_contain_text("丙服务范围不同且安检费不明")
 
     def initial_drafts(self):
         for code, label, price in (("A-71", "甲", "815"), ("B-29", "乙", "860")):
@@ -151,6 +152,7 @@ class ThreeDesks(TwoDesks):
 
     def change(self):
         p = self.p
+        self.button("继续调整")
         self.db(
             lambda: self.box.deliver(
                 "12:21", "更正 LC-184", "仅 LC-184 毛重更正为 245 kg。LC-185 不变。"
@@ -159,6 +161,9 @@ class ThreeDesks(TwoDesks):
         expect(p.locator(".decision-main")).to_contain_text("245 kg", timeout=9000)
         self.assertEqual(self.db(lambda: Inquiry.objects.get(pk=self.uid).gross_kg), 125)
         expect(p.locator("[data-choice=send]")).to_have_count(0)
+        impact = p.locator(".weight-impact")
+        for text in ("第 1 版暂停", "增加 70.00", "增加 78.40", "计费 245 kg", "仍需重新核价"):
+            expect(impact).to_contain_text(text)
         self.shot("07-correction")
         p.get_by_role("link", name="核对待办补件").click()
         expect(p.locator("#in-edit [name=gross_kg]")).to_have_value("245")

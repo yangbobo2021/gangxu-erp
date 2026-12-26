@@ -12,10 +12,7 @@ from modules.parties import api as parties
 from modules.procurement import api as procurement
 
 
-def _estimate(a, pk):
-    require(pk, "请先指定询价。")
-    q = inquiry.read(a, pk)
-    docs = mail.rows(a, pk)
+def _party(a, q, docs):
     party = parties.state(a, q, docs)
     sources = {d["id"]: d for d in docs}
     party["amendments_valid"] = all(
@@ -23,8 +20,31 @@ def _estimate(a, pk):
         for v in q["checks"].values()
         if v.get("amendment")
     )
+    return party
+
+
+def _estimate(a, pk):
+    require(pk, "请先指定询价。")
+    q = inquiry.read(a, pk)
+    docs = mail.rows(a, pk)
+    party = _party(a, q, docs)
     rates = procurement.compare(a, q, party, docs)
     return q, docs, party, rates
+
+
+def weight_impacts(a, current, priced, change):
+    """Compare one proposed change against the exact, still applicable returned checks."""
+    if not change:
+        return {}
+    value, sender = change
+    q, docs, _, _ = priced
+    prior = current["delivery"]["basis"]
+    if q["basis"] != prior + 1:
+        return {}
+    party = _party(a, q, docs)
+    if party["sender"] != sender or "amend" not in party["roles"]:
+        return {}
+    return procurement.weight_impacts(a, q, party, docs, current["checks"], prior, value)
 
 
 def evaluate(a, pk):

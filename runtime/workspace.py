@@ -224,9 +224,12 @@ def board(a, body):
             desk["trial"] = pricing.trial(rate["cost"], w["sale"], rate["current"] or rate["previous"])
     pending = None
     if current["seller"] and any(h.get("intake") for h in facts["q"]["holds"]):
+        demand = inbox.related(a, uid)
+        change = inbox.weight_change(a, demand, facts["q"], facts.get("pending")) if demand else None
         pending = dict(
-            item=inbox.related(a, uid),
+            item=demand,
             quote=facts.get("pending", {}).get("quote"),
+            cost_changes=buying.weight_impacts(a, current, prices(a, uid), change),
         )
     return dict(
         items=menu,

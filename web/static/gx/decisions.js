@@ -38,7 +38,7 @@ function summary(d){
     <span>${icon("plane",17)} ${d.route.replace("-"," → ")}</span>
     <b>${d.customer}</b> · ${d.reference} · ${d.service}</div>
     <div class="decision-quantity">${before&&+before.gross_kg!==+d.gross_kg?h`<del>${+before.gross_kg} kg</del> → `:null}<strong>${+d.gross_kg} kg</strong>
-    ${action("改重原文","origin","text","","file")}</div></div>`;
+    ${action(before&&+before.gross_kg!==+d.gross_kg?"改重原文":"客户原件","origin","text","","file")}</div></div>`;
 }
 
 const pending=s=>s.q.holds.length>0||s.q.missing.length>0;
@@ -50,6 +50,22 @@ function rateTitle(s){
   return w.pending_id===s.actor?"待我接手核价":"等待"+w.pending+"接手核价";
 }
 
+function affected(s){
+  if(!s.pending||!s.item.seller)return;
+  const d=s.item,impacts=s.pending.cost_changes;
+  return h`<div class="weight-impact">
+    <b>上次交回的核价 · 暂不能沿用</b>
+    ${d.checks.map(c=>{
+      const prior=d.options.find(o=>o.link===c.link)?.previous;
+      const estimate=impacts[c.link];
+      return h`<p><strong>${c.code}</strong>${prior?.version_basis===d.delivery.basis?" · 第 "+prior.sequence+" 版暂停":""}
+        ${estimate?h`<br>采购成本 USD ${usd(c.cost)} → 约 ${usd(estimate.cost)}，${delta(estimate.delta)}（计费 ${estimate.charged} kg）`:
+          " · 条件待复核，不估差额"}</p>`;
+    })}
+    ${Object.keys(impacts).length?h`<p>仅假设按补件改重，其他条件不变。差额只供核对，采信后仍需重新核价。</p>`:null}
+  </div>`;
+}
+
 function nextStep(s){
   const d=s.item;
   if(pending(s)){
@@ -59,6 +75,7 @@ function nextStep(s){
       <b>${d.owner} 跟进 · ${[...fields].map(k=>columns[k]||k).join("、")}待核</b>
       <p>${s.q.checks.gross_kg?"上次核定 "+Number(s.q.checks.gross_kg.value)+" kg。":""}相关报价暂停。</p>
       ${s.pending?.quote?h`<p>补件原话，尚未采信</p><blockquote>${s.pending.quote}</blockquote>`:null}
+      ${affected(s)}
       ${d.seller?h`<a href="${source}">${s.q.holds.length?"核对待办补件":"重新核实要求"}</a>`:null}
     </section>`;
   }
@@ -93,6 +110,7 @@ function receipt(s){
       <p>${d.preference} · ${d.owner} 对客</p></section>
       <section class="${good.length?"ok":""}"><b>${good.length&&!d.rate_work?"":"上次 · "}${d.checker} 已交回核价</b>
       <p>${day(d.checked_at)}　${good.length} 份当前有效</p>
+      ${d.delivery.reason?h`<p>核价人交回说明 · ${d.delivery.reason}</p>`:null}
       ${action("查看核价回执","evidence","text","","file")}</section>
       <section class="${d.state==="selected"&&!activeRate(d)?"ok":""}"><b>${activeRate(d)?rateTitle(s):d.rate_work?.state==="returned"&&!d.seller?"本轮核价已退回":stateText[d.state]}</b>
       <p>${d.review&&["offered","accepted"].includes(d.review.state)?d.review.owner+" 负责选稿跟进":d.seller?"由你跟进客户":"对客销售 · "+d.owner}</p>
@@ -441,7 +459,7 @@ async function reload(s,reveal=false){
 
 // Keep a waiting person informed. Never replace a form, a pending confirmation or an open source.
 function canWatch(s){
-  return app===s&&!document.hidden&&!s.dirty&&!s.conflict&&(s.editor||!s.comparing)&&
+  return app===s&&!document.hidden&&!s.dirty&&!s.conflict&&
     !$("#sheet[open]")&&!$(".decision-main details[open]");
 }
 function showRemote(s,data){
@@ -492,7 +510,10 @@ async function watch(s){
     const changed=JSON.stringify(data.item)!==JSON.stringify(s.item)||data.desk.revision!==s.desk.revision||
       data.desk.basis!==s.desk.basis;
     if(s.editor)showRemote(s,data);
-    else if(changed)install(s,data);
+    else if(changed){
+      if(!editable(data.item))s.comparing=false;
+      install(s,data);
+    }
     s.at=data.at;
     const clock=$(".decision-bread>div:last-child span");
     if(clock)clock.textContent="上海　"+day(s.at);
@@ -522,6 +543,7 @@ async function choose(s,key,id){
     case "origin":return origin(s);
     case "evidence":return modal("核价交回 · "+d.checker,h`<div class="decision-proof">
        <p>${day(d.checked_at)}　当前计费条件按本票最新确认结果判断。</p>
+       ${d.delivery.reason?h`<p>核价人交回说明 · ${d.delivery.reason}</p>`:null}
        ${d.checks.map(c=>originals(s,c))}
        <small>交回回执 ${d.receipt}</small></div>`);
     case "recover":{

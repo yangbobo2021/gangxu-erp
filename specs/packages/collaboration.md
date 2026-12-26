@@ -143,6 +143,10 @@
 
 当经办人办理协助核价时，工作项应从当次范围 [[collaboration-37](#collaboration-37)] 指向可关联的原件 [[procurement-16](procurement.md#procurement-16)]、仍待本人核对的回价或确切阻断，正式交回后让销售从同票进入定价 [[collaboration-25](#collaboration-25)]。
 
+### collaboration-53
+
+当对客主责核对待采信的改重原话 [[collaboration-39](#collaboration-39)] 时，工作项应列明暂停的核价与对应稿件，仅在单一同票重量、授权、原核价和新旧适用条件均可核对时，按原计价口径 [[procurement-1](procurement.md#procurement-1)] 展示有条件的成本差额，禁止据此恢复旧稿或替代新核价。
+
 ## 验证
 
 ### collaboration-12
@@ -216,3 +220,7 @@
 ### collaboration-52
 
 当同一票遇到重复到件、拒接、部分退回、复查超时或撤权时，集成验收应核对各人的继续入口 [[collaboration-48](#collaboration-48)]、唯一责任 [[collaboration-3](#collaboration-3)]、交付缺口 [[collaboration-38](#collaboration-38)] 和各次检查的实际结果 [[collaboration-4](#collaboration-4)]。
+
+### collaboration-54
+
+当补件只改重量、同时修改其他条件或超出适用档时，集成验收应核对有条件差额的可见范围和缺口 [[collaboration-53](#collaboration-53)]，对照正式重量、回执和未改稿件。

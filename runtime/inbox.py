@@ -3,6 +3,8 @@
 
 import re
 
+from pydantic import TypeAdapter, ValidationError
+
 from core import jobs, mandates
 from core.contracts import (
     Action,
@@ -443,6 +445,34 @@ def registration(a, q, docs):
             if key in missing and link:
                 grouped.setdefault(link, []).append(key)
     return {"intake_id": str(row.pk), "unverified": grouped}
+
+
+def weight_change(a, uid, q, origin):
+    """Only the single, scoped body measurement visible to the responsible seller."""
+    if not origin or len(q["holds"]) != 1 or q["missing"] or q["owner_id"] != a.id:
+        return None
+    (item,) = rows(a, uid)
+    draft = item["draft"]
+    kg = draft["suggestions"].get("gross_kg")
+    if (
+        item["available"] != [origin["id"]]
+        or item["pending_count"] != 1
+        or item["issues"]
+        or draft["issues"]
+        or not kg
+        or kg["source"] != "body"
+        or kg["document"] != origin["id"]
+        or kg["quote"] not in origin["quote"]
+    ):
+        return None
+    doc = next(m for m in item["materials"] if m["document"] == origin["id"])
+    if adoption.outstanding(doc, q, {}) != ["gross_kg"]:
+        return None
+    try:
+        value = TypeAdapter(inquiry.Weight).validate_python(kg["value"])
+    except ValidationError:
+        return None
+    return value, doc["sender"]
 
 
 def pending_origin(item, q, document):

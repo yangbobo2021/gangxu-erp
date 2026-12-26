@@ -6,9 +6,12 @@ from django.test import TestCase, override_settings
 from core.access import principal
 from core.contracts import Problem
 from dev.journey import row
+from dev.returned import letter, returned
 from dev.scenario import act, clock, seed
 from modules.inquiry.models import Inquiry
 from modules.mailroom.models import Arrival
+from modules.pricing.models import Draft
+from modules.procurement.models import RateCheck
 from runtime import intake, tracking, workspace
 from .test_adopt import Timeline, edit, manual, pair
 from .test_channel import message
@@ -136,3 +139,48 @@ class DutyToSales(TestCase):
         self.assertEqual(linked["rates"][0]["sha"], first["sha"])
         self.assertFalse(linked["rates"][0]["checked"])
         self.assertEqual(linked["coverage"]["done"], 0)
+
+
+@override_settings(GX_MR_RATES=True)
+class SuspendedCost(TestCase):
+    def setUp(self):
+        self.people = seed({})
+        self.uid = returned(self.people)
+        self.original = list(Draft.objects.order_by("id").values())
+        self.checks = list(RateCheck.objects.order_by("id").values())
+
+    def change(self, text, minute="12:17"):
+        at = clock(minute, 24, advance=True)
+        act(
+            self.people["su"],
+            "intake.import",
+            dict(
+                message=letter("更正 LC-184", text, at),
+                received_at=at.isoformat(),
+                reason="收到客户补件",
+            ),
+        )
+        view = screen(self.people["lin"], workspace.board, inquiry=self.uid)
+        self.assertEqual(view["q"]["gross_kg"], "245.000")
+        self.assertFalse(any(o["verified"] or o["current"] for o in view["item"]["options"]))
+        self.assertEqual(self.original, list(Draft.objects.order_by("id").values()))
+        self.assertEqual(self.checks, list(RateCheck.objects.order_by("id").values()))
+        costs = view["pending"]["cost_changes"]
+        return {c["code"]: costs[c["link"]] for c in view["item"]["checks"] if c["link"] in costs}
+
+    def test_cost_is_conditional_private_and_withdrawn_on_another_pending_letter(self):
+        self.assertEqual(
+            self.change("仅 LC-184 毛重更正为 255 kg。LC-185 不变。"),
+            {
+                "A-71": dict(charged=255, cost="657.50", delta="25.00"),
+                "B-29": dict(charged=255, cost="734.00", delta="28.00"),
+            },
+        )
+        self.assertIsNone(screen(self.people["zhou"], workspace.board, inquiry=self.uid)["pending"])
+        self.assertEqual(self.change("LC-184 毛重改为 256 kg。", "12:18"), {})
+
+    def test_two_changed_fields_cannot_be_reduced_to_weight(self):
+        self.assertEqual(self.change("LC-184 毛重改为 255 kg，件数改为 19 箱。"), {})
+
+    def test_no_amount_outside_the_supplier_bracket(self):
+        self.assertEqual(self.change("LC-184 毛重改为 9999 kg。"), {})

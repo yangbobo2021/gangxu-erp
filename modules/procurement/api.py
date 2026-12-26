@@ -1,5 +1,6 @@
 # SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 from collections import Counter
+from decimal import Decimal
 import hashlib
 import json
 from uuid import UUID
@@ -165,6 +166,32 @@ def compare(a, q, party, docs):
             }
         )
     return rows
+
+
+def weight_impacts(a, q, party, docs, checks, prior, weight):
+    """Read only. Expose amounts, never new bindings, usable checks or approvals."""
+    old = q | {"basis": prior, "holds": []}
+    changed = old | {"gross_kg": weight}
+    by_link = {c["link"]: c for c in checks}
+    amounts = {}
+    for rate in compare(a, old, party, docs):
+        c = by_link.get(rate["link"])
+        if (
+            not c
+            or not rate["checked"]
+            or c["binding"] != rate["binding"]
+            or c["version"] != rate["check_version"]
+            or c["cost"] != rate["cost"]
+        ):
+            continue
+        after = calculate(changed, party, rate)
+        if after["eligible"]:
+            amounts[c["link"]] = dict(
+                charged=after["chargeable"],
+                cost=after["cost"],
+                delta=f"{Decimal(after['cost']) - Decimal(c['cost']):.2f}",
+            )
+    return amounts
 
 
 def _plan(a, p, q, offer, model, identifier, kind, title, *, replace_checker=False):

@@ -83,8 +83,8 @@ export function handoff(s){
     ${row&&s.coverage&&row.owner_id===s.me.id&&!stale(row)?candidates(s):null}
     ${!row&&s.help[0]?.state==="done"&&s.review_state&&!canAsk?h`<div class="case-step">
       <div><h2>${s.help[0].owner} 已交回核价</h2>
-        <p>${s.q.owner_id===s.me.id?"请核对每份成本，保存内部稿后再决定是否送选。":"对客和定价由 "+s.q.owner+" 负责。新的委托会在我的工作中更新。"}</p></div>
-      <a class="review-link" href="/decisions/${s.q.id}">${s.q.owner_id===s.me.id?"查看核价并定价":"查看本票工作"}</a>
+        <p>${s.review_log?"请查看本票的送选进度、办理回执与下一位负责人。":s.q.owner_id===s.me.id?"请核对每份成本，保存内部稿后再决定是否送选。":"对客和定价由 "+s.q.owner+" 负责。新的委托会在我的工作中更新。"}</p></div>
+      <a class="review-link" href="/decisions/${s.q.id}">${s.q.owner_id===s.me.id&&!s.review_log?"查看核价并定价":"查看本票工作"}</a>
     </div>`:null}
     ${lines.length>1?h`<details class="past-rates"><summary>此前的核价协助 · ${lines.length-1} 次</summary>${lines.slice(1)}</details>`:null}
   </section>`;
