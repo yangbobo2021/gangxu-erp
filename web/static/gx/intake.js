@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 import {h,$,api,icon,modal,notify,stamp,facts,suggestedTime} from "./ui.js";
-import {cmd,layout,coverage,queue,letters,people,label,text,log,followUp} from "./intake-view.js";
+import {cmd,layout,coverage,queue,letters,people,label,text,log,followUp,excerpts} from "./intake-view.js";
 
 let s, timer, generation=0, staged;
 const objectURLs=[];
@@ -359,6 +359,7 @@ async function click(action,key){
       break;
     case "fields":
       focusPanel("draft");
+      if(!d.issues.length)$("#in-edit")?.scrollIntoView({block:"start"});
       break;
     case "read":
       showLetter(Number(key),null);
@@ -368,7 +369,7 @@ async function click(action,key){
       $(".in-scroll").scrollTop=0;
       break;
     case "details":
-      focusPanel("mail");
+      focusPanel(s.mode==="draft"?"draft":"mail");
       break;
     case "mode":
       if(["mail","draft"].includes(key)&&s.item)focusPanel(key);
@@ -399,6 +400,30 @@ async function click(action,key){
       const same=o=>o.document===id&&o.source===src&&o.field===key&&!o.prior;
       const opt=d.draft.options.find(o=>same(o)&&o.value===$("#in-edit").elements[key].value)||d.draft.options.find(same);
       showLetter(d.materials.findIndex(m=>m.document===id),opt||{source:src});
+      break;
+    }
+    case "excerpt":{
+      const items=excerpts(d);
+      modal("从原文选择"+label(key),h`<section class="in-phrases">
+        <p>点选客户原话，会填入${label(key)}并标明来源。请连同上下文核实，确认前可以修改。</p>
+        ${items.map((item,i)=>h`<div>
+          <b>${item.index===0?"首封":"补件 "+(item.index+1)} · 邮件正文</b>
+          <p>${item.body}</p>
+          ${item.pieces.map((part,j)=>cmd("use-excerpt",part,key+"/"+i+"/"+j))}
+        </div>`)}
+      </section>`);
+      break;
+    }
+    case "use-excerpt":{
+      const [k,i,j]=key.split("/"), item=excerpts(d)[i];
+      if(!$("#in-new").hidden)return notify("来件已经更新，请先关闭并重新核对。");
+      const f=$("#in-edit"), input=f.elements[k], source=f.elements["src_"+k];
+      source.value=item.document+":body";
+      if(!source.value)throw new Error("原件位置已变化，请重新核对。");
+      input.value=item.pieces[j];
+      input.dispatchEvent(new Event("input",{bubbles:true}));
+      $("#sheet").close();
+      input.focus();
       break;
     }
     case "check-all":{

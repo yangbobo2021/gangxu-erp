@@ -124,6 +124,12 @@
 .in-diff .in-small{color:#84521b}
 .in-scope,.in-progress{font-size:13px;color:#22584e}
 .in-note{margin:8px 0}
+#in-edit{scroll-margin-top:68px}
+.in-field .in-pick{grid-column:2/-1;justify-self:start;font-size:12px;color:var(--sea);background:#edf8f2;border:1px solid #c4e3d2;padding:5px 10px;min-height:31px;margin-bottom:5px}
+.in-field:has(.in-pick) .in-value input:placeholder-shown{border-color:#bd853c;background:#fffaf2}
+.in-phrases>div{margin-top:16px;border-top:1px solid var(--line);padding-top:14px}
+.in-phrases p{white-space:pre-line;line-height:1.7}
+.in-phrases button{margin:5px 7px 0 0;max-width:100%;white-space:normal;overflow-wrap:anywhere;color:var(--sea)}
 #in-edit>label,.in-form label{margin-top:14px}
 .in-field{display:grid;grid-template-columns:86px minmax(0,1fr) 118px;gap:7px;align-items:center;margin:8px 0}
 .in-field small{grid-column:2/-1}
@@ -165,6 +171,10 @@
 .in-refresh p{margin:5px 0}
 .in-switch,.in-mobile-log{display:none}
 
+@media(min-width:921px){
+ .in-scroll{container-type:size}
+ .in-mails{position:sticky;top:0;align-self:start;max-height:100cqh;overflow-y:auto}
+}
 @media(max-width:1230px){
  .in-bar{padding:0 16px;gap:20px}
  .in-shell{padding:0 12px 12px;gap:10px;grid-template-columns:222px minmax(0,1fr)}
@@ -202,6 +212,7 @@
  .in-main,.in-panels,.in-mails,.in-review{overflow:visible;border-left:none;scrollbar-gutter:auto}
  .in-mobile-log{padding:0 14px}
  .in-panel-head{position:static}
+ .in-field .in-pick{min-height:40px;font-size:13px}
  .in-field{grid-template-columns:90px minmax(0,1fr) 136px}
  .in-case{border-radius:12px 12px 0 0}
  .in-status,.in-tools,.in-toolbar{flex-wrap:wrap}

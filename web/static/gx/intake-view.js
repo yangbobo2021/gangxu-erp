@@ -117,6 +117,7 @@ function direction(s,stage){
   const tell=(state,title,body,actions,impact)=>h`<section class="in-next" aria-label="当前办理">
     <div class="in-choice">
       <span class="in-phase">${state}</span>
+      ${d.materials.some(m=>m.status==="pending"&&m.reading?.state==="unknown")?h`<p class="in-amber">自动读取结果不明。请按原件核实，避免重复调用。</p>`:null}
       <h2>${title}</h2>
       ${body}
       ${impact?h`<p class="in-outcome">${impact}</p>`:null}
@@ -284,6 +285,15 @@ function differences(d,editable,brief=false){
     })}</section>`);
 }
 
+// Offer literal slices in source order. Only the person choosing one assigns it a meaning.
+export function excerpts(d){
+  return d.materials.flatMap((m,index)=>{
+    if(!m.intact||m.sealed||!d.available.includes(m.document)||!m.excerpt)return [];
+    const pieces=m.excerpt.split(/[，,。；;！？\n]/u).map(x=>x.trim()).filter(x=>x&&x.length<=240&&m.original_body.includes(x));
+    return pieces.length&&pieces.length<=30?[{document:m.document,index,pieces,body:m.excerpt}]:[];
+  });
+}
+
 function fieldRow(d,k){
   const picked=d.draft.suggestions[k],value=picked?.value||"", review=picked?.reviewed;
   const locations=d.materials.flatMap((m,index)=>m.sealed||m.status!=="pending"?[]:
@@ -298,6 +308,7 @@ function fieldRow(d,k){
     <div class="in-reference">
       <select name="src_${k}" aria-label="${label(k)}依据">${locations.map(l=>h`<option value="${l.value}" title="${l.full}" ${selected===l.value?"selected":""}>${l.title}</option>`)}</select>
       ${cmd("field",review?"已核":"定位",k,"in-small")}</div>
+    ${["cargo","preference"].includes(k)&&!value&&excerpts(d).length?cmd("excerpt","从原文选择"+label(k),k,"in-pick","file"):null}
     ${d.current?h`<small>原值　${text(k,String(d.current[k]??""))}</small>`:null}
   </div>`;
 }
@@ -310,7 +321,7 @@ function review(s){
   const editable=d.available.length&&d.purpose==="inquiry"&&(mine||s.me.role==="lead");
   const attention=d.issues;
   const notices=Array.from(new Set(states.filter(r=>!["ready","running","queued","off"].includes(r.state)).map(r=>r.detail)));
-  return h`<div class="in-panel-head"><h3>${icon("spark",17)} ${d.purpose!=="inquiry"?"待核事项":d.inquiry?"补件与变更":"询价草稿"}</h3>
+  return h`<div class="in-panel-head"><h3>${icon("file",17)} ${d.purpose!=="inquiry"?"待核事项":d.inquiry?d.pending_count?"核对变更":"登记内容":"核对登记内容"}</h3>
     <span class="in-pill">${running?"提取中":used?used.usage.model:d.inquiry&&!d.pending_count?"已关联":"人工核对"}</span></div>
     <div class="in-pad in-review-body">
       ${running?h`<p class="in-progress" role="status">已保存原件，后台正在提取。可以先手办。</p>`:null}
@@ -334,16 +345,16 @@ function editor(s){
     ${d.inquiry?h`<section class="in-scope"><strong>本次关联</strong>
       ${d.materials.map((doc,i)=>doc.status==="pending"&&!doc.sealed?h`<label class="in-check"><input type="checkbox" name="original" value="${doc.document}" ${d.available.length===1?"checked":""}>${number(i)} · ${doc.subject}</label>`:null)}
       <small>只修改勾选的字段。暂停指令只关联原件，不勾选字段。收到明确恢复来件后关联，再到原件页单独核实恢复。</small></section>`:null}
-    ${!d.inquiry&&d.available.length>1?h`<p class="in-field-tip">首封与补件一起核实。手填时请确认右侧依据指向对应原话。</p>`:null}
-    <div class="in-flex in-note"><span>${d.inquiry?"逐项选择要修改的值":"勾选已核实的字段"}</span>
+    ${!d.inquiry&&d.available.length>1?h`<p class="in-field-tip">首封和补件一起核对。缺少品名或客户要求时，可从原文点选。</p>`:null}
+    <div class="in-flex in-note"><span>${d.inquiry?"只勾选本次要更改的内容":"勾选你已核实的内容"}</span>
       ${cmd("check-all","选用有值项","","in-small")}</div>
     ${Object.keys(d.draft.labels).map(k=>fieldRow(d,k))}
     ${!d.inquiry?h`<label>确认登记后派给<select name="assignee">
       <option value="">由当前主责继续跟进</option>
       ${people(s,d.pending_id||d.recommend.id)}</select></label>`:null}
     <label class="in-check in-use"><input type="checkbox" name="reuse">已核实的普通字段同时用于本票核价</label>
-    <small>仅限本次勾选且有原文支持的字段。不勾选时由后续经办人逐项核实。客户、付款与中转要求另核。</small>
-    <label>核对依据<textarea name="reason" rows="2" maxlength="240" placeholder="说明核对过程，以及手改或退回的原因" required></textarea></label>
+    <small>勾选后，销售核算运费时可以沿用已核实的货物和运输资料。否则销售要逐项再核。客户、付款方和中转要求仍要单独确认。</small>
+    <label>核对依据<textarea name="reason" rows="2" maxlength="240" placeholder="${d.inquiry?"说明这次改了什么、依据哪一份补件":"说明按哪封来信核对，遇到差异时以什么为准"}" required></textarea></label>
     <div class="in-inline" role="alert"></div>
     <div class="in-bottom"><button type="submit" name="method" value="partial">保存部分核对</button>
       ${!d.inquiry&&conflicts(d).length?h`<span class="in-amber">澄清后才能登记</span>`:h`<button class="primary" type="submit" name="method" value="confirm">${d.inquiry?"预览关联":"预览登记"} ${icon("chevron",15)}</button>`}</div>
