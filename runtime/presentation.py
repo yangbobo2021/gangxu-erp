@@ -13,7 +13,7 @@ from pydantic import AliasChoices, Field, StringConstraints, field_validator, mo
 from pydantic.json_schema import SkipJsonSchema
 
 from core.agent import Skill
-from core.contracts import SELL, LEAD, Input, Text, Version, allowed, found, require
+from core.contracts import SELL, LEAD, Input, Problem, Text, Version, allowed, found, require
 
 Tab = Literal["summary", "compare", "sources", "drafts", "history"]
 Task = Literal[
@@ -376,14 +376,30 @@ def code_token(code):
     return re.compile(r"(?<![a-z0-9_-])" + re.escape(code) + r"(?![a-z0-9_-])", re.I)
 
 
+VENDOR_LABELS = {"A": "甲", "B": "乙", "C": "丙"}
+
+
 def aliases(rows):
     """Training vendors A/B/C keep their designation irrespective of the visible row order."""
     labels = {}
-    for letter, label in zip("ABC", "甲乙丙", strict=True):
+    for letter, label in VENDOR_LABELS.items():
         matches = [r for r in rows if r["code"].startswith(letter + "-")]
         if len(matches) == 1 and "待核供应商及报价号" not in matches[0]["issues"]:
             labels[label] = matches[0]["code"]
     return labels
+
+
+def offer_names(rows):
+    """Use the whole authorized set, never a sort position or a filtered subset."""
+    shorthand = {code: label for label, code in aliases(rows).items()}
+    return {
+        r["link"]: dict(
+            label=shorthand.get(r["code"], r["code"]),
+            supplier=r["supplier"],
+            link_version=r["link_version"],
+        )
+        for r in rows
+    }
 
 
 def named_rates(text, rows):
@@ -576,6 +592,17 @@ def decide(a, facts, request, plan, prior):
         )
     held = prior.get("working") if prior else None
     rows = facts["rates"]
+    if tasks & {"compare", "arrange", "prefill", "changes", "open", "owner"}:
+        question = request["question"]
+        mentioned = set(question) & set(VENDOR_LABELS.values())
+        codes = re.findall(r"(?<![\w-])([A-Za-z]+-\d+)(?![A-Za-z0-9_-])", question, re.ASCII)
+        unresolved = any(
+            code.upper() != reference.upper()
+            and sum(r["code"].upper() == code.upper() for r in rows) != 1
+            for code in codes
+        )
+        if unresolved or mentioned - aliases(rows).keys():
+            raise Problem(code="rate_reference")
     restriction = plan.row_filter
     scope, ignored_filter = comparison_scope(request["question"], plan)
     matching = [r for r in rows if scope == "all" or r["eligible"] == (scope == "eligible")]

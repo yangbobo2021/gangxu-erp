@@ -15,7 +15,8 @@ export function reviewLink(s){
   return h`<a class="review-link" href="/decisions/${s.q.id}">${label}</a>`;
 }
 const edition=(o,d)=>o.label+"第 "+d.sequence+" 版";
-const match=(d,r)=>d.options.find(o=>o.link===r.scope.link)||{...r.scope,label:r.scope.code,supplier:"送选时记录"};
+// Never relabel a handoff from today's list. Older handoffs recorded the code only.
+const match=(d,r)=>({label:r.scope.code,supplier:"送选时记录",...r.scope});
 const terms=d=>d.transfer==="缺直飞证明"?"直飞未证实，不能向客户承诺直飞。":d.transfer==="需要中转"?"该方案需要中转，不能承诺直飞。":d.transfer;
 const back=()=>action("返回修改","revise");
 const confirm=label=>action(label,"commit","primary","","check");

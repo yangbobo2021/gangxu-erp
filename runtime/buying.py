@@ -62,10 +62,13 @@ def review_inputs(a, uid, facts=None):
 
 
 def submit(a, p):
+    from .presentation import offer_names
     from .tracking import reply_deadline
 
-    q, drafts, h = review_inputs(a, p.id)
-    return procurement.reviews.submit(a, p, q, drafts, h, reply_deadline(q))
+    facts = evaluate(a, p.id)
+    q, drafts, h = review_inputs(a, p.id, facts)
+    name = found(offer_names(facts[2]).get(str(p.link)))
+    return procurement.reviews.submit(a, p, q, drafts, h, reply_deadline(q), name)
 
 
 def answer(a, p):

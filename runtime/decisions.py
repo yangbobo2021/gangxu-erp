@@ -7,6 +7,7 @@ from modules.pricing import api as pricing
 from modules.inquiry import api as inquiry
 from modules.procurement.api import helpdesk, chosen, reviews
 from . import buying, tracking
+from .presentation import offer_names
 
 
 def assignments(a, pk=None):
@@ -50,7 +51,8 @@ def compact(draft):
 
 def options(q, offers, h, drafts):
     results = []
-    for index, r in enumerate(sorted(offers, key=lambda o: o["code"])):
+    names = offer_names(offers)
+    for r in sorted(offers, key=lambda o: (o["code"], o["link"])):
         c = helpdesk.verified(h, q, r["link"], r["binding"], r["check_version"])
         verified = bool(c and r["checked"])
         prior = [d for d in drafts if d["link"] == r["link"]]
@@ -59,9 +61,8 @@ def options(q, offers, h, drafts):
         base = current or previous
         results.append(
             dict(
-                label="甲乙丙丁戊己庚辛壬癸"[index] if index < 10 else r["code"],
+                **names[r["link"]],
                 code=r["code"],
-                supplier=r["supplier"],
                 link=r["link"],
                 days=r["days"],
                 transfer=r["transfer"],

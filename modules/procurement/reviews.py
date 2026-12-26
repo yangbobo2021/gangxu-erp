@@ -169,7 +169,7 @@ def _bound(a, q, drafts, h, draft):
     )
 
 
-def submit(a, p, q, drafts, h, deadline):
+def submit(a, p, q, drafts, h, deadline, name):
     allowed(a.id == q["owner_id"] and a.id != p.to)
     require(accepting(), "维护期间暂停新送选。可保留稿件或继续办理在途送选。")
     require(p.version == q["version"])
@@ -192,6 +192,7 @@ def submit(a, p, q, drafts, h, deadline):
         and (not deadline or p.due_at < datetime.fromisoformat(deadline)),
         "交回时间须在当前时刻之后，并早于稿件失效和客户回复期限。",
     )
+    scope.update(name)
     scope.update(
         requester_version=requester.version, reviewer_version=target.version, grant=target.grant_id
     )
