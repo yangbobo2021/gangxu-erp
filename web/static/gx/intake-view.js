@@ -52,9 +52,8 @@ export function layout(s){
       <button data-act="logout" class="icon-button" aria-label="退出登录">${icon("exit")}</button></div>
     </header>
     <div class="in-toolbar"><div class="in-heading"><h1>收件工作台</h1><span class="in-caption">上海时间</span></div><div id="mail-status">${coverage(s.coverage)}</div>
-      <div class="in-tools"><button type="button" class="launch" data-w="open">${icon("spark")} 我的助理</button>${cmd("refresh","刷新","","","sync")}${me.actions.includes("intake.import")?cmd("import","补入原信","","","plus"):null}</div>
+      <div class="in-tools"><button type="button" class="launch" data-w="open">${icon("spark")} 我的助理</button><span id="in-new" role="status" hidden><span>有更新，请复核原件</span>${cmd("refresh","重新核对")}</span>${cmd("refresh","刷新","","","sync")}${me.actions.includes("intake.import")?cmd("import","补入原信","","","plus"):null}</div>
     </div>
-    <section id="in-new" role="status" hidden>有新来件或依据变化，当前输入已保留。${cmd("refresh","重新核对")}</section>
     <div class="in-switch">${[["queue","事项"],["mail","原件"],["draft","核对"],["log","记录"]].map(([key,title])=>cmd("mode",title,key,key===s.mode?"current":""))}</div>
     <div class="in-shell">
       <aside class="in-side" aria-label="收件事项">
@@ -90,7 +89,7 @@ function direction(s){
     if(!d.available.length||d.issues.length)return tell("先核对来件限制",d.next_step+"。未解决前保留待核。");
     if(d.inquiry)return tell("核对本次变更","只选本票原件和确实改变的字段。用于核价须另勾选，确认前保留原值。");
     const missing=d.draft.missing.map(label);
-    return tell("核实后登记询价", (missing.length?"请对照原件补齐"+missing.join("、")+"。":"请核实有值项和原文位置。")+
+    return tell("核实后登记询价", (missing.length?"请对照原件核实并补齐"+missing.join("、")+"。":"请核实有值项和原文位置。")+
       "勾选核价沿用范围并确认接手人，未接手前由你负责。");
   }
   if(d.inquiry)return tell("已登记 · 你负责跟进",

@@ -52,6 +52,66 @@ class ThreeDesks(TwoDesks):
         self.confirm(p)
         expect(p.locator("#in-receipt")).to_contain_text("回执")
 
+    def test_clarification_during_local_edits_reopens_without_stale_consent(self):
+        self.db(self.prepare)
+        self.login("su")
+        p = self.p
+        self.intake_action(p, "约定复查", "保留冲突，等本票澄清")
+        p.get_by_label("品名", exact=True).fill("纸质笔记本")
+        p.get_by_label("客户要求", exact=True).fill("直达优先")
+        p.get_by_label("毛重", exact=True).fill("120")
+        p.locator("[name=reuse]").check()
+        reason = p.get_by_label("核对依据", exact=True)
+        reason.fill("只看了第一封")
+        before = reason.bounding_box()["y"]
+        self.db(
+            lambda: self.box.deliver(
+                "12:12", "Re: LC-184", "确认 LC-184 毛重 125 kg，体积 1.3 m³，2026-12-29 09:00 货好。"
+            )
+        )
+        expect(p.locator("#in-new")).to_be_visible(timeout=13000)
+        self.assertAlmostEqual(reason.bounding_box()["y"], before, delta=2)
+        self.shot("21-arrived-while-editing")
+        self.button("重新核对")
+        expect(p.locator(".in-mails")).to_contain_text("确认 LC-184 毛重 125 kg")
+        expect(p.get_by_label("品名", exact=True)).to_have_value("纸质笔记本")
+        expect(p.get_by_label("客户要求", exact=True)).to_have_value("直达优先")
+        expect(p.get_by_label("毛重", exact=True)).to_have_value("125")
+        expect(p.locator(".in-refresh")).to_contain_text("120 kg")
+        expect(p.locator(".in-refresh")).to_contain_text("只看了第一封")
+        expect(reason).to_have_value("")
+        expect(p.locator("#in-edit input:checked")).to_have_count(0)
+        expect(p.get_by_label("毛重依据", exact=True).locator("option:checked")).to_contain_text("02")
+        self.shot("22-compare-again")
+        self.button("选用有值项")
+        reason.fill("按客户最新来信核实")
+        self.button("预览登记")
+        expect(p.locator("dialog")).to_contain_text("125 kg")
+        self.assertFalse(self.db(lambda: Inquiry.objects.filter(team_id="SHA-A").exists()))
+        self.button("确认办理")
+        expect(p.locator(".in-times")).to_contain_text("待接 林悦")
+        row = self.db(lambda: Inquiry.objects.get(team_id="SHA-A"))
+        self.assertEqual((row.gross_kg, row.checks), (125, {}))
+
+    def test_change_of_owner_does_not_carry_private_edits(self):
+        self.db(self.prepare)
+        self.login("su")
+        p = self.p
+        p.get_by_label("品名", exact=True).fill("未提交的旧输入")
+        peer = self.new_page()
+        self.login("su", peer)
+        self.intake_action(peer, "派发", "请林悦核对本票")
+        sales = self.new_page()
+        self.login("lin", sales)
+        self.intake_action(sales, "接手", "由我跟进")
+        expect(sales.get_by_label("品名", exact=True)).not_to_have_value("未提交的旧输入")
+        self.button("刷新")
+        expect(p.locator(".in-times")).to_contain_text("主责 林悦")
+        expect(p.locator("#in-edit")).to_have_count(0)
+        expect(p.locator("#work")).not_to_contain_text("未提交的旧输入")
+        self.shot("23-owner-updated")
+        self.assertFalse(self.db(lambda: Inquiry.objects.filter(team_id="SHA-A").exists()))
+
     def first(self):
         p = self.duty
         expect(p.locator(".in-diff")).to_contain_text("120 kg")

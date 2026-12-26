@@ -59,7 +59,49 @@ async function poll(){
   }finally{active.polling=false;}
 }
 
-async function refresh(id,receipt=null){
+// Carry only local text from an unchanged, still-visible source. Never carry approval.
+function reconcileInputs(before,oldForm){
+  const d=s.item, form=$("#in-edit");
+  if(!form||!d||before.id!==d.id||before.inquiry!==d.inquiry||before.owner_id!==d.owner_id||
+      before.pending_id!==d.pending_id||d.owner_id!==s.me.id){
+    notify("办理范围已变化，请核对当前主责和原件。");
+    return;
+  }
+  const originals=before.materials.filter(m=>before.available.includes(m.document));
+  if(!originals.every(m=>m.sha&&d.available.includes(m.document)&&
+      d.materials.some(n=>n.document===m.document&&n.intact&&n.sha===m.sha))){
+    notify("原件范围已变，请按当前可用原件重新核实。");
+    return;
+  }
+  const kept=[], aside=[];
+  for(const k of fields){
+    const previous=oldForm.elements[k], field=form.elements[k];
+    if(!previous||!field)continue;
+    form.elements["use_"+k].checked=false;
+    if(!previous.value||previous.value===previous.defaultValue)continue;
+    const ref=oldForm.elements["src_"+k].value;
+    const src=form.elements["src_"+k];
+    if(!ref||!Array.from(src.options).some(o=>o.value===ref))continue;
+    if(d.issues.length||d.draft.differences?.[k]||d.draft.suggestions[k]){
+      if(field.value!==previous.value)aside.push(label(k)+" "+text(k,previous.value));
+      continue;
+    }
+    field.value=previous.value;
+    src.value=ref;
+    kept.push(label(k));
+  }
+  const message=h`<div class="in-scope in-refresh" role="status"><strong>请按新原件重新勾选</strong>
+    ${kept.length?h`<p>保留手填待核 · ${kept.join("、")}</p>`:null}
+    ${aside.length?h`<p>原输入仅供对照 · ${aside.join("、")}</p>`:null}
+    ${oldForm.elements.reason.value?h`<p>上次核对依据 · ${oldForm.elements.reason.value}</p>`:null}
+    <small>未提交，未沿用之前的勾选。核实新内容后再预览。</small></div>`;
+  form.insertAdjacentHTML("afterbegin",String(message));
+  s.dirty=true;
+  if(mobile())switchMode("mail");
+}
+
+async function refresh(id,receipt=null,keep=false){
+  const before=s.item, prior=keep&&s.dirty&&$("#in-edit");
   const guard=++generation;
   const current=$("#inbox #work");
   s.refreshing=true;
@@ -81,8 +123,17 @@ async function refresh(id,receipt=null){
     notify("原事项已不可用，请核实当前权限。");
     history.replaceState({},"","/inbox/");
   }
+  if(prior&&snapshot(data)===s.signature){
+    s.me.at=data.me.at;
+    s.coverage=data.coverage;
+    $("#mail-status").innerHTML=coverage(data.coverage);
+    $("#in-new").hidden=true;
+    notify("来件没有变化，保留本次输入。");
+    return;
+  }
   s.receipt=receipt;
   apply(data,true);
+  if(prior)reconcileInputs(before,prior);
 }
 
 function apply(data,reset){
@@ -278,7 +329,7 @@ async function click(action,key){
   const d=s.item,c=s.coverage;
   switch(action){
     case "refresh":
-      if(dirtyCheck())await refresh(d?.id);
+      await refresh(d?.id,null,true);
       break;
     case "item":
       if(key===d?.id&&!s.refreshing){

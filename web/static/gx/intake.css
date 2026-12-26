@@ -129,8 +129,12 @@
 .in-preview p,.in-preview .facts,.in-log p{margin:12px 0}
 .in-log section{border-bottom:1px solid var(--line);padding:15px 0}
 .in-log section>div{margin:6px 0}
-.in-done,#in-new:not([hidden]){padding:10px 20px;font-size:13px;background:#eaf6ef;color:var(--sea)}
-#in-new:not([hidden]){color:var(--warn);background:#fff0dc;margin:0 24px 12px;border-radius:8px}
+.in-done{padding:10px 20px;font-size:13px;background:#eaf6ef;color:var(--sea)}
+#in-new:not([hidden]){display:flex;align-items:center;gap:9px;color:var(--warn);font-size:13px}
+#in-new:not([hidden])+button{display:none}
+#in-new button{color:#7a3e08;border-color:#edc78c;background:#fff0dc}
+@media(max-width:1230px){#in-new span{display:none}#in-new+button,#in-new button{min-width:78px}}
+.in-refresh p{margin:5px 0}
 .in-switch,.in-mobile-log{display:none}
 
 @media(max-width:1230px){
@@ -187,7 +191,6 @@
  .in-toolbar{padding:11px 14px 6px}
  .in-toolbar h1{font-size:18px}
  #mail-status{order:3;flex:1 0 100%;padding-left:4px}
- #in-new:not([hidden]){margin:0 12px}
  .in-field{grid-template-columns:87px minmax(0,1fr);gap:3px;margin:10px 0}
  .in-reference{grid-column:2/-1}
  .in-value input[type=datetime-local]{font-size:14px}
