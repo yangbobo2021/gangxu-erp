@@ -54,7 +54,7 @@ export function layout(s){
     <div class="in-toolbar"><div class="in-heading"><h1>收件工作台</h1><span class="in-caption">上海时间</span></div><div id="mail-status">${coverage(s.coverage)}</div>
       <div class="in-tools"><button type="button" class="launch" data-w="open">${icon("spark")} 我的助理</button><span id="in-new" role="status" hidden><span>有更新，请复核原件</span>${cmd("refresh","重新核对")}</span>${cmd("refresh","刷新","","","sync")}${me.actions.includes("intake.import")?cmd("import","补入原信","","","plus"):null}</div>
     </div>
-    <div class="in-switch">${[["queue","事项"],["mail","原件"],["draft","核对"],["log","记录"]].map(([key,title])=>cmd("mode",title,key,key===s.mode?"current":""))}</div>
+    <div class="in-switch">${[["queue","事项"],["top","办理"],["mail","原件"],["draft","核对"],["log","记录"]].map(([key,title])=>cmd("mode",title,key,key===s.mode?"current":""))}</div>
     <div class="in-shell">
       <aside class="in-side" aria-label="收件事项">
         <label class="in-search">${icon("search",16)}<input id="in-search" type="search" value="${s.term}" aria-label="查找来件" placeholder="查找参考号、客户或主题"></label>
@@ -67,40 +67,126 @@ export function layout(s){
   </div>`;
 }
 
-function direction(s){
+const conflicts=d=>Object.keys(d.draft.differences||{}).filter(k=>d.draft.differences[k].unresolved);
+const wording={gross_kg:"毛重（含包装）",volume_cbm:"总体积",ready_at:"货好时间",boxes:"总箱数"};
+
+// Only the open discrepancies and unverified fields, never a claim about what was sent.
+export function followUp(d){
+  const disputed=conflicts(d);
+  if(!disputed.length)return "";
+  const missing=d.inquiry?[]:["volume_cbm","ready_at"].filter(k=>d.draft.missing.includes(k)&&!disputed.includes(k));
+  return "请客户确认"+disputed.map(k=>wording[k]||label(k)).join("、")+
+    (missing.length?"，一并核对"+missing.map(k=>wording[k]).join("和"):"")+"。";
+}
+
+function reading(d){
+  const docs=d.materials.filter(m=>!m.sealed&&m.intact&&["linked","pending"].includes(m.status));
+  const doc=docs.at(-1);
+  if(!doc)return null;
+  const content=doc.excerpt||(!doc.multiple&&doc.original_body);
+  if(!content)return null;
+  const route=d.current?.route||d.draft.suggestions.route?.value;
+  return h`<aside class="in-brief">
+    <div class="in-flex"><b>${docs.length>1?"最新来信":"客户来信"}</b>
+      ${cmd("read","看原件",d.materials.indexOf(doc),"in-small","file")}</div>
+    <blockquote>${content.length>206?content.slice(0,206)+"…":content}</blockquote>
+    ${route==="PVG-FRA"?h`<p>${icon("plane",15)} 上海浦东 (PVG) → 法兰克福 (FRA)</p>`:null}
+  </aside>`;
+}
+
+function stageOf({item:d,me,events}){
+  if(d.purpose!=="inquiry")return;
+  if(d.pending_id===me.id)return "take";
+  if(d.pending_id)return "pending";
+  if(d.owner_id!==me.id)return "watch";
+  const hand=events.at(-1);
+  if(["inquiry.decline","intake.transfer"].includes(hand?.action)&&hand.before?.pending&&hand.before.owner_id===d.owner_id)return "returned";
+  if(d.state==="waiting")return "waiting";
+  if(conflicts(d).length)return "conflict";
+  if(!d.pending_count)return d.inquiry?"registered":null;
+  return !d.available.length||d.issues.length?"restricted":"review";
+}
+
+function direction(s,stage){
   const {item:d,me}=s;
-  if(d.purpose!=="inquiry")return null;
-  const mine=d.owner_id===me.id;
-  const tell=(title,note)=>h`<div class="in-next" role="status"><strong>${title}</strong><span>${note}</span></div>`;
-  if(d.pending_id===me.id)return tell("待你决定是否接手",
-    "接手后由你跟进客户和原回复期限。退回时说明原因，"+d.owner+" 继续负责。");
-  if(d.pending_id)return tell("等"+d.pending+"接手",d.owner+" 仍负责跟进，接手后才转交。"+
-    (d.inquiry&&d.state==="linked"?"来件已核，按询价时钟复查，原回复期限不变。":""));
-  if(!mine)return tell(d.owner+" 正在跟进",d.inquiry?"登记和交接记录可查。":"可查原件，确认由当前主责办理。");
+  if(!stage)return null;
   const hand=s.events.at(-1);
-  if(["inquiry.decline","intake.transfer"].includes(hand?.action)&&hand.before?.pending&&hand.before.owner_id===d.owner_id){
-    return tell(hand.before.pending+" 已退回",hand.reason+"。请继续跟进或重新派发。");
+  const wait=cmd("wait","约定复查","","primary","time");
+  const open=h`<a class="in-button ${stage==="registered"?"in-continue":""}" href="/inquiries/${d.inquiry}">打开询价 ${icon("chevron",15)}</a>`;
+  const edit=(title,primary=true)=>cmd("fields",title,"",primary?"primary":"","chevron");
+  const tell=(state,title,body,actions,impact)=>h`<section class="in-next" aria-label="当前办理">
+    <div class="in-choice">
+      <span class="in-phase">${state}</span>
+      ${d.materials.some(m=>m.status==="pending"&&m.reading?.state==="unknown")?h`<p class="in-amber">自动读取结果不明。请按原件核实，避免重复调用。</p>`:null}
+      <h2>${title}</h2>
+      ${body}
+      ${impact?h`<p class="in-outcome">${impact}</p>`:null}
+      ${actions?h`<div class="actions">${actions}</div>`:null}
+    </div>${reading(d)}
+  </section>`;
+  const action=d.inquiry?open:null;
+  const disputed=conflicts(d);
+  if(stage==="take"){
+    const q=d.current;
+    return tell("待你决定是否接手","由你接手这票客户询价吗？",h`
+      <p>${d.owner} 请你跟进${d.party.customer||"本票"}。${q?[q.cargo,text("boxes",q.boxes),text("gross_kg",q.gross_kg),q.preference].filter(Boolean).join(" · "):"接手后需要先核实来件。"}</p>
+      ${d.pending_count?h`<p class="in-amber">还有来件待核，接手后请先核对原件。</p>`:null}`,
+      [cmd("handover","接手","accept","primary"),cmd("handover","退回","decline"),action],
+      "接手后由你负责在 "+stamp(d.due_at,true)+" 前回复客户。退回请说明原因，仍由"+d.owner+"跟进。");
   }
-  if(d.state==="waiting")return tell("已安排复查","由你继续跟进。新来件会在这里更新，不会自动回复客户。");
-  if(Object.values(d.draft.differences).some(group=>group.unresolved)){
-    return tell("先等客户澄清","数值冲突，暂不能采信。请约定复查，已有依据可部分保存。");
+  if(stage==="pending")return tell("待接手","等"+d.pending+"接手",
+    h`<p>接手前仍由${d.owner}跟进，原回复期限不变。${d.pending_count?"还有来件待核，请留意变化。":""}</p>`,action);
+  if(stage==="watch")return tell("当前由"+d.owner+"负责",d.owner+" 正在跟进",h`<p>你可查看本票依据。需要核实的内容由当前负责人处理。</p>`,action);
+  if(stage==="returned"){
+    return tell("待你重新安排",hand.before.pending+" 已退回",h`<p>${hand.reason}</p>`,
+      [cmd("handover","派发","offer","primary","people"),action],"请继续跟进或选择新的接手人，原回复期限不变。");
   }
-  if(d.pending_count){
-    if(!d.available.length||d.issues.length)return tell("先核对来件限制",d.next_step+"。未解决前保留待核。");
-    if(d.inquiry)return tell("核对本次变更","只选本票原件和确实改变的字段。用于核价须另勾选，确认前保留原值。");
+  if(stage==="waiting"){
+    const reason=[...s.events].reverse().find(e=>e.action==="intake.wait")?.reason;
+    return tell("由你跟进",disputed.length?"已安排复查，等待客户补充资料":"已安排复查，保留待核",h`<p>${reason||followUp(d)||"保留待核，收到新来件后再判断。"}</p>`,
+      [cmd("wait","约定复查","","","time"),d.available.length?edit("先核对已有资料",false):null,action],
+      "下次复查 "+stamp(d.schedule?.next_check||d.next_check,true)+"。收到补件会在这里更新，系统没有发信。");
+  }
+  if(stage==="conflict"){
+    const impact=disputed.some(k=>["gross_kg","volume_cbm"].includes(k))?
+      "空运计费要比较含包装的重量和按体积折算的重量。数字对不上，报价可能会算错。":"箱数会影响运价是否适用，先核实再办理。";
+    return tell("需要你决定","先等客户确认"+disputed.map(label).join("、")+"吗？",h`
+      <div class="in-disputes">${differences(d,false,true)}</div>
+      <p>${impact}</p><p><b>建议</b>　${followUp(d)}</p>`,
+      [wait,d.available.length?edit("先核对已有资料",false):null,action],
+      "约定复查只设一个跟进提醒。你仍负责联系客户，系统不发信、"+(d.inquiry?"不改原值。":"不登记。"));
+  }
+  if(stage==="review"||stage==="restricted"){
+    if(stage==="restricted")return tell("待你核对","先核对来件限制",
+      h`<p>${d.issues[0]||d.next_step}。未解决前保留待核。</p>`,
+      [d.available.length?edit("核对本次来件"):null,cmd("wait","约定复查","","","time"),action],
+      "只对可见原件办理，暂停核价的指令只能关联原件。");
+    const chosen=d.draft.suggestions;
+    if(d.inquiry){
+      const changes=Object.keys(chosen).filter(k=>d.current?.[k]!=null&&text(k,d.current[k])!==text(k,chosen[k].value));
+      return tell("需要你核实","客户这次改了什么？",h`
+        ${changes.map(k=>h`<p><b>${label(k)}</b>　原值 ${text(k,d.current[k])} → 待核 ${text(k,chosen[k].value)}</p>`)}
+        <p>只勾选本票有原话支持的变更。用于核价须另勾选，确认前保留原值。</p>`,
+        [edit("核对变更内容"),action],"更改影响计费时，旧报价暂停使用，核实后要重新核价。");
+    }
     const missing=d.draft.missing.map(label);
-    return tell("核实后登记询价", (missing.length?"请对照原件核实并补齐"+missing.join("、")+"。":"请核实有值项和原文位置。")+
-      "勾选核价沿用范围并确认接手人，未接手前由你负责。");
+    const added=Object.entries(chosen).filter(([,c])=>d.materials.findIndex(m=>m.document===c.document)>0);
+    return tell("需要你核实","可以登记这份询价了吗？",h`
+      ${added.length?h`<p><b>补件待核</b>　${added.map(([k,c])=>label(k)+" "+text(k,c.value)).join(" · ")}</p>`:null}
+      <p>${missing.length?"待补齐或核实"+missing.join("、")+"。":"请对照原文核实各项内容。"}确认哪些资料可直接用于核算运费。</p>`,
+      edit("核对登记内容"),"可交给"+(d.recommend.name||"销售")+"跟进。接手前仍由你负责，登记不会自动回复客户。");
   }
-  if(d.inquiry)return tell("已登记 · 你负责跟进",
-    me.role==="duty"?"可重新派发给销售。原回复期限不变。":"打开询价，核对客户、付款方与运输要求，再按本票进度继续。");
+  if(d.inquiry)return tell("你负责跟进","已登记，继续办理询价",
+    h`<p>${me.role==="duty"?"可重新派发给销售，接手前请继续跟进。":"请从本票查看客户、付款方和运输要求，按当前进度继续。"}</p>`,
+    action,"登记或核实资料都不会代替对客户的回复。");
 }
 
 function detail(s){
   const {item:d,me}=s;
   const canOffer=d.owner_id===me.id||me.role==="lead";
   const check=d.schedule?.next_check||d.next_check;
-  const conflict=Object.values(d.draft.differences||{}).some(g=>g.unresolved);
+  const stage=stageOf(s);
+  const offer=d.state!=="resolved"&&d.purpose==="inquiry"&&canOffer&&me.role!=="finance";
   const active=!["linked","resolved"].includes(d.state);
   return h`<main class="in-main" id="work" data-item="${d.id}" data-version="${d.version}">
     <header class="in-case">
@@ -111,21 +197,25 @@ function detail(s){
           ${d.state==="resolved"?h`<span>已凭据核结</span>`:d.schedule||active?h`<span class="${check<me.at?"in-amber":""}">${d.state==="linked"?"询价":"来件"}${check<me.at?"待复查":"复查"} ${stamp(check,true)}</span>`:null}
           ${d.schedule?.last_check?h`<span>已查 ${stamp(d.schedule.last_check,true)} · 回执 ${d.schedule.receipt?.slice(0,8)}</span>`:null}</div>
       </div><div class="in-actions">
-        ${d.inquiry?h`<a class="in-button ${d.owner_id===me.id&&!d.pending_id&&!active?"in-continue":""}" href="/inquiries/${d.inquiry}">打开询价 ${icon("chevron",15)}</a>`:null}
-        ${d.pending_id===me.id?[cmd("handover","退回","decline"),cmd("handover","接手","accept","primary")]:null}
-        ${d.state!=="resolved"&&d.purpose==="inquiry"&&canOffer&&me.role!=="finance"?cmd("handover","派发","offer","","people"):null}
+        ${offer&&stage!=="returned"?cmd("handover","派发","offer","","people"):null}
         ${active&&d.owner_id===me.id&&["finance","unmatched"].includes(d.purpose)&&d.materials.every(x=>x.intact&&!x.sealed)?cmd("resolve","凭据核结"):null}
-        ${active&&canOffer?cmd("wait","约定复查","",conflict&&d.state!=="waiting"?"primary":"","time"):null}
+        ${active&&canOffer&&!["conflict","waiting","restricted"].includes(stage)?cmd("wait","约定复查","","","time"):null}
         ${cmd("history","记录","","wide-only","stack")}
       </div>
     </header>
-    ${direction(s)}
+    <div class="in-scroll" tabindex="-1">
+    <div class="${stage?"in-stage":""}">
+    ${direction(s,stage)}
     <div id="in-receipt" role="status">${s.receipt?h`<div class="in-done">${icon("check")} ${s.receipt.title} · 回执 ${s.receipt.id.slice(0,8)} ${cmd("history","查看记录","","in-small")}</div>`:null}</div>
+    ${stage?h`<div class="in-more">${icon("stack",16)} <b>原件与办理资料</b>
+       ${cmd("details","查看下方详情","","in-small","chevron")}</div>`:null}
+    </div>
     <div class="in-panels">
-      <section class="in-mails" aria-label="原件核对">${letters(s)}</section>
-      <section class="in-review" aria-label="业务核对">${review(s)}</section>
+      <section class="in-mails" aria-label="原件核对" tabindex="-1">${letters(s)}</section>
+      <section class="in-review" aria-label="业务核对" tabindex="-1">${review(s)}</section>
     </div>
     <div class="in-mobile-log">${log(s)}</div>
+    </div>
   </main>`;
 }
 
@@ -138,7 +228,8 @@ export function letters(s){
   const d=s.item, docs=d.materials, i=s.letter, doc=docs[i]||docs.at(-1);
   const focus=s.focus;
   return h`<div class="in-panel-head"><h3>${icon("mail",17)} 原始来件 <small>${docs.length} 份</small></h3>
-    ${!doc.sealed?h`<a href="${download(doc.document)}" download>下载原信</a>`:null}</div>
+    <div class="in-flex">${!doc.sealed?h`<a href="${download(doc.document)}" download>下载原信</a>`:null}
+      ${d.purpose==="inquiry"?cmd("top","回到办理","","in-small","back"):null}</div></div>
     <div class="in-docs">${docs.map((m,j)=>cmd("letter",number(j)+" "+(m.sealed?"待补证":m.status==="filed"?"仅留档":m.status==="copy"?"已核转发":m.status==="possible_copy"?"疑似转发":j===0?"首封":m.status==="linked"?"已关联":"补件"),j,j===i?"current":""))}</div>
     ${doc.sealed?h`<div class="in-pad"><h3>原件已隔离</h3><p>${doc.issues.join("。")}</p>
     <p>本事项由 ${d.owner} 继续跟进。</p></div>`:h`
@@ -161,7 +252,8 @@ export function letters(s){
           <small>${cmd("photo","查看大图",p.number,"in-small")} 尚未自动识读，请对照原图。</small>`}</div>`)}
       ${!doc.locations.some(l=>l.part===p.number)?h`<p class="in-amber">${doc.issues.join("。")||"无法读取附件"}</p>`:null}
     </div>`)}
-    <details class="in-provenance"><summary>到达轨迹 ${doc.arrivals.length} 次 · 原件指纹</summary>
+    <details class="in-provenance"><summary>查看收件记录</summary>
+      <p>到达轨迹 ${doc.arrivals.length} 次 · 原件指纹用于核对两次收到的文件是否相同。</p>
       ${doc.arrivals.map(x=>h`<div><b>${x.channel==="imap"?"邮箱 · UID "+x.uid:"人工补入"}</b>　${stamp(x.received_at,true)}
         <small>${x.reason} · ${x.owner} · ${x.sha.slice(0,14)}</small></div>`)}
       <small>SHA-256 · ${doc.sha}</small></details>
@@ -171,8 +263,8 @@ export function letters(s){
 
 function analysis(doc){
   const r=doc.reading,usage=r.usage||{},missed=r.result?.invalid?.length;
-  return h`<details class="in-provenance"><summary>${statuses[r.state]}${missed?" · "+missed+" 项未采用":""} · ${usage.model||"处理记录"}</summary>
-    <p>${r.detail}</p>${usage.tokens?h`<small>${usage.tokens} tokens · ${(usage.elapsed_ms/1000).toFixed(1)} 秒 · ${usage.core}</small>`:null}
+  return h`<details class="in-provenance"><summary>${r.state==="off"?"查看处理方式":statuses[r.state]}${missed?" · "+missed+" 项未采用":""} · ${usage.model||(r.state==="off"?"人工核对":"处理记录")}</summary>
+    ${r.state==="off"?h`<p class="in-warning">本次模型已关闭。请按来信核对资料，登记前由你确认。</p>`:h`<p>${r.detail}</p>`}${usage.tokens?h`<small>${usage.tokens} tokens · ${(usage.elapsed_ms/1000).toFixed(1)} 秒 · ${usage.core}</small>`:null}
     ${usage.request?h`<small>调用 ${usage.request}</small>`:null}
     ${r.result?.items?.map(o=>h`<div class="in-fact">${label(o.field)} · ${o.value}${o.prior?"（已更正或否定，不采用）":""}
       <small>${position(doc,o.source)} · ${o.quote}</small></div>`)}
@@ -180,17 +272,26 @@ function analysis(doc){
   </details>`;
 }
 
-function differences(d,editable){
-  return Object.entries(d.draft.differences||{}).map(([k,group])=>h`<section class="in-diff">
-    <div class="in-flex"><b>${label(k)}有差异</b><small>${group.unresolved?"等客户澄清":"已有补件，请核对"}</small></div>
+function differences(d,editable,brief=false){
+  return Object.entries(d.draft.differences||{}).filter(([,g])=>!brief||g.unresolved).map(([k,group])=>h`<section class="${brief?"in-pair":"in-diff"}" aria-label="${label(k)}出处">
+    ${brief?null:h`<div class="in-flex"><b>${label(k)}有差异</b><small>${group.unresolved?"等客户澄清":"已有补件，请核对"}</small></div>`}
     ${group.candidates.map(c=>{
       const idx=d.materials.findIndex(x=>x.document===c.document), m=d.materials[idx];
       const key=d.draft.options.indexOf(c);
       const code=key>=0?key:d.draft.options.findIndex(o=>o.document===c.document&&o.source===c.source&&o.field===c.field&&o.value===c.value);
       return h`<div class="in-diffrow">
-        ${cmd("locate",h`<strong>${text(k,c.value)}</strong><span>${number(idx)} · ${position(m,c.source)}</span>`,code,"in-quote")}
+        ${cmd("locate",h`<strong>${text(k,c.value)}</strong><span>${brief?(c.source==="body"?"邮件正文":"附件 "+position(m,c.source)):(number(idx)+" · "+position(m,c.source))}</span>`,code,brief?"in-source":"in-quote")}
         ${c.rejected?h`<small>已退回</small>`:editable?cmd("reject","退回 "+text(k,c.value),code,"in-small"):null}</div>`;
     })}</section>`);
+}
+
+// Offer literal slices in source order. Only the person choosing one assigns it a meaning.
+export function excerpts(d){
+  return d.materials.flatMap((m,index)=>{
+    if(!m.intact||m.sealed||!d.available.includes(m.document)||!m.excerpt)return [];
+    const pieces=m.excerpt.split(/[，,。；;！？\n]/u).map(x=>x.trim()).filter(x=>x&&x.length<=240&&m.original_body.includes(x));
+    return pieces.length&&pieces.length<=30?[{document:m.document,index,pieces,body:m.excerpt}]:[];
+  });
 }
 
 function fieldRow(d,k){
@@ -207,6 +308,7 @@ function fieldRow(d,k){
     <div class="in-reference">
       <select name="src_${k}" aria-label="${label(k)}依据">${locations.map(l=>h`<option value="${l.value}" title="${l.full}" ${selected===l.value?"selected":""}>${l.title}</option>`)}</select>
       ${cmd("field",review?"已核":"定位",k,"in-small")}</div>
+    ${["cargo","preference"].includes(k)&&!value&&excerpts(d).length?cmd("excerpt","从原文选择"+label(k),k,"in-pick","file"):null}
     ${d.current?h`<small>原值　${text(k,String(d.current[k]??""))}</small>`:null}
   </div>`;
 }
@@ -218,8 +320,8 @@ function review(s){
   const used=states.find(r=>r.state==="ready"&&r.usage?.model);
   const editable=d.available.length&&d.purpose==="inquiry"&&(mine||s.me.role==="lead");
   const attention=d.issues;
-  const notices=Array.from(new Set(states.filter(r=>!["ready","running","queued"].includes(r.state)).map(r=>r.detail)));
-  return h`<div class="in-panel-head"><h3>${icon("spark",17)} ${d.purpose!=="inquiry"?"待核事项":d.inquiry?"补件与变更":"询价草稿"}</h3>
+  const notices=Array.from(new Set(states.filter(r=>!["ready","running","queued","off"].includes(r.state)).map(r=>r.detail)));
+  return h`<div class="in-panel-head"><h3>${icon("file",17)} ${d.purpose!=="inquiry"?"待核事项":d.inquiry?d.pending_count?"核对变更":"登记内容":"核对登记内容"}</h3>
     <span class="in-pill">${running?"提取中":used?used.usage.model:d.inquiry&&!d.pending_count?"已关联":"人工核对"}</span></div>
     <div class="in-pad in-review-body">
       ${running?h`<p class="in-progress" role="status">已保存原件，后台正在提取。可以先手办。</p>`:null}
@@ -243,19 +345,19 @@ function editor(s){
     ${d.inquiry?h`<section class="in-scope"><strong>本次关联</strong>
       ${d.materials.map((doc,i)=>doc.status==="pending"&&!doc.sealed?h`<label class="in-check"><input type="checkbox" name="original" value="${doc.document}" ${d.available.length===1?"checked":""}>${number(i)} · ${doc.subject}</label>`:null)}
       <small>只修改勾选的字段。暂停指令只关联原件，不勾选字段。收到明确恢复来件后关联，再到原件页单独核实恢复。</small></section>`:null}
-    ${!d.inquiry&&d.available.length>1?h`<p class="in-field-tip">首封与补件一起核实。手填时请确认右侧依据指向对应原话。</p>`:null}
-    <div class="in-flex in-note"><span>${d.inquiry?"逐项选择要修改的值":"勾选已核实的字段"}</span>
+    ${!d.inquiry&&d.available.length>1?h`<p class="in-field-tip">首封和补件一起核对。缺少品名或客户要求时，可从原文点选。</p>`:null}
+    <div class="in-flex in-note"><span>${d.inquiry?"只勾选本次要更改的内容":"勾选你已核实的内容"}</span>
       ${cmd("check-all","选用有值项","","in-small")}</div>
     ${Object.keys(d.draft.labels).map(k=>fieldRow(d,k))}
     ${!d.inquiry?h`<label>确认登记后派给<select name="assignee">
       <option value="">由当前主责继续跟进</option>
       ${people(s,d.pending_id||d.recommend.id)}</select></label>`:null}
     <label class="in-check in-use"><input type="checkbox" name="reuse">已核实的普通字段同时用于本票核价</label>
-    <small>仅限本次勾选且有原文支持的字段。不勾选时由后续经办人逐项核实。客户、付款与中转要求另核。</small>
-    <label>核对依据<textarea name="reason" rows="2" maxlength="240" placeholder="说明核对过程，以及手改或退回的原因" required></textarea></label>
+    <small>勾选后，销售核算运费时可以沿用已核实的货物和运输资料。否则销售要逐项再核。客户、付款方和中转要求仍要单独确认。</small>
+    <label>核对依据<textarea name="reason" rows="2" maxlength="240" placeholder="${d.inquiry?"说明这次改了什么、依据哪一份补件":"说明按哪封来信核对，遇到差异时以什么为准"}" required></textarea></label>
     <div class="in-inline" role="alert"></div>
     <div class="in-bottom"><button type="submit" name="method" value="partial">保存部分核对</button>
-      <button class="primary" type="submit" name="method" value="confirm">${d.inquiry?"预览关联":"预览登记"} ${icon("chevron",15)}</button></div>
+      ${!d.inquiry&&conflicts(d).length?h`<span class="in-amber">澄清后才能登记</span>`:h`<button class="primary" type="submit" name="method" value="confirm">${d.inquiry?"预览关联":"预览登记"} ${icon("chevron",15)}</button>`}</div>
   </form>`;
 }
 

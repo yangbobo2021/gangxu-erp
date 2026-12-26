@@ -45,7 +45,7 @@ export function saved(s,again=false){
   const seen=new Set(d.review?[d.review.scope.draft,...d.review.previous.map(v=>v.draft)]:[]);
   return h`${again?h`<h3 class="again">重新安排</h3>`:h`<div class="decision-lead">
       <div class="decision-kicker">${icon("check",16)} <span>已保存，尚未送选</span></div>
-      <h1>核对内部稿</h1><p>${!hasSlot||!allowed?"已保留内部稿，暂时不能发起送选。":current.length>1?"选一份交给同事。其他稿保留，不能一并选用。":"你可以先停在这里，也可以把这一稿交给同事判断是否选用。"}</p></div>`}
+      <h1>核对内部稿</h1><p>${!hasSlot||!allowed?"已保留内部稿，暂时不能发起送选。":current.length>1?"比较时效、限制和预计毛利，指定一份交给同事判断。其余保留，不会一并选用。":"想交给同事判断这份稿能否选用吗？可先保留或继续调整，送选也不会发给客户。"}</p></div>`}
     ${!hasSlot?h`<div class="handoff-warning"><b>没有可选的交回时间</b>
       <p>${d.owner} 仍负责客户跟进。${conflict?h`交回须早于 ${day(d.due_at)} 的${d.replied_at?"承诺反馈":"首次回复"}期限。
         请立即跟进，只有已有真实回复才可登记。<a href="/inquiries/${d.inquiry}#sources">核对客户回复依据</a>`:
@@ -72,16 +72,16 @@ export function handoff(s){
   const d=s.item,r=d.review,x=r.scope,o=match(d,r),name=edition(o,x),who=r.reviewer;
   const seller=d.seller,chose=d.state==="selected",outdated=d.state==="historical";
   const finished=chose||outdated,returned=d.state==="sentback",stale=d.state==="stale";
-  const pending=r.state==="offered",scope=pending?"接手后只负责本次选稿。":"本次只能选这份稿，或说明原因退回。";
+  const pending=r.state==="offered",scope=pending?"接手不会选用这份稿。请先决定能否按时核对，不能接手请说明原因。":"请核对指定版本、预计毛利和运输限制。只能选这份稿，或说明原因退回。";
   const title=finished?(chose?who+"已选用"+name:name+"的选用依据已变"):
     returned?r.actor+" · "+r.outcome:stale?"这次送选需要重新核对":
     seller?(pending?"等待"+who+"接手":who+"正在选稿"):
     pending?r.requester+"请你判断"+name:"是否选用"+name+"？";
   const customer=d.replied_at?"客户回复已登记。":"尚未回复客户，"+(seller?"你":d.owner)+"仍负责"+(d.due_at?"在 "+day(d.due_at)+" 前首次回复。":"客户跟进。");
-  const note=finished?(chose?"只在公司内部生效。":"已保留当时结果，当前不能沿用。")+customer:
+  const note=finished?(chose?"只在公司内部生效。本次操作没有发信或订舱。":"已保留当时结果，当前不能沿用。")+customer:
     returned?"未选用。"+customer:stale?r.issue:
     seller?(pending?"你仍负责跟进送选，接手后由"+who+"判断。":"本次内部选稿由"+who+"负责。")+customer:
-      scope+d.owner+" 继续负责客户回复。";
+      scope+d.owner+"继续负责客户回复。";
   const stampText=finished||returned?day(r.at)+" · "+stateText[d.state]:
     day(r.due_at)+" 前交回 · 上海"+(stale?" · 请勿沿用旧稿":"");
   return h`<div class="decision-lead handoff-lead">
@@ -182,6 +182,7 @@ export function respond(s,key,reason){
     const note=pick?"仅在公司内部标记这份稿并交回结果。不会联系客户、发信或订舱。":
       accept?"接手后由你判断是否选用，尚未选择任何稿。":"本次不选用，原稿不变。"+data.reason;
     return h`${draftSummary(match(d,r),ticket.scope,false,false)}
+      ${pick||accept?h`<p class="handoff-warning">客户要求 · ${d.preference}　${terms(ticket.scope)}</p>`:null}
       <p>${note}</p><p>${day(ticket.due_at)} 前交回 · ${d.owner} 仍对客负责。</p>
       ${pick?h`<label class="selection-reason">选用理由<textarea aria-label="选用理由" rows="4" required maxlength="240" name="pick_reason">${data.reason}</textarea></label>`:null}
       <footer>${accept||pick?cancel():back()}${confirm("确认"+name)}</footer>`;

@@ -230,12 +230,45 @@ function readable(value){
   if(Object.hasOwn(names,value))return names[value];
   return String(value);
 }
+// The signed preview remains intact. Show business consequences before lookup keys.
+const lookupKeys=new Set(["id","inquiry","sha","binding","document","link","requirement",
+  "help","version","agreement","reply_revision","prior_version","message_id"]);
+const purposes={
+  "party.confirm":"只确认联系人权限和付款方，付款条件另核。不会收款或回复客户。",
+  "inquiry.verify":"按本次勾选更新运输要求。未核实的内容不能用于核价。",
+  "mail.link":"把这份原件关联到本票。请核对关联对象和影响，确认后仍需核实实际内容。",
+  "buy.check":"核对本方案的适用条件和采购成本。确认后只记录这份核价，尚未选用。",
+};
+function impactDetails(name,impact){
+  const main=[],records=[];
+  const same=s.q&&[impact.inquiry,impact.id].includes(s.q.id);
+  if(same&&!impact.reference)main.push(["客户参考",s.q.reference]);
+  const doc=same&&impact.sha&&s.docs.find(x=>x.sha===impact.sha&&x.filename===impact.filename);
+  for(const [key,value] of Object.entries(impact)){
+    if(key.endsWith("_id"))continue;
+    const title=columns[key]||key;
+    if(key==="transfer_sources"&&Array.isArray(value)){
+      for(const proof of value)main.push(["补证结论",proof.verdict]);
+      if(value.length)records.push([title,readable(value)]);
+      continue;
+    }
+    if(key==="filename"&&doc)main.push(["对应来件",doc.subject]);
+    if(lookupKeys.has(key)||key.endsWith("_version")||key==="basis"&&name==="buy.check"||key==="filename"&&doc){
+      records.push([title,readable(value)]);
+      continue;
+    }
+    if(key==="customer"&&same&&value===s.q.customer_code)main.push([title,s.q.customer+" · "+value]);
+    else main.push([title,readable(value)]);
+  }
+  return h`${purposes[name]?h`<p class="preview-purpose">${purposes[name]}</p>`:null}
+    ${facts(main)}
+    ${records.length?h`<details class="review-record"><summary>查看原件标识与版本</summary>${facts(records)}</details>`:null}`;
+}
 async function preview(name,data,back=null){
   const p=await api("actions/"+name+"/preview",{data});
   staged={name,body:{key:crypto.randomUUID(),data,ticket:p.ticket},back};
   modal("核对 · "+p.title,h`<p class="hint">${p.rule}</p>
-    ${["buy.request","buy.respond"].includes(name)?cooperation.preview(p):facts(Object.entries(p.impact).filter(([k])=>!k.endsWith("_id")).map(([k,v])=>[columns[k]||k,
-        readable(v)]))}
+    ${["buy.request","buy.respond"].includes(name)?cooperation.preview(p):impactDetails(name,p.impact)}
     ${data.reason?h`<p>办理原因 · ${data.reason}</p>`:null}
     <footer>${button("返回修改","amend")}${button("确认办理","commit","primary","","check")}</footer>`);
 }

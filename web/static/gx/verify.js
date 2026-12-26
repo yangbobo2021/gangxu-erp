@@ -21,9 +21,9 @@ export async function reviewForm(s,id,group=null){
   const preference=keys.includes("preference");
   const unique=key=>Array.from(new Set(hits.filter(x=>x.field===key).map(x=>x.value)));
   modal(receipt?"登记已有回复":"核实运输要求",h`<form data-review="${op}" data-link="${id}" data-suggestion="${suggestion}">
-   <p class="hint">${q.reference} · ${doc.filename} · ${receipt?"仅记历史，不会发送消息。":"每一项均须由你确认，保留原始证据。"}</p>
+   <p class="hint">${q.reference} · ${doc.subject||doc.filename} · ${receipt?"仅记历史，不会发送消息。":"每一项均须由你确认，保留原始证据。"}</p>
    ${doc.thread_notice?h`<p class="hint caution">关联待核 · ${doc.thread_notice}</p>`:null}
-   ${group?h`<p>${doc.subject} · 仅核对下列 ${keys.length} 项。登记时的原话供你核实，其他已核值不变。</p>`:null}
+   ${group?h`<p class="preview-purpose">${preference&&keys.length===1?"请先对照原文，决定是否采信客户要求，再选择中转条件。这会影响可用的运价。":"只核对这封来信中的 "+keys.length+" 项。其他已核实的内容不变。"}</p>`:null}
    <details ${group?"open":""}><summary>核对来件和附件文字</summary><pre class="wrap">${doc.body}</pre>${doc.parts.map(p=>h`<pre class="wrap">${p.text}</pre>`)}</details>
    ${receipt?field("下次反馈期限 · 上海","promise_due","","datetime-local"):h`
     <div class="between verify-all"><h3>核对登记值</h3>${keys.length>1?button(group?"采信本组登记值":"全部标为采信","accept-all","text"):null}</div>

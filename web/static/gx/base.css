@@ -1,10 +1,14 @@
 /* SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com> */
 :root{--ink:#182f30;--muted:#647877;--line:#dfe7e4;--soft:#f4f7f5;--sea:#12675d;--deep:#103d3b;--mint:#e5f4ec;--lime:#cef28e;--warn:#995212;--red:#ac4528;--radius:14px;font-family:Inter,-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--soft);font-size:14px;line-height:1.55;font-variant-numeric:tabular-nums;letter-spacing:.005em}
 *{box-sizing:border-box}
+.case-label{display:block;color:var(--sea);font-weight:600;font-size:12px;letter-spacing:.04em;margin-bottom:4px}
+.review-record{margin:12px 0;overflow-wrap:anywhere}
+.review-record summary{font-size:13px;color:var(--sea)}
+.preview-purpose{color:var(--ink);font-weight:550;line-height:1.75;margin:12px 0}
 .case-step{display:flex;align-items:center;flex-wrap:wrap;gap:12px 24px;padding:18px 21px;margin:0 0 16px;border:1px solid #b9dfcd;border-radius:var(--radius);background:#edf9f1}
 .case-step>div:first-child{flex:1 1 310px;min-width:0;overflow-wrap:anywhere}
-.case-step h2{font-size:17px;color:var(--deep);margin-bottom:3px}
-.case-step p{font-size:13px;color:#3c5c55}
+.case-step h2{font-size:19px;color:var(--deep);margin-bottom:3px}
+.case-step p{font-size:14px;color:#3c5c55;line-height:1.7}
 .case-step .actions{flex-wrap:wrap;max-width:100%}
 .case-step button{white-space:normal;max-width:100%}
 body,h1,h2,h3,p,dl,dd,ol{margin:0}

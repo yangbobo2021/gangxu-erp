@@ -147,6 +147,11 @@
 .handoff-warning{background:#fff6e3;overflow-wrap:anywhere;margin-bottom:15px}
 .handoff-warning blockquote{margin:5px 0;padding-left:10px;border-left:2px solid #b5792c}
 .handoff-warning a{display:inline-block;padding-block:7px;color:var(--sea);font-weight:600}
+.handoff-warning .decision-link{margin-top:12px;border-radius:9px;padding:11px 17px;color:white;background:var(--sea);text-decoration:none}
+.handoff-warning .decision-link:hover{background:#104b45}
+.weight-impact{margin-top:12px;padding-top:11px;border-top:1px solid #ecdab4}
+.weight-impact p{margin:6px 0;line-height:1.65}
+.weight-impact strong,.handoff-warning blockquote{color:#704208}
 .handoff-buttons{margin:17px 0 8px}
 .handoff-buttons button:only-child{margin-left:auto}
 .decision-form .price-fields{grid-template-columns:1fr minmax(0,1.5fr);margin-bottom:6px}
