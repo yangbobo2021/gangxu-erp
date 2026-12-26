@@ -91,13 +91,20 @@ def select(a, p):
 def draft(a, p):
     q, party, offer = target(a, p)
     plan = pricing.save(a, p, q, party, offer)
-    # Bind even an old editor's preview to the private revision that existed at preview time.
     desk = queue.desk(a, p.id)
-    if p.edit_revision is not None:
+    if p.opened or p.edit_revision is not None:
         from .cowork import snapshot
 
+        basis = snapshot(a, p.id)[1]
+    if p.opened:
+        # An independent edit need not equal the prefill, but must still be based on what it saw.
         require(
-            desk and desk.revision == p.edit_revision and snapshot(a, p.id)[1] == desk.basis,
+            p.opened.revision == (desk.revision if desk else 0) and p.opened.basis == basis,
+            "其他设备的编辑或本票依据已变化，请对照最新内容后重新起草。",
+        )
+    if p.edit_revision is not None:
+        require(
+            desk and desk.revision == p.edit_revision and basis == desk.basis,
             "本票或其他设备的手改已变化，请重新核对。",
         )
         w = desk.view.get("working")

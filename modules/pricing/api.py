@@ -11,6 +11,7 @@ from core.contracts import (
     Change,
     Column,
     Edit,
+    Input,
     Plan,
     Topic,
     When,
@@ -24,11 +25,17 @@ from .domain import snapshot, trial as trial
 from .models import Draft
 
 
+class Opened(Input):
+    revision: int = Field(ge=0, strict=True)
+    basis: str = Field(min_length=64, max_length=64)
+
+
 class Save(Edit):
     link: UUID
     sale: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
     valid_before: When
     edit_revision: Version | None = None
+    opened: Opened | None = None
 
 
 def _set(a, uid):

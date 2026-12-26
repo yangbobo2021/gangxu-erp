@@ -131,10 +131,14 @@ async function go(id="",tab="summary",replace=false){
   await refresh();
   window.scrollTo(0,0);
 }
-function fail(e) {
+function fail(e,name) {
   if(e.status===401||(e.status===403&&s.me)) { signIn(); notify(e.message); return; }
-  const out=$("#sheet[open] .error")||$("#login .error");
-  if(out) {out.textContent=e.message;out.scrollIntoView({block:"nearest"});} else notify(e.message);
+  const stale=e.status===409&&name==="draft.save"&&s.q;
+  const out=$("#sheet[open] .error")||$("#login .error")||(stale&&$(".writing .error"));
+  if(!out)return notify(e.message);
+  out.textContent=e.message;
+  if(stale)out.insertAdjacentHTML("beforeend",h`<p>本次未保存，原输入可保留对照。<a target="_blank" rel="noopener" href="/inquiries/${s.q.id}#compare">在新页核对最新内容</a></p>`);
+  out.scrollIntoView({block:"nearest"});
 }
 function readable(value){
   if(value==null||value==="")return "—";
@@ -201,7 +205,7 @@ document.addEventListener("click",async e=>{
     if(s.dirty&&["list","logout","refresh"].includes(button.dataset.act))await onClick.sync();
     await onClick[button.dataset.act](button.dataset.id,button);
   }
-  catch(error){fail(error);}
+  catch(error){fail(error,button.dataset.act==="commit"?staged?.name:null);}
   finally{button.disabled=false;}
 });
 document.addEventListener("submit",async e=>{
@@ -225,7 +229,7 @@ document.addEventListener("submit",async e=>{
       await preview(f.dataset.evidence,data,f);
     }
     else if(f.dataset.op) await preview(f.dataset.op,decoded(f,s.q),f);
-  }catch(error){fail(error);}
+  }catch(error){fail(error,f.dataset.draft);}
   finally{if(submit)submit.disabled=false;}
 });
 document.addEventListener("input",e=>{

@@ -188,13 +188,19 @@ export function handlers(s,render,go,fail,snapshot){
       focus?.scrollIntoView({block:"start"});
     }else window.scrollTo(0,0);
   }
+  function synced(result){
+    // Only this page's own acknowledgement advances the inline prefill, never a parked dialog.
+    Object.assign(s.desk,result,{stale:false});
+    const form=$(".writing form");
+    if(form)form.dataset.revision=result.revision;
+  }
   async function save(clear=false){
     const candidate=view(s);
     if(clear)candidate.working=null;
     const {q,desk}=s;
     const result=await api("sync",{inquiry:q.id,basis:desk.basis,revision:desk.revision,view:candidate});
     if(s.q?.id!==q.id||s.desk!==desk)return;
-    Object.assign(s.desk,result,{stale:false});
+    synced(result);
     s.working=result.view.working;
     s.viewChanged=false;s.dirty=false;
     s.syncNote=clear?"已清空预填":"已同步 · 第 "+result.revision+" 次";
@@ -212,7 +218,7 @@ export function handlers(s,render,go,fail,snapshot){
       const observed=inspect(s,proposal);
       const ack=await api("land",{id:r.id,observed,window:windowID});
       if(epoch!==s.desk)return;
-      Object.assign(s.desk,{revision:ack.revision,view:proposal,stale:false});
+      synced({revision:ack.revision,view:proposal});
       r.landing=ack;
       tray(s);
     }catch(e){
