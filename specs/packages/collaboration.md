@@ -175,6 +175,10 @@
 
 当本人等待他人核实更正时，页面应指出当前跟进人和本人的继续条件 [[collaboration-39](#collaboration-39)]，只对有权读取且可定位的原件提供核对入口 [[evidence-3](evidence.md#evidence-3)]。
 
+### collaboration-65
+
+当值班人、销售或采购预览本票办理时，页面应把本次影响判断的业务内容与确认后果 [[collaboration-62](#collaboration-62)] 放在前面，原件指纹、内部关联标识和校验版本按需展开，完整保留补证是否适用的结论 [[procurement-9](procurement.md#procurement-9)]。
+
 ## 验证
 
 ### collaboration-12
@@ -264,3 +268,7 @@
 ### collaboration-64
 
 当三岗从收件办到内部选用时，系统验收应按每岗首见说明逐项对照确认后的真实责任和结果 [[collaboration-62](#collaboration-62)]，在更正到达后分别核对等待人和办理人的可见原件及入口 [[collaboration-63](#collaboration-63)]。
+
+### collaboration-66
+
+当按来信核对付款人和客户原话并逐份核价时，系统验收应分别对照预览中可直接阅读的业务内容、可展开的来源信息 [[collaboration-65](#collaboration-65)] 和实际办理结果。

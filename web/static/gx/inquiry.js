@@ -46,6 +46,24 @@ export function listing(s) {
       <footer>共 ${matches.length} 份询价 · 本机构可见 ${rows.length} 份</footer>
     </section>`;
 }
+function hold(s,issue){
+  const {q}=s;
+  const visible=issue.link&&(s.pendingSource?.id===issue.link||s.docs.some(m=>m.id===issue.link));
+  const owner=q.owner_id===s.me.id;
+  const job=s.help.find(r=>["offered","accepted"].includes(r.state));
+  const returnFirst=job&&[job.pending_id,job.owner_id].includes(s.me.id)&&s.me.actions.includes("buy.respond")&&!owner;
+  const fields=issue.fields.map(k=>columns[k]||k).join("、");
+  const note=visible?"待核实 "+fields+" · "+q.owner+" 跟进":
+    owner?"请核实"+fields+"，确认前沿用原登记值。":
+    returnFirst?"本轮依据已变，请先在采购比选中退回本轮核价，再等"+q.owner+"核实。":
+    "等待"+q.owner+"核实"+fields+"。"+(s.me.role==="buy"?"收到新邀请后再核价。":"核实后再按本票进度继续。");
+  return h`<div class="hold"><div><b>客户补件 · 旧依据已暂停</b>
+    <p>${note}</p>${issue.clarification?h`<p>${issue.clarification}</p>`:null}</div>
+    ${visible?button("核对来件","source-go","",issue.link,"file"):
+      owner&&issue.intake&&s.intake_id&&s.tab!=="summary"?h`<a href="/inbox/${s.intake_id}">核实这次来件</a>`:null}
+    </div>`;
+}
+
 export function header(s,tabs) {
   const {q,me}=s, active=q.owner_id===me.id||me.role==="lead";
   return h`<div class="back">${button("全部询价","list","text","","back")}</div>
@@ -53,29 +71,30 @@ export function header(s,tabs) {
     <span class="flag ${q.pending?"amber":""}">${state(q)}</span><span class="rev">v${q.version}</span></div>
     <p>${q.customer} <span class="dot">/</span> ${q.contact} <span class="dot">·</span> ${route(q)}</p></div>
     <div class="actions">${q.pending_id===me.id?[button("退回","op","","inquiry.decline"),button("确认接手","op","primary","inquiry.accept","check")]:null}
-    ${active?[button("更正毛重","op","","inquiry.correct"),button("派发","op","primary","inquiry.assign","people")]:null}</div></div>
-    ${q.holds.map(issue=>h`<div class="hold"><div><b>客户补件 · 旧依据已暂停</b><p>${issue.filename}　待核实 ${issue.fields.map(k=>columns[k]||k).join("、")} · ${q.owner} 跟进</p>${issue.clarification?h`<p>${issue.clarification}</p>`:null}</div>${button("核对来件","source-go","",issue.link,"file")}</div>`)}
+    ${active?[button("更正毛重","op","","inquiry.correct"),button("派发","op",s.intake_id?"":"primary","inquiry.assign","people")]:null}</div></div>
+    ${q.holds.map(issue=>hold(s,issue))}
     <nav class="tabs">${tabs.map(([k,t])=>button(t,"tab",s.tab===k?"active":"",k))}</nav>`;
 }
 function salesStep(s){
   const {q,me,party}=s;
   if(!s.intake_id||!party||q.owner_id!==me.id||q.pending||!me.actions.includes("buy.request"))return;
   const lead=(title,note,actions)=>h`<section class="case-step" aria-label="本票下一步">
-    <div><h2>${title}</h2><p>${note}</p></div><div class="actions">${actions}</div></section>`;
-  if(q.holds.some(h=>h.intake))return lead("先核实客户补件","新来件尚未采信，受影响的核价和报价暂停。",
+    <div><span class="case-label">本票下一步</span><h2>${title}</h2><p>${note}</p></div><div class="actions">${actions}</div></section>`;
+  if(q.holds.some(h=>h.intake))return lead("是否按客户的新来件变更这票询价？","先核对新旧内容。确认前，原值不变，受影响的核价和报价暂停。",
     h`<a class="review-link" href="/inbox/${s.intake_id}">核实这次来件</a>`);
   if(!party.confirmed){
     const contact=party.roles.includes("amend")?"有更改权":"更改权待核";
-    return lead("核对客户与付款依据",party.issues.length?party.issues.join("、"):
-      q.contact+" · "+(party.roles.includes("inquire")?"有询价权":"询价权待核")+" · "+contact+
-      "。付款方 "+party.payer+"，"+party.basis+"。确认后仍须核对运输要求。",
+    const payer=party.payer===q.customer_code?q.customer+"（"+party.payer+"）":party.payer;
+    return lead("客户身份和付款方都对吗？",party.issues.length?party.issues.join("、"):
+      "客户资料显示，"+q.contact+" · "+(party.roles.includes("inquire")?"有询价权":"询价权待核")+" · "+contact+
+      "。付款方 "+payer+"。这一步只核对身份与付款方，付款条件另核。确认后再核对运输要求。",
       party.issues.length?button("核对客户来件","tab","","sources"):button("核实客户与付款方","party-confirm","primary"));
   }
   if(q.holds.length||q.missing.length){
     const groups=Object.entries(s.unverified||{});
     const wording=groups.map(([id,keys])=>button("核实"+keys.map(k=>columns[k]).join("、"),"verify-group","primary",id,"file"));
-    return lead("核对仍未确认的运输要求",q.missing.includes("preference")?
-      "客户原话「"+q.preference+"」。请对照原件，确认中转条件。已核的普通字段无须重填。":
+    return lead(q.missing.includes("preference")?"客户对中转有什么要求？":"哪些运输要求可以用于核价？",q.missing.includes("preference")?
+      "客户原话「"+q.preference+"」。请按原话区分偏好和硬性限制，这会决定哪些运输方案可用。":
       "按登记依据分组核实。有新限制时，以客户有效原件为准。",
       [...wording,button("查看全部依据","tab","text","sources")]);
   }
@@ -91,9 +110,9 @@ function salesStep(s){
   if(s.can_request&&returned?.state==="returned")return lead("核价已退回 · 请重新安排",
     returned.reason+"。"+returnInfo(returned.scope.progress)+"你仍负责客户回复。",
     [button("请同事核价","help","primary","request","people"),button("查看核价进度","tab","text","compare")]);
-  if(s.can_request)return lead("可以请同事核价",q.service+" · "+transferLabel(q.transfer_policy)+
-    "。只核已有运价，你继续负责对客回复。",button("请同事核价","help","primary","request","people"));
-  if(s.review_state)return lead("核价已交回","从本票查看核价、内部稿和选用回执。",h`<a class="review-link" href="/decisions/${q.id}">继续本票办理</a>`);
+  if(s.can_request)return lead("请谁核对运输成本？",physical(q)+" · "+q.service+" · "+transferLabel(q.transfer_policy)+
+    "。请同事核价只使用已有运价，不联系供应商。交回后由你定价并跟进客户。",button("请同事核价","help","primary","request","people"));
+  if(s.review_state)return lead(s.review_log?"查看送选进度与结果":"核价已交回，可以定价了",s.review_log?"核对指定版本和交接结果，客户仍由你跟进。":"对照成本、时效与中转条件确定内部售价。保存草稿不会自动送选或发给客户。",h`<a class="review-link" href="/decisions/${q.id}">继续本票办理</a>`);
 }
 
 export function overview(s){
@@ -105,8 +124,8 @@ export function overview(s){
   </div>${facts([["品名",q.cargo],["装载",physical(q)],["货好时间",stamp(q.ready_at,true)],["服务范围",q.service],
    [q.missing.includes("preference")?"原登记要求":"客户要求",q.preference],
    ...(q.transfer_policy==="clarify"?[["待澄清原话",q.checks.preference.excerpt]]:[]),
-   ["中转条件",transferLabel(q.transfer_policy)],
-   ["原始来件",q.source]])}
+   ["中转条件",transferLabel(q.transfer_policy)]])}
+   ${s.intake_id||/^[a-f0-9]{64}$/i.test(q.source)?h`<details class="review-record"><summary>查看登记来源</summary><small>原始来件 · ${q.source}</small></details>`:facts([["原始来件",q.source]])}
    ${q.transfer_policy?button("核对客户要求","source-go","text",q.checks.preference.link,"file"):null}</section>
   ${s.party?h`<section class="panel space">
     <div class="between"><h2>客户与付款方</h2><span id="identity-status" class="flag ${s.party.confirmed?"":"amber"}">${s.party.confirmed?"已核实":"待核实"}</span></div>
@@ -116,7 +135,7 @@ export function overview(s){
   </section>`:null}</div>
   <aside><section class="panel space"><h2>责任与时限</h2>
     ${facts([["当前主责",q.owner],["派发待接",q.pending||"无"],["原始收件",stamp(q.received_at,true)],["实际登记",stamp(q.registered_at,true)],
-        ["首响期限",q.replied_at?stamp(q.due_at,true):deadline(q,me)],["客户编号",q.customer_code]])}
+        ["首次回复期限",q.replied_at?stamp(q.due_at,true):deadline(q,me)],["客户编号",q.customer_code]])}
     ${q.response_minutes?h`<p>首次回复 ${stamp(q.replied_at)} · ${q.response_minutes.total} 分钟<br>登记前 ${q.response_minutes.before} 分钟 / 登记后 ${q.response_minutes.after} 分钟</p><b>承诺反馈　${deadline(q,me)}</b>`:null}
     ${q.pending?h`<p class="hint">${q.pending} 明确接手前，仍由 ${q.owner} 负责。</p>`:null}</section>
     <section class="panel space"><h2>最近动态</h2>${historyItems(s.events.slice(-3),false)}</section></aside>

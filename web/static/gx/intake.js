@@ -243,6 +243,8 @@ async function preview(name,data,back){
   const next=p.pending||p.next_owner||detail.pending;
   staged={name,data,ticket:result.ticket,back,key:crypto.randomUUID(),title:result.title};
   modal(result.title,h`<div class="in-preview">
+    ${name==="intake.wait"?h`<p class="preview-purpose">按下方时间再跟进，仍由你负责。只记内部复查，不登记询价，也不会发信。</p>`:
+      name==="intake.confirm"?h`<p class="preview-purpose">${p.register?(next?"登记后邀请 "+next+" 跟进。对方接手前，仍由你负责。":"登记后仍由你跟进，可继续办理或邀请同事接手。"):"将选中的来件补入原询价。核实后请检查哪些运价和报价要重做，负责人不变。"}</p>`:null}
     <p>${result.rule}</p>
     ${name==="intake.delegate"?facts([["委托人",s.me.name],["办理范围",p.after.scope],["截止",p.after.until?stamp(p.after.until,true):"立即撤销"]]):
       name==="intake.takeover"?facts([["原件",p.subject],["主责",p.owner],["结果",p.impact]]):facts([...(p.reference?[["客户参考",p.reference]]:[]),["当前主责",p.owner||p.duty],["原始到件",stamp(detail.received_at||s.item?.received_at,true)],
@@ -251,8 +253,9 @@ async function preview(name,data,back){
        ...(p.next_check?[["复查时间",stamp(p.next_check,true)]]:[])])}
     ${scope.length?h`<p>本次原件 · ${scope.join("、")}</p>`:null}
     ${p.retained?.length?h`<p>另有 ${p.retained.length} 份原件保持待核。</p>`:null}
-    ${p.prior_sha?h`<small>对照原信 ${p.prior_sha}</small>`:null}
-    ${p.sha?h`<small>原件指纹 ${p.sha}</small>`:null}
+    ${p.prior_sha||p.sha?h`<details><summary>查看原件标识</summary>
+      ${p.prior_sha?h`<small>对照原信 ${p.prior_sha}</small>`:null}
+      ${p.sha?h`<small>原件指纹 ${p.sha}</small>`:null}</details>`:null}
     <div class="in-summary">${changes.map(x=>h`<div><span>${label(x.field)}</span><b>${x.mode==="reject"?"退回 ":""}${p.before?.[x.field]!=null?text(x.field,p.before[x.field])+" → ":""}${text(x.field,x.value)}</b></div>`)}</div>
     ${p.reuse?h`<section class="in-reuse"><b>本票核价 · 同时核实 ${p.reuse.length} 项</b>
       ${p.reuse.map(x=>h`<details><summary>${x.label} · ${text(x.field,x.value)} · ${x.reviewer}</summary>

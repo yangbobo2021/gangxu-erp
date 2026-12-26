@@ -9,7 +9,7 @@ function candidates(s){
   const list=s.candidates;
   if(!list.length&&!s.supplements.length)return;
   return h`<div class="batch" aria-label="获准的现有运价">
-    <strong>已有运价 · 尚未关联</strong><small>按原文核对。关联后仍需逐份核价，补证不单独计价。</small>
+    <strong>已有运价 · 尚未关联</strong><small>核对原文后，选择要用于本票的回价。补证只说明适用条件，不单独计价。</small>
     ${s.supplements.map(c=>h`<div class="batch-rate supplement">
       <div><b>${c.code} · 有补证待核</b><p>${supplementText(c)}</p>
         <small>${c.subject} · ${stamp(c.received_at,true)}</small></div>
@@ -56,7 +56,7 @@ function progress(s,row){
   return h`<div class="rate-coverage">
     <b>${c.total?"已核 "+c.done+"/"+c.total:"范围待核"} · ${row.owner} 负责交回</b>
     ${mine?h`<span>${note}</span>`:null}
-    ${mine&&(c.missing.length||c.pending.length)?button("关联待核原件","evidence-form","","mail.link","file"):null}
+    ${mine&&(c.missing.length||c.pending.length)?button("关联待核原件","evidence-form","text","mail.link","file"):null}
     ${mine?waiting.map(r=>button("核对 "+r.code,"inspect-rate","",r.link,"chevron")):null}
     ${c.checks.map(v=>h`<small>${v.code} · ${v.reconfirm?"交回时需复核本人原回执":"本轮已核"} · ${v.receipt.slice(0,8)}</small>`)}
     ${excluded.map(r=>h`<small>${r.code} 未列入 · ${r.issues.join("、")}</small>`)}
@@ -74,6 +74,24 @@ export function returnInfo(p){
 export const staleHelp=(s,r)=>r.basis!==s.q.basis||s.q.holds.length>0||
   r.checks.some(c=>!s.rates.some(x=>x.link===c.link&&x.checked&&x.binding===c.binding));
 
+function assignment(s,r,actions){
+  const q=s.q;
+  if(staleHelp(s,r))return null;
+  const offered=r.state==="offered";
+  const mine=actions.length>0;
+  const ready=s.coverage?.complete;
+  const question=offered?(mine?"接手这次核价吗？":"等待"+r.pending+"接手核价"):
+    !mine?"等待"+r.owner+"核对运价":ready?"成本都核实了吗，可以交回吗？":"哪些运价能用于这票货？";
+  const note=!mine?"接手、核实、交回分别记录。交回后销售才能按本轮结果定价。":
+    offered?"接手后逐份核对已有运价、费用和时效，再交回给"+r.requester+"。不联系供应商，也不接管客户。":
+    ready?"请核对每份成本和排除原因。交回后由"+r.requester+"决定售价。":
+    "先把适用的报价原件关联到这票货，再逐份确认成本。交齐前不能定价。";
+  return h`<div class="rate-decision">
+    <h2>${question}</h2><p>${q.reference} · ${q.cargo} · ${q.boxes} 箱 · ${Number(q.gross_kg)} kg · ${Number(q.volume_cbm)} m³ · ${q.preference}</p>
+    <p>${note}</p>
+  </div>`;
+}
+
 export function handoff(s){
   const row=s.help.find(open);
   const canAsk=s.can_request;
@@ -85,9 +103,10 @@ export function handoff(s){
   const selected=s.rates.find(x=>x.choice_version);
   if(!canAsk&&!s.help.length&&!selected)return null;
   const lines=s.help.map(r=>h`<div class="help-row">
+      ${r===row?assignment(s,r,actions):null}
       <span>核价 · ${r.owner}　${states[r.state]} ${r.pending} · ${stamp(r.due_at,true)} 前</span>
       ${stale(r)?h`<strong>${open(r)?"核价依据已变，请退回后由对客主责重新安排。":"历史协助 · 原结果不能沿用，请按当前依据核实。"}</strong>`:null}
-      ${r===row?h`<small>${r.requester} 提请 · ${r.note||r.scope.requirement} · 复查 ${stamp(r.next_check,true)}</small>`:null}
+      ${r===row?h`<small>${r.requester} 的要求 · ${r.note||r.scope.requirement} · 复查 ${stamp(r.next_check,true)}</small>`:null}
       ${r===row&&!stale(r)?progress(s,r):null}
       ${r.state==="returned"?h`<small>${r.reason} · ${returnInfo(r.scope.progress)||(r.scope.checked_count!=null?"退回时已核 "+r.scope.checked_count+" 份，未正式交回。":"")}退回后由对客主责跟进。</small>`:null}
       ${r===row?actions.map(k=>button(steps[k],"help",["accept","return"].includes(k)&&s.coverage?.total!==0?"primary":"",k)):null}
@@ -115,6 +134,7 @@ export function form(s,step){
   const excluded=[...s.candidates.filter(c=>!c.required),...s.rates.filter(r=>!r.eligible&&!r.transfer_pending)];
   const note=excluded.map(r=>r.code+" 未列入，"+r.issues.join("、")).join("。");
   const reason=request?"核对本票可用运价、时效和附加费，按当前依据交回。":
+    step==="accept"?"接手核对本票已有运价，按约定时间交回。":
     step==="return"?"按本票现有依据交回核价。"+(note.length<200?note:"另有不适用的回价，详见原件。"):"";
   const deadline=s.q.promise_due||s.q.due_at;
   const due=suggestedTime(s.me.at,30,deadline);
@@ -123,6 +143,7 @@ export function form(s,step){
     ${request?h`${pick("请谁核价","to",choices)}
       ${field("交回时间（上海时间）","due_at",due,"datetime-local")}<small>可调整。客户期限 ${stamp(deadline,true)} 不变，接手前仍由你负责。</small>`:
       h`<p>${row.requester} 提请 · ${stamp(row.due_at,true)} 之前交回</p>`}
+    ${!reason?h`<small>请告诉 ${row.requester} 还缺什么，方便重新安排核价。</small>`:null}
     ${field("办理原因","reason",reason)}<footer><button class="primary">预览变化</button></footer>
     </form>`);
 }

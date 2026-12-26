@@ -109,6 +109,7 @@ export function compare(s,view=standard){
 export function buyForm(s,name){
   const r=focused(s);
   return h`<form data-buy="${name}" data-link="${r.link}"><p class="hint">${s.q.reference} · ${r.supplier} · ${r.code} · USD ${r.cost}</p>
-    ${name==="buy.check"?facts([["计费重",r.chargeable+" kg"],["运费",r.per_kg+" × "+r.chargeable+" = "+r.freight],["安检费",r.security+" / 票"],["航线",r.transfer]]):null}
-    ${field("办理原因","reason")}<footer><button class="primary">预览变化</button></footer></form>`;
+    ${name==="buy.check"?h`<p class="preview-purpose">这份运价适用于本票吗？按计费重量算运费，每票另加一次安检费。确认后只记录本方案成本。</p>
+      ${facts([["计费重",r.chargeable+" kg"],["运费",r.per_kg+" × "+r.chargeable+" = "+r.freight],["安检费",r.security+" / 票"],["中转核对",r.transfer],["有效至",stamp(r.valid_before,true)+" 前"]])}`:null}
+    ${field("办理原因","reason",name==="buy.check"?"依据 "+r.code+" 原件，按本票计费重和每票安检费核价。":"")}<footer><button class="primary">预览变化</button></footer></form>`;
 }
