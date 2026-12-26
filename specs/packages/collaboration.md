@@ -99,6 +99,34 @@
 
 当升级或暂停送选时，系统应保留旧记录和在途责任 [[collaboration-27](#collaboration-27)]，阻止暂停后新送选及撤表丢失既有交接。
 
+### collaboration-36
+
+当工作项、助理或交接引用回价时，系统应以同一供应商、报价号和原件版本解释简称，仅在当前范围内唯一明确时使用，缺失或多义不得改指其他回价 [[collaboration-10](#collaboration-10)]，历史交接保留原指向 [[collaboration-30](#collaboration-30)]。
+
+### collaboration-37
+
+当采购交回核价 [[collaboration-5](#collaboration-5)] 时，系统应核对委托范围和本次获准材料 [[collaboration-7](#collaboration-7)] 中本票适用的回价 [[procurement-1](procurement.md#procurement-1)]，列明尚未关联、待核和排除原因，禁止用已关联子集冒充交齐。
+
+### collaboration-38
+
+当未交齐或未正式交回的核价退回后重新安排时，系统应让具名接手人按本轮范围继续核价 [[collaboration-5](#collaboration-5)]，只允许经本人复核仍与当前依据、版本、人员一致的凭据 [[procurement-14](procurement.md#procurement-14)] 计入交付，保留原记录且不改变对客责任。
+
+### collaboration-39
+
+当已交回的票又有待核补件时，工作项应把上次核定内容与尚未采信的更正分开，指明本次处理人和有权核对的入口，继续暂停受影响的依据 [[inquiry-11](inquiry.md#inquiry-11)]。
+
+### collaboration-40
+
+当销售核对已存稿的送选资格时，系统应只在当前有可选的未来交回时间且早于稿件失效和客户回复期限时提供送选入口 [[collaboration-26](#collaboration-26)]，无解时保留原期限、跟进责任和处理途径 [[collaboration-3](#collaboration-3)]。
+
+### collaboration-41
+
+当历史交接与新工作并存时，系统应在本人入口独立展示当前可办事项、负责人和期限 [[collaboration-30](#collaboration-30)]，保留可查的历史凭据和未保存输入，新到的待接事项不被旧结果遮挡。
+
+### collaboration-42
+
+当同一人跨端调整内部稿 [[collaboration-25](#collaboration-25)] 时，系统应保留最后同步的内容，拒绝以旧窗口的编辑或旧预览覆盖更新，指出冲突及重新核对的途径。
+
 ## 验证
 
 ### collaboration-12
@@ -148,3 +176,19 @@
 ### collaboration-35
 
 当核对升级和暂停送选时，集成验收应比对历史回执、恢复后的在途工作和已有记录的回退保护 [[collaboration-34](#collaboration-34)]。
+
+### collaboration-43
+
+当撤去首家、恢复、调整顺序或加入同号回价时，集成验收应对照卡片、原件、指代、送选与回执中的同一对象和歧义处理 [[collaboration-36](#collaboration-36)]。
+
+### collaboration-44
+
+当两种关联顺序下漏挂、只核一份或核完退回后重新接手时，系统验收应比对范围和排除依据 [[collaboration-37](#collaboration-37)]、实际交付、原回执和接续责任 [[collaboration-38](#collaboration-38)]。
+
+### collaboration-45
+
+当收到更正、时限临近或在途稿件失效时，系统验收应核对原值与待核依据 [[collaboration-39](#collaboration-39)]、合法时间边界 [[collaboration-40](#collaboration-40)]、历史与真实待接入口及退回后再办 [[collaboration-41](#collaboration-41)]。
+
+### collaboration-46
+
+当跨端连续改价、改理由或在另一窗口预览前后同步时，系统验收应核对私人输入、冲突提示和实际存稿 [[collaboration-42](#collaboration-42)]。
