@@ -127,6 +127,10 @@
 
 当同一人跨端调整内部稿 [[collaboration-25](#collaboration-25)] 时，系统应保留最后同步的内容，拒绝以旧窗口的编辑或旧预览覆盖更新，指出冲突及重新核对的途径。
 
+### collaboration-47
+
+当整票依据改变时，系统应仅在本人授权、所改回价的核价依据和该稿版本仍一致时，供本人对照取回已同步的人工输入 [[collaboration-42](#collaboration-42)]，仍须按当前条件预览确认。
+
 ## 验证
 
 ### collaboration-12
@@ -191,4 +195,4 @@
 
 ### collaboration-46
 
-当跨端连续改价、改理由或在另一窗口预览前后同步时，系统验收应核对私人输入、冲突提示和实际存稿 [[collaboration-42](#collaboration-42)]。
+当跨端连续改价、改理由、另一窗口预览前后同步或另一份回价撤下后再交齐时，系统验收应核对本人历史输入的取回范围 [[collaboration-47](#collaboration-47)]、冲突提示和实际存稿 [[collaboration-42](#collaboration-42)]。

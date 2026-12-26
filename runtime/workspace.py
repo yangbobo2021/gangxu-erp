@@ -172,7 +172,11 @@ def board(a, body):
             k: latest.get(k) for k in ("state", "owner", "pending", "pending_id", "due_at", "reason")
         } | {"late": iso(a.at) >= latest["due_at"]}
     facts, basis = cowork.snapshot(a, uid)
-    desk = cowork.state(a, uid, basis)
+    seller = current["seller"] and not facts["q"]["holds"] and not facts["q"]["missing"]
+    desk = cowork.state(a, uid, basis, seller_facts=facts if seller else None)
+    if prior := desk.get("prior_edit"):
+        if not any(o["link"] == prior["link"] and o["verified"] for o in current["options"]):
+            del desk["prior_edit"]
     if (w := (desk["view"] or {}).get("working")) and current["seller"]:
         rate = next((o for o in current["options"] if o["link"] == w["link"] and o["verified"]), None)
         if rate:

@@ -12,6 +12,7 @@ from django.test import TestCase, override_settings
 from core.models import Receipt
 from dev.returned import read
 from dev.scenario import act
+from runtime import cowork, workspace
 from . import test_cowork, test_quote_review
 from .test_mr_pricing import associate
 
@@ -54,6 +55,25 @@ class QuoteReference(test_quote_review.ReviewFixture, TestCase):
         options = self.decision(self.buyer)["options"]
         self.assertEqual({o["label"]: o["verified"] for o in options}, {"甲": False, "乙": True})
         self.assertEqual(self.decision(self.buyer)["review"]["scope"], scope)
+
+    def test_changing_views_does_not_make_an_assistant_prefill_a_manual_edit(self):
+        response, _ = self.ask()
+        view = response["result"]["view"]
+        self.assertEqual(view["working"]["link"], self.order["link"])
+        landed = self.use(cowork.land, dict(id=response["id"], observed=view))
+        self.use(
+            cowork.sync,
+            dict(
+                inquiry=self.uid,
+                basis=landed["basis"],
+                revision=landed["revision"],
+                view=dict(tab="summary", working=view["working"]),
+            ),
+        )
+        self.remove("A-71")
+        desk = self.use(workspace.board, dict(inquiry=self.uid))["desk"]
+        self.assertTrue(desk["stale"])
+        self.assertNotIn("prior_edit", desk)
 
     def test_account_and_inquiry_identifiers_do_not_substitute_for_a_supplier_quote(self):
         before = Receipt.objects.count()

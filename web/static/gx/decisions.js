@@ -69,6 +69,21 @@ function nextStep(s){
   }
 }
 
+const editable=d=>["price","priced","sentback","historical"].includes(d?.state)&&d.seller&&!activeRate(d);
+
+function priorInput(s){
+  const w=s.desk.prior_edit;
+  if(!w||!editable(s.item)||pending(s)||s.editor&&s.editor.link!==w.link)return;
+  const o=s.item.options.find(x=>x.verified&&x.link===w.link);
+  if(!o)return;
+  return h`<section class="handoff-warning" aria-label="上次私人输入" data-prior>
+    <b>本票依据已变化 · ${o.supplier} ${o.code}</b>
+    <p>你上次输入的售价 ${w.sale?"USD "+usd(w.sale):"未填"} · ${w.reason||"未填理由"}</p>
+    <p>仅本人可见，尚未代入。取回后请重新核对有效期。</p>
+    ${action("取回售价和理由","recover","",o.link)}
+  </section>`;
+}
+
 function receipt(s){
   const d=s.item,good=d.options.filter(o=>o.verified);
   return h`<aside class="decision-status">
@@ -195,7 +210,7 @@ function render(s){
     <main class="decision-work">
     <div data-work-menu aria-live="polite">${navigation(s)}</div>
     ${d?h`${summary(d)}
-      <div class="decision-layout"><div class="decision-main"><span class="watch-warning" role="status" data-wait-error></span><div data-next>${nextStep(s)}</div>${body(s)}<div class="error" role="alert"></div></div>
+      <div class="decision-layout"><div class="decision-main"><span class="watch-warning" role="status" data-wait-error></span><div data-next>${nextStep(s)}</div>${priorInput(s)}${body(s)}<div class="error" role="alert"></div></div>
       ${receipt(s)}</div>`:h`<section class="panel empty"><h2>暂无需要处理的定价事项</h2><a href="/inquiries/">查看客户询价</a></section>`}
     </main></div>`;
 }
@@ -294,6 +309,7 @@ function synchronize(s,discard=false){
         view:{tab:"summary",working:w,link:w?.link||null}});
       if(app!==s)return;
       Object.assign(s.desk,result);
+      delete s.desk.prior_edit;
       if(s.generation!==rev)return;
       s.dirty=false;
       syncStatus(s,synced);
@@ -402,8 +418,7 @@ function install(s,data){
   s.conflict=false;
   if(data.item)history.replaceState({},"","/decisions/"+data.item.inquiry);
   const working=s.desk?.view?.working;
-  const editable=["price","priced","sentback","historical"].includes(s.item?.state);
-  s.editor=editable&&!activeRate(s.item)&&s.item.seller&&s.item.options.some(o=>o.verified&&o.link===working?.link)?working:null;
+  s.editor=editable(s.item)&&s.item.options.some(o=>o.verified&&o.link===working?.link)?working:null;
   s.trial=s.desk?.trial;
   s.syncText=s.editor?synced:"";
   s.dirty=false;
@@ -465,7 +480,8 @@ async function watch(s){
       s.items=data.items;s.tasks=data.tasks;
       $("[data-work-menu]").innerHTML=navigation(s);
     }
-    const changed=JSON.stringify(data.item)!==JSON.stringify(s.item)||data.desk.revision!==s.desk.revision;
+    const changed=JSON.stringify(data.item)!==JSON.stringify(s.item)||data.desk.revision!==s.desk.revision||
+      data.desk.basis!==s.desk.basis;
     if(s.editor)showRemote(s,data);
     else if(changed)install(s,data);
     s.at=data.at;
@@ -499,6 +515,18 @@ async function choose(s,key,id){
        <p>${day(d.checked_at)}　当前计费条件按本票最新确认结果判断。</p>
        ${d.checks.map(c=>originals(s,c))}
        <small>交回回执 ${d.receipt}</small></div>`);
+    case "recover":{
+      const w=s.desk.prior_edit;
+      if(!w||w.link!==id||!o?.verified||!editable(d)||pending(s))return;
+      s.editor={...w,valid_before:""};
+      s.trial=null;
+      s.dirty=true;
+      s.syncText="请重新核对有效期";
+      delete s.desk.prior_edit;
+      render(s);
+      $("#price-form [name=valid_before]").focus();
+      return synchronize(s);
+    }
     case "edit":{
       const old=o.current||o.previous;
       s.editor={link:id,sale:old?.sale||"",valid_before:old?.valid_before>s.at&&old.valid_before<=o.valid_before?
@@ -513,8 +541,8 @@ async function choose(s,key,id){
     case "discard":
       const form=$("#price-form");
       if(form)form.inert=true;
-      try{if(s.desk.view?.working||s.dirty)await synchronize(s,true);}finally{if(form)form.inert=false;}
-      if(s===app){s.editor=null;s.comparing=false;render(s);}
+      try{if(s.desk.view?.working||s.dirty&&!s.desk.prior_edit)await synchronize(s,true);}finally{if(form)form.inert=false;}
+      if(s===app){s.editor=null;s.dirty=false;s.comparing=false;render(s);}
       return;
     case "compare":s.comparing=true;render(s);return;
     case "cancel":s.staged=null;$("#sheet").close();return;
@@ -541,6 +569,7 @@ export async function open(me,fail){
     if(!event.target.closest("#price-form"))return;
     const f=event.target.form;
     Object.assign(s.editor,Object.fromEntries(new FormData(f)));
+    $("[data-prior]")?.remove();
     dismissNotice();
     s.dirty=true;s.generation++;
     clearTimeout(s.debounce);
