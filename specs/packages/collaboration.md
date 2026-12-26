@@ -151,6 +151,18 @@
 
 当已接手人提前退回核价 [[collaboration-38](#collaboration-38)] 时，系统应让对客主责从本票查到当时已核、仍待核、未能辨明的数量及退回理由，未获准查阅的原件不得因交接而公开。
 
+### collaboration-56
+
+当具名核价协助 [[collaboration-37](#collaboration-37)] 尚在待接或办理时，系统应在比选与定价入口提示本次交回进度，暂停按零散回执存稿，保留没有在办协助的独立定价 [[pricing-1](pricing.md#pricing-1)]。
+
+### collaboration-57
+
+当交回依据不再全部有效时，工作项应区分历史交回与当前可用结果 [[collaboration-50](#collaboration-50)]，明确待核原因和责任，禁止把上次完成表达成当前核价完成。
+
+### collaboration-58
+
+当有权人查看核价依据或选稿回执时，工作项应按当时核价回执展示获准的原报价和逐份补证 [[pricing-7](pricing.md#pricing-7)] 及当时适用结论，版本不符或已不可见时明确缺证，不得替换成同号的其他原件。
+
 ## 验证
 
 ### collaboration-12
@@ -228,3 +240,7 @@
 ### collaboration-54
 
 当补件只改重量、同时修改其他条件或超出适用档时，集成验收应核对有条件差额的可见范围和缺口 [[collaboration-53](#collaboration-53)]，对照正式重量、回执和未改稿件。
+
+### collaboration-59
+
+当三岗经历补证和改重时，系统验收应核对交回前的存稿边界 [[collaboration-56](#collaboration-56)]、改重前后核价人的进度 [[collaboration-57](#collaboration-57)] 和不同岗位从工作项及选用回执查验的原件 [[collaboration-58](#collaboration-58)]，覆盖补证失效和不受影响的独立报价。
