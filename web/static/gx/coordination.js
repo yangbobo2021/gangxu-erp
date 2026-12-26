@@ -89,8 +89,8 @@ export function handoff(s){
     ${selected?button("选用与依据","chain","text","selection","stack"):null}</div>
     ${lines[0]}
     ${row&&s.coverage&&row.owner_id===s.me.id&&!stale(row)?candidates(s):null}
-    ${!row&&s.help[0]?.state==="done"&&s.review_state&&!canAsk?h`<div class="case-step">
-      <div><h2>${s.help[0].owner} 已交回核价</h2>
+    ${!row&&s.help[0]?.state==="done"&&s.review_state&&!canAsk&&(!stale(s.help[0])||s.review_log)?h`<div class="case-step">
+      <div><h2>${stale(s.help[0])?"上次核价仅供回查":s.help[0].owner+" 已交回核价"}</h2>
         <p>${s.review_log?"请查看本票的送选进度、办理回执与下一位负责人。":s.q.owner_id===s.me.id?"请核对每份成本，保存内部稿后再决定是否送选。":"对客和定价由 "+s.q.owner+" 负责。新的委托会在我的工作中更新。"}</p></div>
       <a class="review-link" href="/decisions/${s.q.id}">${s.q.owner_id===s.me.id&&!s.review_log?"查看核价并定价":"查看本票工作"}</a>
     </div>`:null}

@@ -26,7 +26,7 @@ const reasonField=(label,value="")=>h`<label>${label}<textarea name="reason" ari
 export function draftSummary(o,d,send=false,proof=true,unsent=false){
   return h`<section class="price-editor summary-draft">
     <div class="between"><span class="option-title"><strong>${o.label}</strong> ${d.code} · 第 ${d.sequence} 版</span>
-    ${proof?action("核价依据","basis","text",d.link||o.link,"file"):null}</div>
+    ${proof?action("核价依据",d.check_receipt?"original":"basis","text",d.link||o.link,"file"):null}</div>
     ${unsent?h`<div class="decision-kicker">${icon("check",16)} <span>已保存，尚未送选</span></div>`:null}
     <p>${o.supplier} · 预计 ${d.days??o.days} 天 · ${d.transfer??o.transfer}</p>
     <div data-estimate><div><span>售价 · USD</span><strong>${usd(d.sale)}</strong></div>

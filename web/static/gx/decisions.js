@@ -201,8 +201,13 @@ function body(s){
       ${action("核对上轮回执","evidence")}</div>`;
   }
   if(s.item.review&&!s.editor&&!s.comparing)return handoff(s);
-  if(!s.item.seller)return h`<div class="decision-lead"><div class="decision-kicker">${icon("check")} 已交回</div>
-    <h1>核价已交回${s.item.owner}</h1><p>本票核价已完成。新的邀请会在这里显示。</p>${action("核对已交回内容","evidence")}</div>`;
+  if(!d.seller&&d.state==="hold")return h`<div class="decision-lead">
+    <div class="decision-kicker">${icon("time")} 上次核价已交回 · 当前待复核</div>
+    <h1>${pending(s)?"客户要求待核":"上次核价需复核"}</h1>
+    <p>上次交回 ${d.checks.length} 份，当前有效 ${d.options.filter(o=>o.verified).length} 份。
+      ${d.owner} 负责跟进。如需你再核，新的邀请会在这里显示。</p>${action("核对上轮回执","evidence")}</div>`;
+  if(!d.seller)return h`<div class="decision-lead"><div class="decision-kicker">${icon("check")} 已交回</div>
+    <h1>核价已交回${d.owner}</h1><p>本轮核价已交回。新的邀请会在这里显示。</p>${action("核对已交回内容","evidence")}</div>`;
   return s.item.state==="priced"&&!s.editor&&!s.comparing?saved(s):offers(s);
 }
 
@@ -274,7 +279,40 @@ async function origin(s){
     </div>`);
 }
 
-function originalDialog(s,id){modal("当时核价依据",original(s,id));}
+// Pin the displayed originals to the receipt, including supplements that were rejected.
+async function proofs(s,checks){
+  const item=s.item;
+  const [mail,...trail]=await Promise.all([api("query",{topic:"mail",object:item.inquiry}),
+    ...checks.map(c=>api("events",{kind:"rate_check",object:c.link}))]);
+  if(s!==app||s.item!==item)throw Error("工作项已更新，请重新核对。");
+  const sources=new Map();
+  checks.forEach((c,i)=>{
+    const r=trail[i].events.find(e=>e.receipt===c.receipt)?.after;
+    if(r&&r.link===c.link&&r.binding===c.binding)sources.set(c.receipt,r);
+  });
+  return {item,docs:mail.rows,sources};
+}
+
+function documents(s,receipt){
+  const r=s.sources.get(receipt);
+  if(!r)return h`<p>当时的核价回执无法核实，请重新核对。</p>`;
+  const show=(ref,title)=>{
+    const doc=s.docs.find(m=>m.id===ref.link&&m.version===ref.link_version&&m.sha===ref.sha);
+    return doc?h`<section><h3>${title} · v${doc.version}</h3>
+      ${ref.verdict?h`<p>核价当时 · ${ref.verdict}</p>`:null}
+      <small>文件指纹 ${doc.sha.slice(0,12)}</small>${original(s,doc.id)}</section>`:
+      h`<p class="handoff-warning">${title}当前不可核对，可能已撤回、版本变化或不可见。请重新核实。</p>`;
+  };
+  return h`${show(r,"采购原件")}${(r.transfer_sources||[]).map(ref=>show(ref,"补证"))}`;
+}
+
+async function originalDialog(s){
+  const x=s.item.review.scope;
+  const source=await proofs(s,[{...x,receipt:x.check_receipt}]);
+  modal("当时核价依据",h`<div class="decision-proof">
+    <b>${x.code} · 当时成本 USD ${x.cost}</b><small>核价回执 ${x.check_receipt}</small>
+    ${documents(source,x.check_receipt)}</div>`);
+}
 
 function basisContent(s,o){
   return h`<div class="decision-proof">
@@ -283,14 +321,14 @@ function basisContent(s,o){
     <strong>合计 USD ${o.cost}</strong>　${s.item.checker} 已核
     <small>核价回执 ${o.receipt}</small>`:h`<p>${o.issues.join("，")||"本轮尚未核实"}</p>`}
     ${o.previous?h`<p>上一版基于 ${+o.previous.gross_kg} kg，采购成本 ${o.previous.cost}，售价 ${o.previous.sale}，预计毛利 ${o.previous.profit} 美元。</p>`:null}
-    ${original(s,o.link)}</div>`;
+    ${o.verified?documents(s,o.receipt):original(s,o.link)}</div>`;
 }
 
 function originals(s,c){
   const o=s.item.options.find(v=>v.link===c.link&&v.receipt===c.receipt);
   return h`<details class="rate-proof">
     <summary>${c.code} · ${o?.supplier||"交回时记录"} · USD ${c.cost}　原始回价</summary>
-    ${o?basisContent(s,o):h`<p>仅供回查，此项已不符合当前核价依据。</p><small>核价回执 ${c.receipt}</small>${original(s,c.link)}`}
+    ${o?basisContent(s,o):h`<p>仅供回查，此项已不符合当前核价依据。</p><small>核价回执 ${c.receipt}</small>${documents(s,c.receipt)}`}
   </details>`;
 }
 
@@ -536,17 +574,24 @@ async function choose(s,key,id){
     case "readCurrent":s.comparing=false;await reload(s,true);$("#sheet").close();return;
     case "retry":return synchronize(s);
     case "history":return trail(d);
-    case "original":return originalDialog(s,id);
+    case "original":return originalDialog(s);
     case "send":case "decline":case "return":case "recall":return request(s,key,o);
     case "accept":case "pick":return preview(s,...respond(s,key));
     case "revise":s.staged=null;return s.revise();
-    case "basis":return o?modal(o.code+" · 核价依据",basisContent(s,o)):originalDialog(s,id);
+    case "basis":{
+      if(!o)throw Error("本轮回价已变化，请刷新核对。");
+      const refs=d.checks.filter(c=>c.link===id&&c.receipt===o.receipt);
+      return modal(o.code+" · 核价依据",basisContent(await proofs(s,refs),o));
+    }
     case "origin":return origin(s);
-    case "evidence":return modal("核价交回 · "+d.checker,h`<div class="decision-proof">
+    case "evidence":{
+      const source=await proofs(s,d.checks);
+      return modal("核价交回 · "+d.checker,h`<div class="decision-proof">
        <p>${day(d.checked_at)}　当前计费条件按本票最新确认结果判断。</p>
        ${d.delivery.reason?h`<p>核价人交回说明 · ${d.delivery.reason}</p>`:null}
-       ${d.checks.map(c=>originals(s,c))}
+       ${d.checks.map(c=>originals(source,c))}
        <small>交回回执 ${d.receipt}</small></div>`);
+    }
     case "recover":{
       const w=s.desk.prior_edit;
       if(!w||w.link!==id||!o?.verified||!editable(d)||pending(s))return;

@@ -166,6 +166,9 @@ class SuspendedCost(TestCase):
         self.assertFalse(any(o["verified"] or o["current"] for o in view["item"]["options"]))
         self.assertEqual(self.original, list(Draft.objects.order_by("id").values()))
         self.assertEqual(self.checks, list(RateCheck.objects.order_by("id").values()))
+        buyer = screen(self.people["zhou"], workspace.board, inquiry=self.uid)
+        self.assertEqual(buyer["item"]["state"], "hold")
+        self.assertIsNone(buyer["pending"])
         costs = view["pending"]["cost_changes"]
         return {c["code"]: costs[c["link"]] for c in view["item"]["checks"] if c["link"] in costs}
 
@@ -207,6 +210,33 @@ class PartialReturn(TestCase):
         gap = last["scope"]["progress"]
         self.assertEqual(desk["item"]["rate_work"]["progress"], gap)
         return gap
+
+    def test_price_only_after_both_receipts_are_handed_back(self):
+        case = test_resume_rates.ResumeRates()
+        case.setUp()
+        case.request()
+        case.attach("AB")
+        case.check("A-71")
+        offer = next(
+            r for r in screen(case.seller, workspace.page, inquiry=case.uid)["rates"] if r["checked"]
+        )
+        args = test_resume_rates.edit(
+            case.q,
+            "先核甲",
+            link=offer["link"],
+            sale="879.15",
+            valid_before=clock("13:30", 25).isoformat(),
+        )
+        drafts = list(Draft.objects.order_by("id").values())
+        for count in (1, 2):
+            if count == 2:
+                case.check("B-29")
+            with self.subTest(checked=count), self.assertRaisesRegex(Problem, "交回"):
+                act(case.seller, "draft.save", args)
+            self.assertEqual(list(Draft.objects.order_by("id").values()), drafts)
+        case.finish()
+        saved = act(case.seller, "draft.save", args)
+        self.assertEqual(Draft.objects.get(pk=saved["object"]).snapshot["sale"], "879.15")
 
     def test_shared_scope_names_both_linked_offers(self):
         self.assertEqual(self.release("AB"), dict(checked=["A-71"], remaining=["B-29"], unresolved=0))

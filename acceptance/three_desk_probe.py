@@ -7,14 +7,15 @@ from django.test import override_settings
 from playwright.sync_api import expect
 
 from core.models import Event
-from dev.returned import letter, office
-from dev.scenario import clock
+from dev.returned import letter, office, returned
+from dev.scenario import act, clock
 from modules.inquiry.models import Demand, Inquiry
 from modules.mailroom.models import Arrival
 from modules.pricing.models import Draft
 from modules.procurement.models import Selection, RateHelp
 from runtime import intake
 from .test_channel import Folder
+from .test_mr_pricing import associate
 from .test_resume_web import TwoDesks
 
 
@@ -216,3 +217,65 @@ class ThreeDesks(TwoDesks):
         expect(self.p.locator(".decision-status")).to_contain_text("尚未回复客户")
         self.shot("09-selection")
         self.db(self.results)
+
+    def test_review_new_proof_and_reopen_the_accepted_sources(self):
+        self.uid = self.db(lambda: returned(self.people))
+        self.start()
+        seller, buyer = self.p, self.review
+        key = self.db(lambda: associate(self.people["zhou"], self.uid, "B-proof"))
+        buyer.reload()
+        expect(buyer.locator(".decision-status")).to_contain_text("1 份当前有效")
+        self.shot("10-previous-scope", buyer)
+        with self.subTest("before recheck"):
+            self.assertNotIn("本票核价已完成", buyer.locator(".decision-main").inner_text())
+        seller.goto(self.compare)
+        self.ask_rates()
+        buyer.goto(self.compare)
+        self.reply("接手核价")
+        seller.reload()
+        seller.locator('.offer[data-code="A-71"]').click()
+        expect(seller.locator(".handoff")).to_contain_text("已核 1/2")
+        self.shot("11-not-delivered")
+        with self.subTest("do not invite premature pricing"):
+            self.assertEqual(seller.get_by_role("button", name="起草报价").count(), 0)
+        self.check("B-29")
+        self.reply("交回核价结果")
+        buyer.get_by_role("link", name="查看本票工作", exact=True).click()
+        seller.goto(self.live_server_url)
+        self.save("B-29", "乙", "867.25")
+
+        def originals(p, name, *, receipt=False, removed=False):
+            if receipt:
+                self.button("查看选用回执", p)
+            self.button("当时的采购原件" if receipt else "核价依据", p)
+            sheet = p.get_by_role("dialog")
+            expect(sheet).to_contain_text("USD 2.80")
+            self.shot(name, p)
+            with self.subTest(name):
+                body = sheet.inner_text()
+                if removed:
+                    self.assertNotIn("without intermediate stops", body)
+                    self.assertIn("补证当前不可核对", body)
+                else:
+                    self.assertIn("without intermediate stops", body)
+                    self.assertIn("本批直飞补证相符", body)
+                    self.assertEqual(sheet.get_by_role("link", name="下载邮件原件").count(), 2)
+            self.button("关闭", p)
+
+        originals(seller, "12-sales-basis")
+        self.send("乙")
+        originals(buyer, "13-assigned-basis")
+        self.accept()
+        self.select("乙")
+        originals(buyer, "14-purchase-receipt", receipt=True)
+        originals(seller, "15-sales-receipt", receipt=True)
+        self.db(
+            lambda: act(
+                self.people["zhou"],
+                "mail.unlink",
+                dict(id=key["object"], version=key["version"], reason="撤回补证关联"),
+            )
+        )
+        seller.reload()
+        originals(seller, "16-unavailable-proof", receipt=True, removed=True)
+        self.assertEqual(self.db(lambda: Event.objects.filter(kind="selection").count()), 1)

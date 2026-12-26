@@ -63,10 +63,11 @@ function costs(s,r){
     ${facts([["服务",r.scope],["中转核对",r.transfer],["计费重",r.chargeable?r.chargeable+" kg":null],
      ["空运费",r.freight?amount(r.per_kg)+" × "+r.chargeable+" = "+amount(r.freight):null],["安检费",amount(r.security)],
      ["有效至",stamp(r.valid_before,true)+" 前"],["进度",status(r)],...(r.checked_by?[["核价经办人",r.checked_by]]:[])])}
+    ${job&&r.checked&&s.me.actions.includes("draft.save")?h`<p class="hint">${job.pending?"等待"+job.pending+"接手":job.owner+"正在核价"}，本轮交回后再定价。</p>`:null}
     <div class="actions">
     ${r.eligible&&mine&&s.me.actions.includes("buy.check")&&(!r.checked||recheck)?
       button(recheck?"本人重新核价":"确认核价","buy","primary","buy.check","check"):null}
-    ${r.checked&&s.me.actions.includes("draft.save")&&(s.me.role==="lead"||s.q.owner_id===s.me.id)?button("起草报价","draft-open","primary",r.link,"file"):null}
+    ${!job&&r.checked&&s.me.actions.includes("draft.save")&&(s.me.role==="lead"||s.q.owner_id===s.me.id)?button("起草报价","draft-open","primary",r.link,"file"):null}
     ${s.requires_review?reviewLink(s):r.checked&&s.me.actions.includes("buy.select")&&!r.selected?button("选用方案","buy","primary","buy.select","check"):null}
     </div>
   </section>`;
@@ -89,7 +90,7 @@ function terms(s,r){
     <h2>回价依据 · ${r.code}</h2><pre class="wrap">${r.terms}</pre>
     ${button("定位原件","source-go","text",r.link,"file")}
     ${r.transfer_sources.map(ref=>{
-      const source=s.docs.find(d=>d.id===ref.link&&d.version===ref.link_version);
+      const source=s.docs.find(d=>d.id===ref.link&&d.version===ref.link_version&&d.sha===ref.sha);
       return h`<div class="proof"><h3>${ref.verdict}</h3>
         <small>补证 v${ref.link_version} · ${ref.sha.slice(0,12)}</small>
         ${source?h`<pre class="wrap">${source.body}</pre>

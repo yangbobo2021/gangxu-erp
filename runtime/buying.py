@@ -122,6 +122,10 @@ def select(a, p):
 
 def draft(a, p):
     q, party, offer = target(a, p)
+    require(
+        not procurement.helpdesk.active(a).filter(inquiry=p.id).exists(),
+        "本轮核价尚未交回，请先核对协助进度。对客回复仍由原主责跟进。",
+    )
     plan = pricing.save(a, p, q, party, offer)
     desk = queue.desk(a, p.id)
     if p.opened or p.edit_revision is not None:

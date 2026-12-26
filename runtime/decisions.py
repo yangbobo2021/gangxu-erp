@@ -144,7 +144,9 @@ def rows(a, pk=None, *, prices=buying.priced, schedule=None):
         if any(o["current"] for o in choices):
             state = "priced"
         if not seller:
-            state = "returned"
+            # A completed handback is historical if even one of its receipts no longer applies.
+            valid = sum(o["verified"] for o in choices)
+            state = "returned" if valid and valid == len(h.checks) and not q["holds"] else "hold"
         review = None
         if r:
             state, review = handoff(a, q, drafts, h, r, work)

@@ -75,7 +75,8 @@ function direction(s){
   const tell=(title,note)=>h`<div class="in-next" role="status"><strong>${title}</strong><span>${note}</span></div>`;
   if(d.pending_id===me.id)return tell("待你决定是否接手",
     "接手后由你跟进客户和原回复期限。退回时说明原因，"+d.owner+" 继续负责。");
-  if(d.pending_id)return tell("等"+d.pending+"接手",d.owner+" 仍负责跟进，接手后才转交。");
+  if(d.pending_id)return tell("等"+d.pending+"接手",d.owner+" 仍负责跟进，接手后才转交。"+
+    (d.inquiry&&d.state==="linked"?"来件已核，按询价时钟复查，原回复期限不变。":""));
   if(!mine)return tell(d.owner+" 正在跟进",d.inquiry?"登记和交接记录可查。":"可查原件，确认由当前主责办理。");
   const hand=s.events.at(-1);
   if(["inquiry.decline","intake.transfer"].includes(hand?.action)&&hand.before?.pending&&hand.before.owner_id===d.owner_id){
@@ -108,7 +109,7 @@ function detail(s){
         <span class="in-tag">${d.inquiry?"已登记":"待办理"}</span></div>
         <div class="in-times"><span>主责 <b>${d.owner}</b></span>${d.pending?h`<span>待接 <b>${d.pending}</b></span>`:null}
           <span>到件 ${stamp(d.received_at,true)}</span><span class="${d.due_at<me.at?"in-amber":""}">${d.purpose==="inquiry"?"回复":"办理"}期限 ${stamp(d.due_at,true)}</span>
-          ${d.state==="resolved"?h`<span>已凭据核结</span>`:d.schedule||active?h`<span class="${check<me.at?"in-amber":""}">${check<me.at?"待复查":"复查"} ${stamp(check,true)}</span>`:null}
+          ${d.state==="resolved"?h`<span>已凭据核结</span>`:d.schedule||active?h`<span class="${check<me.at?"in-amber":""}">${d.state==="linked"?"询价":"来件"}${check<me.at?"待复查":"复查"} ${stamp(check,true)}</span>`:null}
           ${d.schedule?.last_check?h`<span>已查 ${stamp(d.schedule.last_check,true)} · 回执 ${d.schedule.receipt?.slice(0,8)}</span>`:null}</div>
       </div><div class="in-actions">
         ${d.inquiry?h`<a class="in-button ${d.owner_id===me.id&&!d.pending_id&&!active?"in-continue":""}" href="/inquiries/${d.inquiry}">打开询价 ${icon("chevron",15)}</a>`:null}
