@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 // All business effects are signed by the existing action preview. This module presents the choice.
-import {h,field,icon,modal,stamp} from "./ui.js";
+import {h,field,icon,modal,stamp,shanghai} from "./ui.js";
 
 export const action=(label,key,cls="",id="",symbol="")=>h`<button type="button" class="${cls}" data-choice="${key}" data-value="${id}">${symbol?icon(symbol,16):null}${label}</button>`;
 export const usd=x=>x==null?"—":Number(x).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -131,9 +131,6 @@ export function trail(d){
 }
 
 const replyWords={decline:"拒接",return:"退回",recall:"收回"};
-function shanghai(ms){
-  return new Date(ms+8*3600000).toISOString().slice(0,16);
-}
 
 export function request(s,key,o,values={}){
   const d=s.item,forward=key==="send",draft=o?.current,people=d.reviewers;

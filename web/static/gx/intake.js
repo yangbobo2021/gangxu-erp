@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
-import {h,$,api,icon,modal,notify,stamp,facts} from "./ui.js";
+import {h,$,api,icon,modal,notify,stamp,facts,suggestedTime} from "./ui.js";
 import {cmd,layout,coverage,queue,letters,people,label,text,log} from "./intake-view.js";
 
 let s, timer, generation=0, staged;
@@ -43,13 +43,15 @@ async function poll(){
     }
     $("#mail-status").innerHTML=coverage(data.coverage);
     s.coverage=data.coverage;
+    s.me.at=data.me.at;
     if(snapshot(data)!==s.signature){
       if(s.dirty||$("#sheet").open||document.activeElement?.closest("#in-edit,#in-search")){
         $("#in-new").hidden=false;
       }else{
+        const sameMaterials=data.item?.materials.length===s.item?.materials.length;
         const position=$(".in-review")?.scrollTop;
         apply(data,false);
-        if(position&&$(".in-review"))$(".in-review").scrollTop=position;
+        if(position&&sameMaterials&&$(".in-review"))$(".in-review").scrollTop=position;
       }
     }else if(!s.coverage?.complete&&s.coverage){
       $("#mail-status").innerHTML=coverage(s.coverage);
@@ -85,10 +87,10 @@ async function refresh(id,receipt=null){
 
 function apply(data,reset){
   s.signature=snapshot(data);
-  const previous=s.item?.id;
+  const previous=s.item?.id, newLetter=(s.item?.materials.length||0)<(data.item?.materials.length||0);
   Object.assign(s,data);
   s.dirty=false;
-  if(reset||previous!==data.item?.id){
+  if(reset||newLetter||previous!==data.item?.id){
     s.focus=null;
     s.letter=Math.max(0,(s.item?.materials.length||1)-1);
     if(s.item?.materials[s.letter]?.sealed){
@@ -364,9 +366,14 @@ async function click(action,key){
     case "resolve":
       if(dirtyCheck())showInput("凭据核结","resolve",h`<label>核结凭据<input name="evidence" required maxlength="240"></label>`);
       break;
-    case "wait":
-      if(dirtyCheck())showInput("保留待核","wait",h`<label>下次复查（上海时间）<input name="next_check" type="datetime-local" required></label>`);
+    case "wait":{
+      const at=s.me.at, check=d.schedule?.next_check||d.next_check;
+      const when=suggestedTime(at,15,check>at?check:d.due_at);
+      if(dirtyCheck())showInput("保留待核","wait",h`<p>${d.reference} · ${d.owner} 继续跟进。只安排复查，不登记、不发信。</p>
+        <label>下次复查（上海时间）<input name="next_check" type="datetime-local" value="${when}" required></label>
+        <small>可调整。原办理期限 ${stamp(d.due_at,true)} 不变。</small>`);
       break;
+    }
     case "import":
       if(dirtyCheck())showInput("补入原始来件","import",h`<p>仅限本次虚构材料，补入不改变邮箱清单。</p>
         <label>原始邮件<input type="file" name="letter" accept=".eml,message/rfc822" required></label>

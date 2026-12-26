@@ -55,6 +55,11 @@
 .in-no,.in-blank{align-items:center;justify-content:center;text-align:center;color:var(--sub);padding:30px 15px;gap:16px}
 .in-case{display:flex;flex:none;gap:12px;align-items:center;justify-content:space-between;padding:19px 23px;border-bottom:1px solid var(--line);flex-wrap:wrap}
 .in-heading,.in-times,.in-actions{flex-wrap:wrap}
+.in-next{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;background:#eff8f2;color:#266251;font-size:13px;padding:11px 22px;line-height:1.6}
+.in-next strong{color:#105845;font-size:14px}
+.in-card-clock,.in-field-tip{color:var(--sub);font-size:12px}
+.in-card-clock{display:block;margin-bottom:6px}
+.in-button:not(.in-continue){background:white;color:var(--sea);border:1px solid var(--line)}
 .in-heading h2{font-size:21px;letter-spacing:-.015em}
 .in-times{display:flex;gap:5px 17px;margin-top:6px}
 .in-times b{color:var(--ink)}

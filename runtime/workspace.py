@@ -89,19 +89,32 @@ def intake(a, body):
     me = operations.identity(a)
     records = operations.query(a, {"topic": "intake"})["rows"]
     coverage = operations.query(a, {"topic": "coverage"})["rows"][0] if a.role in READ else None
-    current = next((r for r in records if r["id"] == str(req.item)), None)
-    if not current and records:
-        current = next((r for r in records if r["pending_id"] == a.id), None) or next(
-            (r for r in records if r["owner_id"] == a.id and r["pending_count"]), records[0]
-        )
+    # Use the live review clock. The job's original next_check is retained for history.
+    schedule = {
+        item["id"]: item
+        for item in operations.query(a, {"topic": "work"})["rows"]
+        if item["kind"] in ("demand", "inquiry")
+    }
+
+    for record in records:
+        if duty := schedule.get(record["inquiry"] or record["id"]):
+            record["schedule"] = duty
+
+    def priority(record):
+        mine = record["owner_id"] == a.id
+        invited = record["pending_id"] == a.id
+        waiting = record["state"] == "waiting"
+        actionable = invited or (mine and record["pending_count"] and not waiting)
+        pending = mine and (record["pending_id"] or record["pending_count"])
+        when = record.get("schedule", record)
+        group = 0 if actionable else 1 if pending else 2
+        return group, min(when["due_at"], when["next_check"])
+
+    records.sort(key=priority)
+    current = next((r for r in records if r["id"] == str(req.item)), records[0] if records else None)
     events = (
         operations.events(a, {"kind": "demand", "object": current["id"]})["events"] if current else []
     )
-    if current:
-        item_key = current["inquiry"] or current["id"]
-        for duty in operations.query(a, {"topic": "work", "object": item_key})["rows"]:
-            if duty["kind"] in ("demand", "inquiry"):
-                current["schedule"] = duty
     # Only the selected task needs the original, proposed fields, manual decisions and receipts.
     cards = [
         {
@@ -119,10 +132,13 @@ def intake(a, body):
                 "subject",
                 "latest",
                 "pending_count",
+                "state",
             )
         }
         | dict(
             count=len(r["materials"]),
+            due_at=r.get("schedule", r)["due_at"],
+            next_check=r.get("schedule", r)["next_check"],
             customer=r["party"].get("customer", ""),
             attention=bool(r["issues"]),
             activity=[(m["reading"].get("version"), len(m.get("arrivals", []))) for m in r["materials"]],

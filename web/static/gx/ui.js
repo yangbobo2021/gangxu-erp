@@ -41,6 +41,15 @@ const icons={
 export const usageText=u=>Number.isInteger(u?.tokens)?u.tokens+" tokens":"用量待核";
 export const icon=(name,size=18)=>h`<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round"><path d="${icons[name]}"/></svg>`;
 export const brand=()=>h`<span class="brand"><img src="/assets/gx/mark.svg" width="36" height="36" alt="">港序 <span>GANGXU</span></span>`;
+// Business timestamps are supplied in Shanghai time, independent of the device zone.
+export function shanghai(ms){
+  return new Date(ms+8*3600000).toISOString().slice(0,16);
+}
+export function suggestedTime(at,minutes,before){
+  const now=Date.parse(at), end=Date.parse(before);
+  const limit=end>now+60000?end:Infinity;
+  return shanghai(Math.min(now+minutes*60000,limit));
+}
 export const stamp=(value,day=false)=>value ? value.slice(day?5:11,16).replace("T"," ") : "—";
 export const button=(label,doIt,cls="",data="",symbol="")=>h`<button type="button" class="${cls}" data-act="${doIt}" data-id="${data}">${symbol?icon(symbol):""}${label}</button>`;
 export const avatar=(person)=>h`<span class="avatar" aria-hidden="true">${person?.slice(-1)}</span>`;
