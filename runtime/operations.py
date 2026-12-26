@@ -128,6 +128,9 @@ def execute(a, name, mode, body):
     envelope = (Request if mode == "preview" else Confirmation).model_validate(body)
     payload = action.input.model_validate(envelope.data)
     values = payload.model_dump(mode="json")
+    if name == "draft.save" and values["opened"] is None:
+        # Older receipts already included edit_revision, but not the independent form's basis.
+        values.pop("opened")
     if name == "buy.select" and values["review"] is None and values["review_version"] is None:
         # Preserve the digest of already committed, unscoped selections.
         values.pop("review")
