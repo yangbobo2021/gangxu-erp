@@ -2,7 +2,7 @@
 import {h,$,api,avatar,brand,button,facts,field,icon,modal,notify,clearNotice,roles,stamp,titleOf,checkReason} from "./ui.js";
 import {isLate,transferLabel,columns,listing,header,overview,historyItems,form,decoded} from "./inquiry.js";
 
-import {evidence,evidenceForm} from "./evidence.js";
+import {evidence,evidenceForm,revealLetter} from "./evidence.js";
 
 import {locate,requestExtraction} from "./extract.js";
 import {reviewForm,reviewData,markAll} from "./verify.js";
@@ -94,9 +94,12 @@ function render(){
     ${work.launcher(s)}${desk.launcher(s)}<button class="icon-button" type="button" data-act="refresh" aria-label="刷新">${icon("sync")}</button></div></div>
     <main id="work" data-inquiry="${q?.id}" data-version="${q?.version}">${me.inbox?h`<a class="in-link" href="/inbox/${q&&s.intake_id?s.intake_id:""}">${icon("back",15)} ${q&&s.intake_id?"查看收件与人工核对":"返回主动收件"}</a>`:null}<div data-live-tasks aria-live="polite">${invitations()}</div><span data-live-note role="status"></span>${page()}</main></div></div>`;
   desk.tray(s);
+  if(s.tab==="sources")revealLetter();
   clearTimeout(follow);
   if(s.tasks||(me.role==="duty"&&q&&s.intake_id))follow=setTimeout(watch,3200);
 }
+
+window.addEventListener("resize",()=>{if(s.tab==="sources")revealLetter();});
 
 function changes(data){
   const deadlines=data.q&&[isLate(data.q,data.me),data.help?.some(r=>["offered","accepted"].includes(r.state)&&Date.parse(r.due_at)<=Date.parse(data.me.at))];
@@ -401,7 +404,7 @@ const onClick={
   "party-confirm":()=>preview("party.confirm",{inquiry:s.q.id,link:s.party.link,reason:"核对客户来件、联系人权限与本次付款依据"}),
   "evidence-form":op=>modal(titleOf[op],evidenceForm(s,op)),
   "source-go":id=>go(s.q.id,"sources",false,id),
-  "select-doc":id=>{s.selectedDoc=id;s.viewChanged=true;render();},
+  "select-doc":id=>{s.selectedDoc=id;s.viewChanged=true;render();$(".doc-nav .chosen")?.focus({preventScroll:true});},
   op:key=>modal(titleOf[key],form(s,key)),commit,
   amend:()=>{const {name,back}=staged;staged=null;if(back){modal(titleOf[name],h`<div id="restore"></div>`);$("#restore").replaceWith(back);}else $("#sheet").close();}
 };

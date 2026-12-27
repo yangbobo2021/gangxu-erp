@@ -30,6 +30,39 @@ class ProofDecision(TwoDesks):
         self.review.goto(self.compare)
         self.reply("接手核价")
 
+    def test_phone_points_to_the_actual_letter_and_keeps_a_supplier_choice(self):
+        self.prepare()
+        p = self.review
+        self.button("客户原件", p)
+        nav = p.locator(".doc-nav")
+        expect(nav).to_contain_text("供应商资料")
+        body = p.locator("article.original")
+        expect(body).to_contain_text("245 kg")
+        current = body.locator(":scope > h3").inner_text()
+
+        def check():
+            active = nav.locator(".chosen")
+            expect(body).to_have_attribute("data-origin", active.get_attribute("data-id"))
+            expect(active).to_be_in_viewport(ratio=0.98)
+            expect(active).to_have_attribute("aria-current", "true")
+
+        check()
+        expect(nav.locator(".chosen")).to_contain_text("客户来件")
+        expect(nav.locator(".chosen")).to_contain_text("更正 LC-184")
+        self.shot("client-letter-selected", p)
+        vendor = nav.get_by_role("button").filter(has_text="MR-B.eml")
+        vendor.click()
+        expect(body).to_contain_text("B-29")
+        self.shot("vendor-must-stay-visible", p)
+        check()
+        expect(nav.locator(".chosen")).to_be_focused()
+        self.assertEqual(current, "更正 LC-184")
+        p.set_viewport_size({"width": 320, "height": 700})
+        check()
+        vendor.press("Enter")
+        check()
+        self.shot("vendor-visible-320", p)
+
     def both_checked(self):
         p = self.review
         for code in ("A-71", "B-29"):
