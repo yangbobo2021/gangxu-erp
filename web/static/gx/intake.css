@@ -151,7 +151,7 @@
 .in-summary span{width:80px;font-size:13px;color:var(--muted)}
 .in-bottom .in-amber{font-size:13px}
 .in-preview,.in-log{overflow-wrap:anywhere}
-.in-preview>footer{position:sticky;bottom:0;padding:12px 0 14px;background:white;border-top:1px solid var(--line)}
+.in-preview>footer{padding:12px 0 14px;background:white;border-top:1px solid var(--line)}
 .in-preview>.in-summary>div{padding-block:6px}
 .in-preview>.in-summary b{min-width:0;flex:1}
 #in-edit :is(input,textarea,select){scroll-margin-block:72px 92px}
@@ -272,3 +272,23 @@
  .in-note{margin:0}
  .in-original{line-height:1.8}
 }
+.in-split{display:inline-flex;flex-wrap:nowrap;align-items:stretch;max-width:100%}
+.in-split .primary{border-radius:8px 0 0 8px}
+.in-split .in-clock{border-radius:0 8px 8px 0;min-width:42px;padding:9px;color:var(--sea);background:#f1faf6}
+.in-card-clock.in-urgent,.in-time-error{color:#9b430e;font-weight:600}
+.in-question{padding:14px 17px;background:#f1f7f4;border-radius:10px;line-height:1.7;margin-bottom:16px}
+.in-question p{margin:8px 0;user-select:text}
+.in-question small{color:#48605b}
+.in-log summary{font-size:13px;color:var(--sea)}
+.in-progress-row{font-weight:600;color:#165d50;line-height:1.6;margin:10px 0}
+.in-counts{padding:14px;background:#ecf8f2;border-left:3px solid var(--sea);border-radius:6px;line-height:1.6}
+.in-counts p,.in-preview .in-counts p{color:#174e42;margin:4px 0}
+.in-counts small{color:#425f58}
+.in-reason{margin-top:14px;flex-wrap:wrap}
+.in-reason label{margin:0}
+.in-final{color:var(--ink)}
+.in-preview small,.in-field-tip{color:#4a645f}
+.in-extra{margin:14px 0;color:var(--sub)}
+.in-extra summary{padding:9px 0;font-weight:600;cursor:pointer;color:var(--sea)}
+.in-extra:has(input:checked) summary::after{content:" · 含已选项"}
+.in-diff>small{display:block;color:inherit;line-height:1.6}

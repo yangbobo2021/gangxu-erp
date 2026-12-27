@@ -82,3 +82,34 @@ export function modal(title,inner) {
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop=0;
 }
+
+// Keep native validation rules, but explain the first problem at its field in the desk language.
+function clearFieldIssue(field){
+  if(!field.dataset?.issue)return;
+  document.getElementById(field.dataset.issue)?.remove();
+  field.removeAttribute("aria-invalid");
+  field.removeAttribute("aria-errormessage");
+  delete field.dataset.issue;
+}
+let issueSequence=0;
+document.addEventListener("invalid",e=>{
+  const field=e.target, form=field.form;
+  if(!form||!field.closest("#sheet,#app"))return;
+  e.preventDefault();
+  if(form.querySelector("input:invalid,textarea:invalid,select:invalid")!==field)return;
+  clearFieldIssue(field);
+  const note=document.createElement("small");
+  note.className="field-error";
+  field.dataset.issue=note.id="field-issue-"+(++issueSequence);
+  note.setAttribute("role","alert");
+  const name=field.getAttribute("aria-label")||field.labels?.[0]?.firstChild?.textContent?.trim();
+  note.textContent=field.type==="datetime-local"?"请补全可用的日期和时间，按上海时间填写。":
+    field.name==="reason"?"请写明依据或原因，接手的同事需要知道为什么这样处理。":
+    field.validity.valueMissing&&name?"请补全「"+name+"」。":"请检查这里的内容和格式。";
+  field.setAttribute("aria-invalid","true");
+  field.setAttribute("aria-errormessage",note.id);
+  (field.closest("label")||field).after(note);
+  field.focus();
+  field.scrollIntoView({block:"center"});
+},true);
+document.addEventListener("input",e=>clearFieldIssue(e.target));

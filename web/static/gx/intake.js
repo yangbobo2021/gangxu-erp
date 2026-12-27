@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 import {h,$,api,icon,modal,notify,stamp,facts,suggestedTime} from "./ui.js";
-import {cmd,layout,coverage,queue,letters,people,label,text,log,followUp,excerpts} from "./intake-view.js";
+import {cmd,layout,coverage,queue,letters,people,label,text,log,followUp,questionFor,excerpts} from "./intake-view.js";
 
 let s, timer, generation=0, staged;
 const objectURLs=[];
@@ -52,7 +52,8 @@ async function poll(){
         const position=$(".in-scroll")?.scrollTop;
         // A later event supersedes the success banner. The receipt stays in history.
         if(data.item?.id!==s.item?.id||data.item?.version!==s.item?.version||
-          data.events?.at(-1)?.receipt!==s.events?.at(-1)?.receipt)s.receipt=null;
+          data.events?.at(-1)?.receipt!==s.events?.at(-1)?.receipt||
+          data.item?.schedule?.follow_due||data.item?.schedule?.late)s.receipt=null;
         apply(data,false);
         if(position&&sameMaterials&&$(".in-scroll"))$(".in-scroll").scrollTop=position;
       }
@@ -91,6 +92,8 @@ function reconcileInputs(before,oldForm){
     }
     field.value=previous.value;
     src.value=ref;
+    const section=field.closest("details");
+    if(section)section.open=true;
     kept.push(label(k));
   }
   const message=h`<div class="in-scope in-refresh" role="status"><strong>请按新原件重新勾选</strong>
@@ -136,7 +139,7 @@ async function refresh(id,receipt=null,keep=false){
   }
   s.receipt=receipt;
   apply(data,true);
-  if(prior)reconcileInputs(before,prior);
+  if(prior){reconcileInputs(before,prior);reviewProgress();}
 }
 
 function apply(data,reset){
@@ -155,6 +158,7 @@ function apply(data,reset){
   document.title=(s.item?.reference||"主动收件")+" · 港序";
   cleanup();
   $("#app").innerHTML=layout(s);
+  reviewProgress();
   document.dispatchEvent(new Event("inbox-updated"));
   loadImages();
 }
@@ -204,6 +208,38 @@ const take=(c,mode)=>({field:c.field,mode,value:c.value,document:c.document,sour
 const formData=f=>Object.fromEntries(new FormData(f));
 const when=x=>x+(x.length===16?":00":"")+"+08:00";
 
+function reviewProgress(){
+  const f=$("#in-edit");
+  if(!f)return;
+  const checked=fields.filter(k=>f.elements["use_"+k].checked);
+  const open=fields.filter(k=>!f.elements[k].value.trim());
+  const count=checked.filter(k=>k!=="preference").length;
+  $(".in-progress-row",f).textContent="已勾选 "+checked.length+" 项"+
+    (!s.item.inquiry&&open.length?" · 待填 "+open.map(label).join("、"):"")+
+    (f.elements.reuse.checked?" · 申请沿用 "+count+" 项":"");
+  if(f.dataset.note&&f.elements.reason.value===f.dataset.note&&f.dataset.note!==noteFor(f)){
+    f.elements.reason.value="";
+    delete f.dataset.note;
+  }
+}
+
+function noteFor(f){
+  const grouped=new Map();
+  for(const k of fields){
+    if(!f.elements["use_"+k].checked)continue;
+    const selected=f.elements["src_"+k].selectedOptions[0];
+    if(!selected||!f.elements[k].value.trim())continue;
+    const name=selected.textContent.trim();
+    if(!grouped.has(name))grouped.set(name,[]);
+    grouped.get(name).push(label(k));
+  }
+  if(!grouped.size&&s.item.inquiry&&!fields.some(k=>f.elements["use_"+k].checked)){
+    const originals=new FormData(f).getAll("original");
+    if(originals.length)return "只核对并保存所选来件（"+originals.length+" 份），未采用新值。";
+  }
+  return [...grouped].map(([source,names])=>names.join("、")+"按来件 "+source+" 核对").join("。");
+}
+
 function decide(f,final){
   const d=s.item, form=formData(f);
   const choices=[];
@@ -227,6 +263,13 @@ function decide(f,final){
   return data;
 }
 
+function question(d){
+  return h`<section class="in-question"><div class="in-flex"><b>给客户的询问草稿</b>
+    ${cmd("copy-question","复制草稿","","in-small")}</div>
+    <p tabindex="0" id="in-wording">${questionFor(d)}</p>
+    <small role="status">请先核对。仅供练习，不会发给客户。</small></section>`;
+}
+
 function showInput(title,mode,extra,key="",reason=""){
   modal(title,h`<form class="in-form" data-inbox="${mode}" data-key="${key}">
     ${extra}<label>办理依据<textarea aria-label="办理依据" name="reason" rows="3" required maxlength="240" placeholder="说明原因或凭据">${reason}</textarea></label>
@@ -242,38 +285,59 @@ async function preview(name,data,back){
   const detail=p.register||p;
   const choices=data.choices||[];
   const scope=(p.selected||[]).map(id=>s.item.materials.find(x=>x.document===id)?.subject).filter(Boolean);
-  const changes=choices.length?choices:Object.entries(p.values||{}).map(([field,value])=>({field,value,mode:"accept"}));
+  const changes=p.values?Object.entries(p.values).map(([field,value])=>({field,value,mode:"accept"})):choices;
   const next=p.pending||p.next_owner||detail.pending;
+  const focus=s.item?.reference;
+  const hand=(name==="intake.transfer"?data.decision:({"inquiry.accept":"accept","inquiry.assign":"offer","inquiry.decline":"decline"})[name]);
+  const handoff={
+    accept:"接手后你负责跟进和回复客户。",
+    offer:"只发出接手邀请。对方接手前仍由原负责人跟进。",
+    decline:"退回邀请后仍由原负责人跟进。"
+  }[hand];
   staged={name,data,ticket:result.ticket,back,key:crypto.randomUUID(),title:result.title};
-  modal(result.title,h`<div class="in-preview">
-    ${name==="intake.wait"?h`<p class="preview-purpose">按下方时间再跟进，仍由你负责。只记内部复查，不登记询价，也不会发信。</p>`:
+  const invitation=p.register?(next?"登记并邀请"+next+"接手":"登记，暂由本人跟进"):"";
+  const receiptTitle=invitation||result.title;
+  const review=name==="intake.confirm";
+  modal(receiptTitle,h`<div class="in-preview">
+    ${review?h`<section class="in-counts">
+      <b>${p.reference} · ${p.register?"登记":"本次更新"} ${changes.length} 项 · 核价时可沿用 ${p.reuse.length} 项</b>
+      ${p.remaining.length?h`<p>销售还要核对 ${p.remaining.length} 项 · ${p.remaining.map(label).join("、")}。</p>`:h`<p>本步没有待核的运输资料。运费和其他限制请另行核对。</p>`}
+      ${p.remaining.includes("preference")?h`<p>客户要求须单独判断是否允许中转。</p>`:null}
+      <small>请向下核对${changes.length?"全部 "+changes.length+" 项和":""}交接范围，再决定是否确认。</small>
+    </section>`:null}
+    ${name==="intake.wait"?h`<p class="preview-purpose"><b>${p.owner} · ${p.previous_follow?"跟进时间从 "+stamp(p.previous_follow,true)+" 改到 ":"请在 "}${stamp(p.next_check,true)} ${p.previous_follow?"":"跟进"}</b><br>只在工作台提醒，不发信、${s.item.inquiry?"不改询价":"不登记"}。${p.next_check>=p.due_at?"提醒不早于原期限，请先处理到期事项。":""}</p>`:
       name==="intake.confirm"?h`<p class="preview-purpose">${p.register?(next?"登记后邀请 "+next+" 跟进。对方接手前，仍由你负责。":"登记后仍由你跟进，可继续办理或邀请同事接手。"):"将选中的来件补入原询价。核实后请检查哪些运价和报价要重做，负责人不变。"}</p>`:null}
-    <p>${result.rule}</p>
+    ${handoff?h`<p class="preview-purpose">${focus} · ${handoff}原回复期限 ${stamp(s.item.due_at,true)} 不变。</p>`:null}
+    ${name==="intake.decide"&&choices.some(x=>x.mode==="reject")?h`<p class="in-amber">只排除下列数值，不退回邮件，不采用其他数值，也不发信。排除后需要新依据才能再用。</p>`:null}
+    ${review||handoff?null:h`<p>${result.rule}</p>`}
     ${name==="intake.delegate"?facts([["委托人",s.me.name],["办理范围",p.after.scope],["截止",p.after.until?stamp(p.after.until,true):"立即撤销"]]):
-      name==="intake.takeover"?facts([["原件",p.subject],["主责",p.owner],["结果",p.impact]]):facts([...(p.reference?[["客户参考",p.reference]]:[]),["当前主责",p.owner||p.duty],["原始到件",stamp(detail.received_at||s.item?.received_at,true)],
+      name==="intake.takeover"?facts([["原件",p.subject],["主责",p.owner],["结果",p.impact]]):facts([...(p.reference?[["客户参考",p.reference]]:[]),["当前主责",p.owner||p.duty||s.item?.owner],["原始到件",stamp(detail.received_at||s.item?.received_at,true)],
        ...(p.due_at?[["回复期限",stamp(p.due_at,true)]]:[]),
        ...(next?[[p.pending||detail.pending?"待接手人":"确认后主责",next]]:[]),
-       ...(p.next_check?[["复查时间",stamp(p.next_check,true)]]:[])])}
+       ...(p.next_check&&name!=="intake.wait"?[["检查时间",stamp(p.next_check,true)]]:[])])}
     ${scope.length?h`<p>本次原件 · ${scope.join("、")}</p>`:null}
     ${p.retained?.length?h`<p>另有 ${p.retained.length} 份原件保持待核。</p>`:null}
     ${p.prior_sha||p.sha?h`<details><summary>查看原件标识</summary>
       ${p.prior_sha?h`<small>对照原信 ${p.prior_sha}</small>`:null}
       ${p.sha?h`<small>原件指纹 ${p.sha}</small>`:null}</details>`:null}
-    <div class="in-summary">${changes.map(x=>h`<div><span>${label(x.field)}</span><b>${x.mode==="reject"?"退回 ":""}${p.before?.[x.field]!=null?text(x.field,p.before[x.field])+" → ":""}${text(x.field,x.value)}</b></div>`)}</div>
-    ${p.reuse?h`<section class="in-reuse"><b>本票核价 · 同时核实 ${p.reuse.length} 项</b>
+    <div class="in-summary">${changes.map(x=>h`<div><span>${label(x.field)}</span><b>${x.mode==="reject"?"排除 ":""}${p.before?.[x.field]!=null?text(x.field,p.before[x.field])+" → ":""}${text(x.field,x.value)}</b></div>`)}</div>
+    ${review?h`<section class="in-reuse"><small>${p.independent}</small>
+      ${p.reuse.length?h`<details><summary>核价可沿用的依据 · 同时核实 ${p.reuse.length} 项</summary>
       ${p.reuse.map(x=>h`<details><summary>${x.label} · ${text(x.field,x.value)} · ${x.reviewer}</summary>
-        <p>${s.item.materials.find(m=>m.document===x.document)?.subject} · ${x.source} · v${x.source_version}</p>
+        <p>${s.item.materials.find(m=>m.document===x.document)?.subject} · ${x.source==="body"?"正文":"附件"} · 第 ${x.source_version} 版</p>
         <small>${x.quote} · ${x.purpose}</small></details>`)}
-      ${p.outstanding?.length?h`<p>补件仍须核对 · ${p.outstanding.map(k=>k==="pricing"?"核价依据":label(k)).join("、")}</p>`:null}
-      <p>待核 · ${p.remaining.map(label).join("、")||"无其他普通字段"}。${p.independent}</p></section>`:null}
+      </details>`:null}</section>`:null}
+    ${p.outstanding?.length?h`<p>补件仍须核对 · ${p.outstanding.map(k=>k==="pricing"?"核价依据":label(k)).join("、")}</p>`:null}
     ${p.outstanding?.includes("pricing")?h`<p class="in-amber">仅关联不会恢复核价。请取得较新的明确许可，在原件中逐项核实。</p>`:null}
     ${data.evidence?h`<p>核结凭据 · ${data.evidence}</p>`:null}
-    <p>${data.reason}</p><small>${p.effect||"只变更所选事项，未确认前不会生效。"}</small>
+    <p>办理依据 · ${data.reason}</p><small>${p.effect||"只变更所选事项，未确认前不会生效。"}</small>
+    ${review?h`<p class="in-final"><b>${invitation||(changes.length?"将勾选的新值写入 ":"只保存原件，不改登记内容 · ")+p.reference}</b> · 未回复客户</p>`:null}
     <footer>${cmd("return","返回编辑")}${cmd("confirm","确认办理","","primary","check")}</footer>
   </div>`);
 }
 
 function commitButton(actionId){
+  if(actionId==="intake.wait")return "已设置跟进提醒，未发信";
   return actionId.startsWith("inquiry.")?"交接已记录":"本次办理已保存";
 }
 
@@ -291,7 +355,7 @@ async function commit(){
     if(id)history.replaceState({},"","/inbox/"+id);
   }
   s.mode=mobile()?"top":s.mode;
-  await refresh(id,{id:result.receipt,title});
+  await refresh(id,{id:result.receipt,title:name==="intake.wait"?"已设工作台提醒，未发信":title});
   if(mobile())window.scrollTo(0,0);
   notify(commitButton(name));
 }
@@ -336,7 +400,17 @@ export async function submit(f,submitter){
   if(mode==="delegate")return preview("intake.delegate",{until:data.until?when(data.until):null,reason:data.reason},f);
   if(mode==="takeover")return preview("intake.takeover",{id:key,version:Number(data.version),reason:data.reason},f);
   if(mode==="resolve")return preview("intake.resolve",{...proposal,evidence:data.evidence},f);
-  if(mode==="wait")return preview("intake.wait",{...proposal,next_check:when(data.next_check)},f);
+  if(mode==="wait"){
+    const next=when(data.next_check);
+    if(!data.next_check||Date.parse(next)<=Date.parse(s.me.at)){
+      const at=f.elements.next_check;
+      at.setAttribute("aria-invalid","true");
+      $(".in-time-error",f).textContent="请选晚于当前上海时间 "+stamp(s.me.at,true)+" 的时间。";
+      at.focus();
+      return;
+    }
+    return preview("intake.wait",{...proposal,next_check:next},f);
+  }
 }
 
 async function click(action,key){
@@ -411,8 +485,8 @@ async function click(action,key){
     case "excerpt":{
       const items=excerpts(d);
       modal("从原文选择"+label(key),h`<section class="in-phrases">
-        <p>点选客户原话，会填入${label(key)}并标明来源。请连同上下文核实，确认前可以修改。</p>
-        ${items.map((item,i)=>h`<div>
+        <p>${key==="cargo"?"选择货物的名称。":"选择客户对运输的要求，例如是否允许中转。"}点选下方原话会填入表单。请对照整封信，找不到合适片段可返回手填。</p>
+        ${items.map((item,i)=>!item.pieces.length?null:h`<div>
           <b>${item.index===0?"首封":"补件 "+(item.index+1)} · 邮件正文</b>
           <p>${item.body}</p>
           ${item.pieces.map((part,j)=>cmd("use-excerpt",part,key+"/"+i+"/"+j))}
@@ -432,16 +506,36 @@ async function click(action,key){
       input.focus();
       break;
     }
+    case "reason":{
+      const f=$("#in-edit");
+      const note=noteFor(f);
+      if(!note||note.length>240){
+        $(".in-inline",f).textContent=note?"原件说明较长，请手动简述依据。":"请先勾选已核对的资料，再填写依据。";
+        return;
+      }
+      if(f.elements.reason.value.trim()&&f.elements.reason.value!==f.dataset.note&&!window.confirm("用选中的原件说明替换当前核对依据吗？"))return;
+      f.elements.reason.value=note;
+      f.dataset.note=note;
+      $(".in-inline",f).textContent="";
+      f.elements.reason.dispatchEvent(new Event("input",{bubbles:true}));
+      f.elements.reason.focus();
+      break;
+    }
     case "check-all":{
       const f=$("#in-edit");
-      for(const k of fields)f.elements["use_"+k].checked=Boolean(f.elements[k].value);
+      $(".in-inline",f).textContent="";
+      for(const k of fields){
+        const section=f.elements[k].closest("details");
+        if(!section||section.open)f.elements["use_"+k].checked=Boolean(f.elements[k].value.trim());
+      }
+      reviewProgress();
       s.dirty=true;s.edits=(s.edits||0)+1;
       break;
     }
     case "reject":{
       if(!dirtyCheck())return;
       const row=d.draft.options[key];
-      showInput("退回候选","reject",h`<p>${label(row.field)} · ${row.quote}</p><small>只退回这个候选，其他值仍须核实。</small>`,key);
+      showInput("排除这个数值吗？","reject",h`<p>${d.reference} · ${label(row.field)} · ${row.quote}</p><p>只排除这项，不退回邮件、不采用另一个数值，也不发信。确认后要取得新依据才能再用。</p>`,key);
       break;
     }
     case "copy":{
@@ -453,9 +547,9 @@ async function click(action,key){
     }
     case "handover":
       if(!dirtyCheck())return;
-      showInput({offer:"派发待接",accept:"确认接手",decline:"退回待接"}[key],"handover",
-        key==="offer"?h`<label>待接手人<select name="to" required>${people(s,d.recommend.id)}</select></label>`:
-          h`<p>${d.reference} · ${d.owner} → ${d.pending}</p><p>${key==="accept"?"确认后由你负责，原回复期限不变。":"退回后原经办人继续负责。"}</p>`,key);
+      showInput({offer:"邀请同事接手整票",accept:"接手这票客户询价",decline:"退回这次邀请"}[key],"handover",
+        key==="offer"?h`<p>${d.reference} · 对方明确接手前，仍由 ${d.owner} 负责跟进客户。</p><label>待接手人<select name="to" required>${people(s,d.recommend.id)}</select></label>`:
+          h`<p>${d.reference} · ${d.owner} → ${d.pending}</p><p>${key==="accept"?"确认后由你负责，原回复期限不变。":"请写明原因和还缺什么，退回后由 "+d.owner+" 继续跟进。"}</p>`,key,key==="accept"?"接手 "+d.reference+"，按原期限跟进客户。":"");
       break;
     case "delegate":
       if(dirtyCheck())showInput("我的读信委托","delegate",key==="revoke"?h`<p>撤销后不再为你启动读信。已发出的请求可能产生费用。</p>`:
@@ -471,12 +565,34 @@ async function click(action,key){
     case "resolve":
       if(dirtyCheck())showInput("凭据核结","resolve",h`<label>核结凭据<input name="evidence" required maxlength="240"></label>`);
       break;
+    case "question":
+      modal("核对要问客户的内容",question(d));
+      break;
+    case "copy-question":{
+      const body=$("#in-wording"),hint=$(".in-question small");
+      if(!$("#in-new").hidden){hint.textContent="本票已有更新，请先核对新来件。";break;}
+      try{
+        await navigator.clipboard.writeText(body.textContent);
+        hint.textContent="已复制草稿。未发送，也未登记。";
+      }catch{
+        const range=document.createRange();
+        range.selectNodeContents(body);
+        const selection=window.getSelection();
+        selection.removeAllRanges();selection.addRange(range);
+        hint.textContent="请手动复制选中的内容。未发送。";
+      }
+      break;
+    }
     case "wait":{
-      const at=s.me.at, check=d.schedule?.next_check||d.next_check;
-      const when=suggestedTime(at,15,check>at?check:d.due_at);
-      if(dirtyCheck())showInput("约定复查时间","wait",h`<p>${d.reference} · ${d.owner} 继续跟进。只安排复查，不登记、不发信。</p>
-        <label>下次复查（上海时间）<input name="next_check" type="datetime-local" value="${when}" required></label>
-        <small>可调整。原办理期限 ${stamp(d.due_at,true)} 不变。</small>`,"",followUp(d));
+      const at=s.me.at, previous=d.schedule?.follow_at;
+      const when=suggestedTime(at,15,d.due_at);
+      if(dirtyCheck())showInput(key==="ask"?"核对询问内容和提醒时间":previous?"调整跟进时间":"设置跟进提醒","wait",h`
+        ${key==="ask"?question(d):null}
+        <p>${d.reference} · 由 ${d.owner} 跟进。确认后只在工作台提醒，不发信、不登记。</p>
+        ${previous?h`<p>原定跟进 · ${stamp(previous,true)}</p>`:null}
+        <label>什么时候提醒跟进（上海时间）<input name="next_check" type="datetime-local" value="${when}" aria-describedby="in-time-error" required></label>
+        <div id="in-time-error" class="in-time-error" role="alert"></div>
+        <small>可调整。${d.purpose==="inquiry"?"回复客户":"办理"}期限 ${stamp(d.due_at,true)} 不变。</small>`,"",followUp(d));
       break;
     }
     case "import":
@@ -513,6 +629,10 @@ document.addEventListener("click",async e=>{
 });
 document.addEventListener("input",e=>{
   if(!s)return;
+  if(e.target.name==="next_check"&&e.target.closest(".in-form")){
+    e.target.removeAttribute("aria-invalid");
+    $(".in-time-error").textContent="";
+  }
   if(e.target.id==="in-search"){
     s.term=e.target.value;
     $("#in-list").innerHTML=queue(s);
@@ -520,7 +640,8 @@ document.addEventListener("input",e=>{
     s.edits=(s.edits||0)+1;
     s.dirty=true;
     const row=e.target.closest(".in-field");
-    if(row&&e.target.type!=="checkbox")$(".in-check input",row).checked=true;
+    if(row&&e.target.type!=="checkbox")$(".in-check input",row).checked=Boolean($(".in-value input",row).value.trim());
+    reviewProgress();
   }
 });
 document.addEventListener("visibilitychange",()=>{

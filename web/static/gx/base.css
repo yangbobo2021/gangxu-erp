@@ -187,3 +187,9 @@ dialog .error{scroll-margin-block:24px}
 .proof{padding-top:14px;margin-top:10px;border-top:1px solid var(--line)}
 .resume-pricing{display:flex;align-items:center;gap:10px;padding:10px;background:#eef7f4;border-radius:8px}
 .resume-pricing input[type=checkbox]{margin:0;padding:0;flex:none;width:18px;height:18px;min-height:0;accent-color:#137367}
+.field-error{color:#91371c;font-size:13px;font-weight:550;line-height:1.55;margin-block:5px;overflow-wrap:anywhere}
+:is(input,select,textarea)[aria-invalid=true]{border-color:#ae4824}
+:where(dialog,.in-review,.in-mails,.decision-main){scroll-padding-block:70px 82px}
+:is(button,input,select,textarea,a,summary):focus-visible{outline:3px solid #177565;outline-offset:2px}
+:is(.in-bar,.rail) :is(a,button):focus-visible{outline-color:var(--lime)}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;scroll-behavior:auto!important;animation:none!important}}

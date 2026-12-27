@@ -1,0 +1,124 @@
+# SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
+"""First decisions, return after a real system tick, and registration before handoff."""
+
+from django.test import override_settings
+from playwright.sync_api import expect
+
+from dev.scenario import clock
+from modules.inquiry.models import Inquiry
+from runtime import tracking
+from .browser import Browser
+from . import three_desk_probe as journey
+
+
+@override_settings(GX_MR_RATES=True)
+class DutyDecisions(Browser):
+    prepare = journey.ThreeDesks.prepare
+
+    def test_the_timer_never_replies_or_clears_my_follow_up(self):
+        self.db(self.prepare)
+        self.login("su")
+        p = self.p
+        lead = p.locator(".in-next")
+        expect(lead).not_to_contain_text("约定复查")
+        self.button("看询问草稿并设提醒")
+        note = p.locator("#in-wording")
+        for text in ("LC-184", "120 kg", "125 kg", "含包装", "何时备齐", "总体积"):
+            expect(note).to_contain_text(text)
+        expect(note).not_to_contain_text("LC-185")
+        at = p.locator("dialog [name=next_check]")
+        at.fill("2026-12-24T12:00")
+        self.button("预览变化")
+        expect(at).to_be_focused()
+        expect(p.locator(".in-time-error")).to_contain_text("上海时间")
+        at.fill("2026-12-24T12:13")
+        self.shot("ask")
+        self.confirm()
+        expect(lead).to_contain_text("已安排")
+        expect(lead).to_contain_text("没有发信")
+        p.close()
+
+        def unattended():
+            clock("12:13", 24, advance=True)
+            tracking.tick("SHA-A")
+            self.assertEqual(tracking.tick("SHA-A"), 0)
+
+        self.db(unattended)
+        q = self.new_page(1024, 670)
+        self.login("su", q)
+        expect(q.locator(".in-ticket").first).to_contain_text("现在跟进")
+        expect(q.locator(".in-next")).to_contain_text("到时间了")
+        expect(q.locator(".in-times")).to_contain_text("14:10")
+        expect(q.locator("#in-receipt")).to_be_empty()
+        self.shot("due-now", q)
+        self.button("记录", q)
+        expect(q.locator("dialog")).to_contain_text("系统检查进度")
+        expect(q.locator("dialog")).to_contain_text("12:43")
+        self.button("关闭", q)
+        self.button("我的助理", q)
+        expect(q.locator(".duty-item").first).to_contain_text("现在跟进")
+        expect(q.locator(".duty-item").first).to_contain_text("12:13")
+        self.button("收起助理", q)
+        self.button("安排下次跟进", q)
+        q.locator("dialog [name=next_check]").fill("2026-12-24T12:34")
+        self.button("预览变化", q)
+        expect(q.locator("dialog")).to_contain_text("12:13 改到 12-24 12:34")
+        self.button("确认办理", q)
+        expect(q.locator(".in-next")).to_contain_text("已安排 12-24 12:34")
+        expect(q.locator(".in-times")).to_contain_text("14:10")
+        self.assertFalse(self.db(lambda: Inquiry.objects.filter(team_id="SHA-A").exists()))
+
+    def test_all_eight_fields_visible_and_independent_from_permission_to_reuse(self):
+        self.db(self.prepare)
+        self.db(
+            lambda: self.box.deliver(
+                "12:12", "Re: LC-184", "确认 LC-184 毛重 125 kg，体积 1.3 m³，2026-12-29 09:00 货好。"
+            )
+        )
+        p = self.p
+        p.set_viewport_size({"width": 390, "height": 720})
+        self.login("su")
+        p.locator(".in-ticket").filter(has_text="LC-184").click()
+        self.button("核对登记内容")
+        for name, phrase in [("品名", "纸质笔记本"), ("客户要求", "直达优先")]:
+            self.button("从原文选择" + name)
+            self.assertNotIn("125 kg", "".join(p.locator("dialog button").all_inner_texts()))
+            self.button(phrase)
+        self.button("选用有值项")
+        service = p.get_by_label("服务范围", exact=True)
+        service.fill("机场到仓库")
+        self.button("预览登记")
+        expect(p.locator(".field-error")).to_contain_text("依据")
+        self.button("按选中的原件填写")
+        note = p.get_by_label("核对依据", exact=True)
+        self.assertIn("02 正文", note.input_value())
+        self.assertIn("01 正文", note.input_value())
+        self.button("预览登记")
+        expect(p.locator(".in-inline")).to_contain_text("机场到机场")
+        expect(service).to_have_value("机场到仓库")
+        self.assertTrue(p.locator("[name=use_volume_cbm]").is_checked())
+        service.fill("机场到机场")
+        self.button("预览登记")
+        preview = p.locator(".in-preview")
+        expect(preview.locator(".in-counts")).to_be_in_viewport()
+        expect(preview).to_contain_text("登记 8 项")
+        expect(preview).to_contain_text("可沿用 0 项")
+        expect(preview).to_contain_text("销售还要核对 8 项")
+        expect(preview).to_contain_text("机场到机场")
+        self.shot("none-reused")
+        self.button("返回编辑")
+        expect(service).to_have_value("机场到机场")
+        p.locator("[name=reuse]").check()
+        self.button("预览登记")
+        expect(preview).to_contain_text("可沿用 7 项")
+        expect(preview).to_contain_text("销售还要核对 1 项")
+        expect(preview.locator(".in-counts")).to_contain_text("客户要求")
+        expect(preview).to_contain_text("直达优先")
+        self.shot("seven-reused")
+        self.button("确认办理")
+        expect(p.locator(".in-times")).to_contain_text("待接 林悦")
+        q = self.db(lambda: Inquiry.objects.get(team_id="SHA-A"))
+        self.assertEqual(q.owner_id, self.people["su"].pk)
+        self.assertEqual(q.service, "机场到机场")
+        self.assertEqual(len(q.checks), 7)
+        self.assertNotIn("preference", q.checks)

@@ -37,8 +37,9 @@ function duties(d){
       return h`<section class="duty-item">
         <a href="${path}">${r.reference} ${r.purpose} ${icon("chevron",14)}</a>
         <p>${r.owner} 负责${r.pending?" · "+r.pending+" 待接":""} ${r.state==="exception"?"· 需主管安排":""}</p>
-        <small class="${r.late?"late":""}">${r.late?"已超时":"期限"} ${stamp(r.due_at,true)} · 复查 ${stamp(r.next_check,true)}</small>
-        ${r.last_check?h`<small>已查 ${stamp(r.last_check,true)} · ${r.receipt?.slice(0,8)}</small>`:null}
+        ${r.follow_at?h`<p class="${r.follow_due?"late":""}"><b>${r.follow_due?"现在跟进 · 原定":"需跟进"} ${stamp(r.follow_at,true)}</b></p>`:null}
+        <small class="${r.late?"late":""}">${r.late?"已超时 · ":""}${r.kind==="help"?"核价交回":r.kind==="draft_review"?"选稿交回":r.kind==="demand"&&r.purpose==="来件待核"?"回复客户":"期限"} ${stamp(r.due_at,true)}</small>
+        <small>系统检查进度 · ${r.last_check?"上次 "+stamp(r.last_check,true)+" · ":""}下次 ${stamp(r.next_check,true)}，不代人联系</small>
       </section>`;
     })}
     ${!d.rows.length?h`<p>目前没有分到你的在办事项。邮箱覆盖请另看清点结果。</p>`:null}
