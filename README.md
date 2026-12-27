@@ -29,6 +29,8 @@ uv sync --locked
 
 ## 研发和演练
 
+用户看得见的改动按[界面评审与验收](reference/usability.md)从首次判断核到另一岗位和实际记录。在[工作单](changes/README.md)分别写明程序验收、独立体验与未覆盖项。
+
 R0 离线演练使用 `./practice`，在更新项目后先执行 `uv sync --locked`。较早的 `./gx serve` 在终端中断时可能提前停止回收，后续检查继续用 `./gx check`。
 
 运行 `./gx status` 查看现场和[变更台账](changes/README.md)。`./gx check` 完整复验本地工程和浏览器。如本机没有 macOS 版 Google Chrome，先用 `uv run playwright install chromium --only-shell` 安装锁定版本的浏览器。CI 在 Linux 独立安装。
