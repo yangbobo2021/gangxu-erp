@@ -351,6 +351,8 @@ def verify(a, p, doc, docs, *, amendment):
     }
     if p.resume_pricing:
         impact["resume_pricing"] = True
+    if accepted:
+        impact["adopted"] = {k: checked[k]["value"] for k in p.accept if k in accepted}
     if "preference" in accepted or clarification:
         impact["excerpt"] = checked["preference"]["excerpt"]
     if clarification:

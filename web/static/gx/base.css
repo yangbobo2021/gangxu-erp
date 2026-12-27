@@ -15,6 +15,7 @@
 .case-due .reply-alert h2{color:#8a3d13}
 .case-due .case-scope h2{font-size:16px}
 .reply-check p{margin:4px 0}
+.adopted{padding:14px 16px 4px;background:var(--mint);border-radius:10px;overflow-wrap:anywhere}
 .case-step button{white-space:normal;max-width:100%}
 body,h1,h2,h3,p,dl,dd,ol{margin:0}
 body:has(dialog[open]){overflow:hidden}

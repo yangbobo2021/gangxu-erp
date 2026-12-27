@@ -101,7 +101,7 @@ function render(){
 function changes(data){
   const deadlines=data.q&&[isLate(data.q,data.me),data.help?.some(r=>["offered","accepted"].includes(r.state)&&Date.parse(r.due_at)<=Date.parse(data.me.at))];
   return JSON.stringify([deadlines,data.q?.version,data.me.decisions,data.review_state,data.help?.[0],
-    data.coverage,data.supplements?.map(c=>[c.sha,c.matches]),data.candidates?.map(c=>[c.sha,c.required]),data.q?.holds,data.rates?.map(r=>[r.link,r.checked,r.eligible,r.binding])]);
+    data.drafts?.map(d=>[d.id,d.current,d.selected]),data.coverage,data.supplements?.map(c=>[c.sha,c.matches]),data.candidates?.map(c=>[c.sha,c.required]),data.q?.holds,data.rates?.map(r=>[r.link,r.checked,r.eligible,r.binding])]);
 }
 
 // Background reads never submit, navigate or restore a workspace over the user's input.
@@ -127,14 +127,20 @@ async function watch(){
     const changed=s.q&&changes(data)!==changes(s);
     const note=$("[data-live-note]");
     if(!changed){note.textContent="";return;}
-    if(!idle()||!["summary","compare"].includes(s.tab)||s.viewChanged){
+    // A new customer letter or expiry may invalidate the selected draft while it is open.
+    const readingDraft=s.tab==="drafts";
+    if(!idle()||(!readingDraft&&(!["summary","compare"].includes(s.tab)||s.viewChanged))){
       note.innerHTML=h`<span class="handoff-warning">${isLate(data.q,data.me)?(data.q.replied_at?"承诺反馈":"首次回复")+"已超时，"+data.q.owner+" 请立即跟进。":""}本票进度已变化，保留当前页面。${button("核对最新进度","refresh","text")}</span>`;
       return;
     }
     clearNotice();
-    // Keep the selected rate and current tab. Only replace an idle page.
+    // Keep the selected rate, displayed version and current tab. Only replace an idle page.
+    const was=readingDraft&&(s.drafts.find(d=>d.id===s.draft)||s.drafts[0]);
+    const focused=readingDraft&&document.activeElement?.closest(".draft-row")?.dataset.id;
     Object.assign(s,data);
+    if(was&&data.drafts.some(d=>d.id===was.id))s.draft=was.id;
     render();
+    if(focused)Array.from(document.querySelectorAll(".draft-row")).find(b=>b.dataset.id===focused)?.focus({preventScroll:true});
   }catch(e){
     if(!active())return;
     if([401,403].includes(e.status))return fail(e);
@@ -252,7 +258,14 @@ function impactDetails(name,impact){
   for(const [key,value] of Object.entries(impact)){
     if(key.endsWith("_id")||key==="billing"&&name==="buy.check")continue;
     if(key==="issues"&&Array.isArray(value)&&!value.length)continue;
+    if(name==="draft.save"){
+      if(key==="valid_before"){main.push(["本稿拟有效至（上海）",readable(value)+" 前"]);continue;}
+      if(key==="pending"){main.push(["待核实",readable(value)]);continue;}
+      if(key==="prior_sale"&&value==null||key==="delta"&&!Object.keys(value||{}).length)continue;
+      if(key==="customer_text")continue;
+    }
     if(name==="inquiry.verify"){
+      if(key==="adopted"||key==="accept"&&impact.adopted||key==="excerpt"&&impact.adopted?.preference===value)continue;
       if(["reject","accept","patch","before","missing","resolution","transfer_policy"].includes(key)&&
         (!value||typeof value==="object"&&!Object.keys(value).length))continue;
       if(key==="excerpt"){main.push(["客户原话",value]);continue;}
@@ -276,7 +289,11 @@ function impactDetails(name,impact){
   }
   return h`${purposes[name]?h`<p class="preview-purpose">${purposes[name]}</p>`:null}
     ${name==="buy.check"?weightNote(impact.billing):null}
+    ${name==="inquiry.verify"&&impact.adopted?h`<section class="adopted"><b>核实并采用 · ${doc?.subject||impact.filename}</b>
+      ${facts(Object.entries(impact.adopted).map(([k,v])=>[columns[k],readable(v)]))}</section>`:null}
     ${facts(main)}
+    ${name==="draft.save"&&impact.customer_text?h`<b>客户版校对 · 这里只存内部稿，不发给客户</b>
+      <pre class="wrap quotation-preview">${impact.customer_text}</pre>`:null}
     ${records.length?h`<details class="review-record"><summary>查看原件标识与版本</summary>${facts(records)}</details>`:null}`;
 }
 async function preview(name,data,back=null){
