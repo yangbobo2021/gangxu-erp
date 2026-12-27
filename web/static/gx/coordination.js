@@ -168,18 +168,27 @@ export function handoff(s){
 
 // Summarise only the checks carried by this handback, never the rows visible under a filter.
 function handbackReason(s,excluded){
-  const offers=(s.coverage?.checks||[]).map(check=>{
-    const rate=s.rates.find(r=>r.link===check.link&&r.binding===check.binding&&r.check_version===check.version);
-    const cost=check.code+" USD "+check.cost;
-    return rate?cost+"，预计 "+rate.days+" 天，"+rate.transfer:cost;
+  const checks=s.coverage?.checks||[];
+  const rates=checks.map(c=>s.rates.find(r=>r.link===c.link&&r.binding===c.binding&&r.check_version===c.version));
+  const shared=key=>rates[0]?.[key]&&rates.every(r=>r?.[key]===rates[0][key])?rates[0][key]:null;
+  const weight=shared("chargeable"), expires=shared("valid_before");
+  const acceptBy=v=>stamp(v,true)+" 前接受运价（上海）";
+  const start="毛重 "+Number(s.q.gross_kg)+" kg"+(weight?"，计费重 "+weight+" kg":"")+"。";
+  const offers=checks.map((check,i)=>{
+    const r=rates[i],cost=check.code+" USD "+check.cost;
+    if(!r)return cost;
+    return cost+(weight?"":"，计费重 "+r.chargeable+" kg")+"，预计 "+r.days+" 天，"+r.transfer+
+      (expires?"":"，"+acceptBy(r.valid_before));
   });
-  const start="按毛重 "+Number(s.q.gross_kg)+" kg 核价。";
+  const deadline=expires?acceptBy(expires)+"。":"";
   const pending=s.supplements.some(p=>p.matches);
   const risk=(pending?"未采用待核补证，不能承诺直飞。":"")+"班期与舱位未确认。";
-  const omitted=[...new Set(excluded.map(r=>r.code))];
-  const scope=omitted.length?"未列入 "+omitted.join("、")+"，原因见不适用的回价。":"";
-  const note=start+offers.join("。")+"。"+scope+risk;
-  return offers.length&&note.length<=240?note:start+"请按下方核价回执逐项核对。"+risk;
+  const omissions=excluded.map(r=>r.code+" 未列入，"+(r.issues.join("、")||"适用范围待核")+"。").join("");
+  const note=start+offers.join("。")+"。"+deadline+risk+omissions;
+  if(offers.length&&note.length<=240)return note;
+  // Keep complete conclusions together. Never truncate a restriction mid-sentence.
+  const brief=start+"逐份费用和时效见本轮核价回执。"+deadline+risk+omissions;
+  return brief.length<=240?brief:start+deadline+risk+"另有 "+excluded.length+" 份回价未列入，具体原因请向核价人核对。";
 }
 
 export function form(s,step){
@@ -202,6 +211,7 @@ export function form(s,step){
       ${field("交回时间（上海时间）","due_at",due,"datetime-local")}<small>可调整。客户期限 ${stamp(deadline,true)} 不变，接手前仍由你负责。</small>`:
       h`<p>${row.requester} 提请 · ${stamp(row.due_at,true)} 之前交回</p>`}
     ${!reason?h`<small>请告诉 ${row.requester} 还缺什么，方便重新安排核价。</small>`:null}
+    ${step==="return"&&excluded.length?h`<p class="hint">下方说明会交给${row.requester}。请核对要分享的排除理由，可修改。未关联的原邮件不会随说明转交。</p>`:null}
     ${reasonInput("办理原因",reason)}<footer><button class="primary">预览变化</button></footer>
     </form>`);
 }
@@ -216,6 +226,7 @@ export function preview(p){
   const r=p.impact, scope=r.scope||r.before.scope;
   const effect=r.to?"等"+r.to+"接手。接手前仍由"+r.contact_owner+"跟进。":r.checks.length?"按下列结果交回，由"+r.contact_owner+"决定售价。":r.expected?.length?"接手后仍需逐份核价并交回。":"请核对本次办理范围。";
   return h`<p class="preview-purpose">${effect}未回复客户，不联系供应商。</p>
+    ${r.checks?.length?h`<p>核价人的办理原因会一并交给${r.contact_owner}。请核对费用、运输限制和排除理由。</p>`:null}
     ${r.deferred_proofs?.length?h`<p class="proof-choice"><b>${r.deferred_proofs.map(([code])=>code).join("、")} · 本次不采用未关联的补证</b>。不能承诺直飞。若要核对，请关闭窗口回到本票。</p>`:null}
     ${facts([["本票",scope.reference],["对客主责",r.contact_owner],["核价",r.to||r.effect],
     ["范围",scope.requirement],["核价交回时间",stamp(r.due_at||r.before.due_at,true)],
