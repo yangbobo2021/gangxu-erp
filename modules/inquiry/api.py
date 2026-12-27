@@ -351,8 +351,10 @@ def verify(a, p, doc, docs, *, amendment):
     }
     if p.resume_pricing:
         impact["resume_pricing"] = True
+    if "preference" in accepted or clarification:
+        impact["excerpt"] = checked["preference"]["excerpt"]
     if clarification:
-        impact.update(excerpt=checked["preference"]["excerpt"], clarification=review.CLARIFICATION)
+        impact["clarification"] = review.CLARIFICATION
     return Plan(
         "记录原话，待客户澄清" if clarification else "逐项核实",
         impact,

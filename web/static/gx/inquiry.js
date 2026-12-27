@@ -13,8 +13,8 @@ export const columns = {
   document:"原件编号",message_id:"消息标识",subject:"主题",active:"当前有效",sender:"发件人",root:"原始消息",
   id:"询价标识",reference:"客户参考",customer_code:"客户编号",contact:"联系人",
   route:"航线",service:"服务范围",cargo:"品名",boxes:"件数（箱）",gross_kg:"毛重（kg）",
-  volume_cbm:"体积（m³）",ready_at:"货好",received_at:"收件",due_at:"首响期限",preference:"客户原话",transfer_policy:"中转条件",
-  source:"依据",owner:"当前主责",pending:"待接手",next_owner:"变更后主责",from_kg:"原毛重",to_kg:"更正毛重",
+  volume_cbm:"体积（m³）",ready_at:"货好",received_at:"收件",due_at:"最晚首次回复",preference:"客户原话",transfer_policy:"中转条件",
+  source:"依据",owner:"当前负责人",pending:"待接手",next_owner:"变更后主责",from_kg:"原毛重",to_kg:"更正毛重",
   from:"停用",to:"替补",version:"当前版本",basis:"要求版",inquiries:"受影响的询价",reason:"原因"
 };
 const physical=q=>h`${q.boxes} 箱 · ${Number(q.gross_kg)} kg · ${Number(q.volume_cbm)} m³`;
@@ -167,9 +167,17 @@ function historyValue(key,value){
   if(typeof value==="object")return JSON.stringify(value);
   return value;
 }
+function historyTitle(e,previous){
+  if(e.action!=="intake.confirm"||e.kind!=="inquiry")return titleOf[e.action]||e.action;
+  if(!e.before.id&&e.after.id)return "登记本票询价";
+  const same=e.receipt&&previous?.receipt===e.receipt;
+  const reused=Object.entries(e.after.checks||{}).filter(([k,v])=>
+    v.purpose&&v.decision==="accepted"&&JSON.stringify(v)!==JSON.stringify(e.before.checks?.[k]));
+  return (same?"同次提交 · ":"")+(reused.length?"核价可沿用 "+reused.length+" 项":"更新本票来件资料");
+}
 export function historyItems(events,full=true) {
-  return h`<ol class="timeline">${[...events].reverse().map(e=>h`<li>
-    <div class="between"><strong>${titleOf[e.action]||e.action}</strong><small>${stamp(e.at,true)}</small></div>
+  return h`<ol class="timeline">${[...events].reverse().map((e,i,rows)=>h`<li>
+    <div class="between"><strong>${historyTitle(e,rows[i+1])}</strong><small>${stamp(e.at,true)}</small></div>
     <p>${e.actor} · ${e.reason} · v${e.version}</p>
     ${full?h`<details><summary>核对变化和回执</summary><p>依据 ${e.source}</p>
       ${facts(Object.entries(e.after).filter(([k,v])=>columns[k]&&k!=="id"&&JSON.stringify(v)!==JSON.stringify(e.before[k])).map(([k,v])=>[columns[k],historyValue(k,e.before[k])+" → "+historyValue(k,v)]))}

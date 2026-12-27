@@ -90,18 +90,31 @@ let lastButton=null;
 document.addEventListener("click",event=>{
   if(!$("#sheet").open)lastButton=event.target.closest("button");
 },true);
+function scrollHint(){
+  const dialog=$("#sheet"),hint=$(".sheet-more",dialog);
+  if(!dialog.open||!hint)return;
+  hint.hidden=dialog.scrollHeight<=dialog.clientHeight+1;
+  hint.style.visibility=dialog.scrollTop+dialog.clientHeight>=dialog.scrollHeight-2?"hidden":"visible";
+}
+const sheetSize=new ResizeObserver(scrollHint);
+$("#sheet").addEventListener("scroll",scrollHint);
 $("#sheet").addEventListener("close",()=>{
   if($("#sheet").open)return;
+  sheetSize.disconnect();
   if(lastButton?.isConnected&&document.activeElement===document.body)lastButton.focus();
   lastButton=null;
 });
 export function modal(title,inner) {
   const dialog=$("#sheet");
-  dialog.innerHTML=h`<header><h2 id="title">${title}</h2>${button("","close","icon-button","","close")}</header>
+  dialog.innerHTML=h`<header><h2 id="title">${title}</h2><small class="sheet-more" hidden>向下查看 ↓</small>${button("","close","icon-button","","close")}</header>
     <div class="inner">${inner}<div class="error" role="alert"></div></div>`;
   $("[data-act=close]",dialog).setAttribute("aria-label","关闭");
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop=0;
+  sheetSize.disconnect();
+  sheetSize.observe(dialog);
+  sheetSize.observe($(".inner",dialog));
+  scrollHint();
 }
 
 // Keep native validation rules, but explain the first problem at its field in the desk language.

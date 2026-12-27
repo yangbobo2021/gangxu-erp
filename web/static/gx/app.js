@@ -238,7 +238,7 @@ function readable(value){
 const lookupKeys=new Set(["id","inquiry","sha","binding","document","link","requirement",
   "help","version","agreement","reply_revision","prior_version","message_id"]);
 const purposes={
-  "party.confirm":"只确认联系人权限和付款方，付款条件另核。不会收款或回复客户。",
+  "party.confirm":"请对照发件邮箱、联系人授权和有效付款依据。只确认联系人权限和付款方，付款条件另核。不会收款或回复客户。",
   "inquiry.verify":"按本次勾选更新运输要求。未核实的内容不能用于核价。",
   "mail.link":"把这份原件关联到本票。请核对关联对象和影响，确认后仍需核实实际内容。",
   "buy.check":"核对本方案的适用条件和采购成本。确认后只记录这份核价，尚未选用。",
@@ -251,6 +251,14 @@ function impactDetails(name,impact){
   for(const [key,value] of Object.entries(impact)){
     if(key.endsWith("_id")||key==="billing"&&name==="buy.check")continue;
     if(key==="issues"&&Array.isArray(value)&&!value.length)continue;
+    if(name==="inquiry.verify"){
+      if(["reject","accept","patch","before","missing","resolution","transfer_policy"].includes(key)&&
+        (!value||typeof value==="object"&&!Object.keys(value).length))continue;
+      if(key==="excerpt"){main.push(["客户原话",value]);continue;}
+    }
+    if(name==="party.confirm"&&key==="agreement"&&value){
+      main.push(["付款约定","第 "+value+" 版"]);continue;
+    }
     const title=name==="party.confirm"&&key==="basis"?"付款依据":columns[key]||key;
     if(key==="transfer_sources"&&Array.isArray(value)){
       for(const proof of value)main.push(["补证结论",proof.verdict]);
