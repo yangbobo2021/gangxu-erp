@@ -62,7 +62,10 @@ body{--desk-size:clamp(340px,27vw,440px)}
 }
 @media(max-width:740px){
   .top:has(.launch) .flag,.top:has(.launch) .top-clock{display:none}
-  .top:has(.launch){justify-content:space-between}
+  .top:has(.launch){justify-content:space-between;padding-inline:12px;gap:6px}
+  .top:has(.launch)>div{width:auto}
+  .top:has(.launch)>div:first-child{min-width:0;overflow-wrap:anywhere}
+  .top .launch{white-space:nowrap;flex:none;min-height:40px}
   .top:has(.launch)>div:first-child{display:flex;gap:6px}
   .top:has(.launch)>div:first-child>span:first-child,.top:has(.launch) .dot{display:none}
   .writing form{display:block}.writing form footer{margin-top:12px}.writing form p{margin:10px auto}

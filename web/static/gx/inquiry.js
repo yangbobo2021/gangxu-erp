@@ -20,7 +20,7 @@ export const columns = {
 const physical=q=>h`${q.boxes} 箱 · ${Number(q.gross_kg)} kg · ${Number(q.volume_cbm)} m³`;
 const route=q=>h`<span class="route">${q.route.slice(0,3)} ${icon("plane",15)} ${q.route.slice(-3)}</span>`;
 export const isLate=(q,me)=>new Date(q.promise_due||q.due_at)<=new Date(me.at);
-const state=q=>q.pending?"待接手":"跟进中";
+const state=(q,me)=>me.role==="buy"?(q.pending?"待交接":"对客跟进"):(q.pending?"待接手":"跟进中");
 const deadline=(q,me)=>h`<span class="deadline ${isLate(q,me)?"late":""}">${icon("time",15)} ${stamp(q.promise_due||q.due_at,true)}</span>`;
 export function listing(s) {
   const {rows,me,term,scope}=s;
@@ -37,9 +37,9 @@ export function listing(s) {
       ${matches.map(q=>h`<button type="button" data-act="open" data-id="${q.id}" class="record">
         <span class="record-title"><b>${q.customer}</b><small>${q.reference} · ${q.contact}</small></span>
         <span>${route(q)}<small>${physical(q)}</small></span>
-        <span>${deadline(q,me)}<small>${q.promise_due?"反馈方案":"实质回复"}</small></span>
+        <span>${deadline(q,me)}<small>${q.promise_due?"向客户反馈方案":"回复客户"}</small></span>
         <span class="person">${avatar(q.owner)}${q.owner}</span>
-        <span class="flag ${q.pending?"amber":""}">${state(q)}</span>${icon("chevron")}
+        <span class="flag ${q.pending?"amber":""}">${state(q,me)}</span>${icon("chevron")}
       </button>`)}
       ${matches.length?"":h`<div class="empty">${icon("mail",38)}<h3>${rows.length?"没有匹配的询价":"还没有询价"}</h3>
         <p>${rows.length?"试试其他筛选条件。":"新的询价和责任交接会在这里显示。"}</p></div>`}
@@ -68,7 +68,7 @@ export function header(s,tabs) {
   const {q,me}=s, active=q.owner_id===me.id||me.role==="lead";
   return h`<div class="back">${button("全部询价","list","text","","back")}</div>
   <div class="page-title detail-title"><div><div class="heading"><h1>${q.reference}</h1>
-    <span class="flag ${q.pending?"amber":""}">${state(q)}</span><span class="rev">v${q.version}</span></div>
+    <span class="flag ${q.pending?"amber":""}">${state(q,me)}</span><span class="rev">v${q.version}</span></div>
     <p>${q.customer} <span class="dot">/</span> ${q.contact} <span class="dot">·</span> ${route(q)}</p></div>
     <div class="actions">${q.pending_id===me.id?[button("退回","op","","inquiry.decline"),button("确认接手","op","primary","inquiry.accept","check")]:null}
     ${active?[button("更正毛重","op","","inquiry.correct"),button("派发","op",s.intake_id?"":"primary","inquiry.assign","people")]:null}</div></div>

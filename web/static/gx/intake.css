@@ -1,7 +1,8 @@
 /* SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com> */
 /* The queue, the original and the decisions stay in the same authorized page. */
 #inbox{--ink:#163836;--line:#dce5e1;--sub:#58706b;color:var(--ink);height:100dvh;display:flex;flex-direction:column;overflow-wrap:anywhere;background:#f2f6f3}
-#inbox :is(a,button),.in-link{text-decoration:none;transition:background .14s}
+#inbox :is(a,button),.in-link{text-decoration:none}
+#inbox :is(.in-switch,.in-filters) button{transition:none}
 .in-bar,.in-bar nav,.in-bar nav a,.in-toolbar,.in-heading,.in-status,.in-tools,.in-actions,.in-button,.in-flex,.in-panel-head,.in-panel-head h3,.in-part strong,.in-route,.in-diffrow,.in-value,.in-identity,.in-bottom,.in-check,.in-done,.in-link,.in-nav{display:flex;align-items:center;gap:10px;min-width:0}
 .in-bar{height:61px;background:#123f3d;padding:0 28px;color:white;gap:36px;flex:none}
 .in-bar nav{height:100%;gap:12px}
@@ -193,10 +194,10 @@
 @media(max-width:920px){
  #inbox{height:auto;min-height:100dvh}
  .in-switch{display:flex;position:sticky;top:0;z-index:3;gap:4px;background:#f2f6f3;padding:5px 12px 10px}
- .in-switch button{flex:1;font-size:14px;min-height:37px}
+ .in-switch button{flex:1;font-size:14px;min-height:42px}
  .in-switch button.current{background:var(--deep);color:white}
  .in-bar{gap:12px}
- .in-bar .brand span,.in-training,.in-bar .profile small,.in-caption{display:none}
+ .in-bar .brand span,.in-training,.in-caption{display:none}
  .in-shell,.in-panels{display:block}
  .in-blank{min-height:40vh}
  .in-side,.in-main,.in-mails,.in-review,.in-mobile-log,.wide-only{display:none}
@@ -220,7 +221,7 @@
  .in-toolbar{gap:8px}
  .in-heading h2{font-size:18px}
  .in-filter,.in-filters{justify-content:space-between}
- .in-filters button{font-size:14px;flex:1;min-height:37px}
+ .in-filters button{font-size:14px;flex:1;min-height:42px}
  .in-ticket{padding:16px 20px}
  .in-ticket strong,.in-subject{font-size:15px}
  .in-field input,.in-form input,.in-search input{font-size:16px;min-height:40px}
@@ -292,3 +293,8 @@
 .in-extra summary{padding:9px 0;font-weight:600;cursor:pointer;color:var(--sea)}
 .in-extra:has(input:checked) summary::after{content:" · 含已选项"}
 .in-diff>small{display:block;color:inherit;line-height:1.6}
+@media(max-width:370px){
+ .in-bar{gap:4px;padding-inline:8px}
+ .in-bar nav a{padding-inline:4px}
+ .in-bar .brand img{display:none}
+}

@@ -28,4 +28,8 @@
 
 ## 进展
 
-已留存旧版全程对照。待完成整改、独立评审和集成复验。
+- [x] 留存旧版全程对照，纳入日常评审和验收。
+- [x] 收件、登记与提醒。见 `test_followthrough`、`test_duty_decisions`。
+- [x] 交接、核价、改重和内部选用。见 `test_work_decisions`、`test_choice_context`、`test_work_layout`。
+- [ ] 从真实隔离邮箱开始复验，覆盖首屏、手机、键盘与到期跟进。
+- [ ] 专业设计复核、三岗分别无提示实办和集成复验。

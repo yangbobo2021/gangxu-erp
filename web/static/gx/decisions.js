@@ -25,7 +25,7 @@ function heading(s){
   return h`<div class="decision-top"><div>${brand()}<a class="on" href="/decisions/">我的工作</a>
     <a href="/inquiries/">客户询价</a>
     <span class="env-note">本机演练 · 无业务外发</span>
-    <span class="profile">${avatar(m.name)}<b>${m.name}</b><span>${roles[m.role]}</span>
+    <span class="profile">${avatar(m.name)}<span class="decision-person"><b>${m.name}</b><small>${roles[m.role]}</small></span>
       <button type="button" class="icon-button" data-act="logout" aria-label="退出登录" title="退出登录">${icon("exit")}</button>
     </span></div></div>
   <div class="decision-bread"><div>${icon("stack",16)} 我的工作 ${d?h`${icon("chevron",14)}<b>${d.reference}</b>`:null}</div>
@@ -206,7 +206,7 @@ function rateLead(s){
     ${d.delivery.gross_kg&&+d.delivery.gross_kg!==+d.gross_kg?h`<p>客户已改重 · 上轮毛重 ${+d.delivery.gross_kg} kg → 本轮 ${+d.gross_kg} kg。</p>`:null}
     <p>${w.state==="accepted"?w.owner+" 核对本轮运价，核齐后交回给 "+d.owner+"。":w.pending+" 接手前由 "+w.owner+" 跟进。接手后需核对成本、时效和直飞依据。"}${d.owner} 负责回复客户。上轮回执仅供核对。</p>
     ${d.seller&&s.desk.view?.working?h`<p>已保留你的私人编辑。核价结束后按最新依据继续。</p>`:null}
-    <div class="decision-row"><a href="/inquiries/${d.inquiry}#compare">办理核价协助</a>
+    <div class="decision-row"><a class="decision-proceed" href="/inquiries/${d.inquiry}#compare">办理核价协助</a>
     ${action("核对已交回内容","evidence","text")}${d.review?action("查看送选记录","history","text"):null}</div>`;
 }
 

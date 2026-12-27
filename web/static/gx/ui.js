@@ -80,6 +80,16 @@ export function notify(message) {
   clearTimeout(timeout);
   timeout=setTimeout(clearNotice,4400);
 }
+// A pending action disables its own button. Remember it before the browser drops focus.
+let lastButton=null;
+document.addEventListener("click",event=>{
+  if(!$("#sheet").open)lastButton=event.target.closest("button");
+},true);
+$("#sheet").addEventListener("close",()=>{
+  if($("#sheet").open)return;
+  if(lastButton?.isConnected&&document.activeElement===document.body)lastButton.focus();
+  lastButton=null;
+});
 export function modal(title,inner) {
   const dialog=$("#sheet");
   dialog.innerHTML=h`<header><h2 id="title">${title}</h2>${button("","close","icon-button","","close")}</header>

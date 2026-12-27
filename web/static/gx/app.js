@@ -86,7 +86,7 @@ function render(){
   $("#app").innerHTML=h`<div class="workspace"><aside class="rail">${brand()}
      <div class="rail-menu"><small>业务协同</small>${me.decisions?h`<a class="in-nav" href="/decisions/">${icon("stack")} 我的工作</a>`:null}${me.inbox?h`<a class="in-nav" href="/inbox/">${icon("stack")} 主动收件</a>`:null}${button("客户询价","list","selected","","mail")}
      ${me.actions.includes("team.suspend")?button("离岗与替补","op","","team.suspend","people"):null}</div>
-     <div class="profile">${avatar(me.name)}<div><b>${me.name}</b><small>${roles[me.role]} · ${me.team}</small></div>
+     <div class="profile">${avatar(me.name)}<div><b>${me.name}</b><small>${roles[me.role]}<span class="profile-team"> · ${me.team}</span></small></div>
      <button type="button" class="icon-button" data-act="logout" title="退出登录" aria-label="退出登录">${icon("exit")}</button></div>
     </aside>
     <div class="surface"><div class="top"><div><span>${me.team==="SHA-A"?"澄原货运":"旁观组"}</span><span class="dot">/</span>${q?q.reference:"客户询价"}</div>
