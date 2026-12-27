@@ -25,7 +25,7 @@ const deadline=(q,me)=>h`<span class="deadline ${isLate(q,me)?"late":""}">${icon
 export function listing(s) {
   const {rows,me,term,scope}=s;
   const screens=[["all","全部",()=>true],["mine","我负责对客",q=>q.owner_id===me.id],
-    ...(me.role==="buy"?[]:[["pending","等我接手整票",q=>q.pending_id===me.id]]),["late","已超时",q=>isLate(q,me)]];
+    ...(me.role==="buy"?[]:[["pending","待我接手整票",q=>q.pending_id===me.id]]),["late","已超时",q=>isLate(q,me)]];
   const matches=rows.filter(screens.find(x=>x[0]===scope)[2]).filter(q=>[q.reference,q.customer,q.contact,
       q.customer_code,q.owner,q.route].join(" ").toLowerCase().includes(term.trim().toLowerCase()));
   return h`<section class="page-title"><div><h1>客户询价</h1><p>空运出口 <span class="dot">·</span> 机场到机场${me.role==="buy"?" · 下表列出整票的对客进度，核价和选稿看上方工作。":""}</p></div>

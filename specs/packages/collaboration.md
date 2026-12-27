@@ -191,6 +191,18 @@
 
 当有权人核对采购或拟选稿时，界面应按本次原件列明计费重的取值依据 [[procurement-4](procurement.md#procurement-4)]、币种与计价单位、补证适用范围和未定风险，区分影响估算 [[collaboration-53](#collaboration-53)] 与本轮实际核价，同一份回价不得重复分类为已估和未估。
 
+### collaboration-72
+
+当采购准备交回时，页面应区分本轮费用核对与本票直飞证据的范围 [[procurement-18](procurement.md#procurement-18)]，在对应回价和交回前向接手人提示相符但未关联的证明，按客户限制说明能否先交回，未采用时仅传递有权共享的结论，不得据此承诺直飞。
+
+### collaboration-73
+
+当经办人准备、复核或查阅内部稿时，系统应分别说明客户原话、本次路线依据和对客主责仍需取得的确认 [[collaboration-68](#collaboration-68)]，区分货好时间、回价期限与内部稿期限，内部选用不构成客户同意。
+
+### collaboration-74
+
+当交接退回时，原负责人应能从列表识别仍待本人处理的事项，在办理处看见退回方、原话、原有进度和未变的期限 [[collaboration-55](#collaboration-55)]。
+
 ## 验证
 
 ### collaboration-12
@@ -292,3 +304,7 @@
 ### collaboration-71
 
 当对原件改重前后两轮核价及指定稿选用进行复演时，集成验收应独立复算重量、单票金额和差额，逐项核对原件、补证、预览、未纳入集合及实际选择 [[collaboration-69](#collaboration-69)]。
+
+### collaboration-75
+
+当三岗核对退回、部分核价、补证取舍和内部选用时，集成验收应覆盖退回后本人续办 [[collaboration-74](#collaboration-74)]、未关联与正式采纳两条路径的依据和可见范围 [[collaboration-72](#collaboration-72)]、预览与回执中的未定责任 [[collaboration-73](#collaboration-73)]，并核对成功提示出现时下一项操作仍可辨认和办理。
