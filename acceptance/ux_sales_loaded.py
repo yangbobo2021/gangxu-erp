@@ -1,6 +1,8 @@
 # SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 """Positive checks on an actual handback and the next sales page."""
 
+import json
+
 from django.test import override_settings
 from playwright.sync_api import expect
 
@@ -17,11 +19,15 @@ class VisibleRates(TwoDesks):
         expect(excluded).to_have_count(1)
         expect(excluded).to_contain_text("C-03")
 
+        terms = "Door delivery cannot be removed"
+        expect(excluded).to_contain_text(terms)
+
         def withdrawn():
             link = Link.objects.select_related("document").get(
                 inquiry=self.uid, document__filename="MR-C.eml", active=False
             )
-            return str(link.pk), str(link.document_id), link.document.sha, link.document.filename
+            doc = link.document
+            return str(link.pk), str(doc.pk), doc.sha, doc.filename, doc.mime_id, terms
 
         private = self.db(withdrawn)
         for code in ("A-71", "B-29"):
@@ -32,7 +38,7 @@ class VisibleRates(TwoDesks):
         p.goto(self.live_server_url + "/decisions/" + self.uid)
         status = p.locator(".decision-status")
         status.get_by_text("核价人交回说明", exact=True).click()
-        expect(status).to_contain_text("未采用 C-03")
+        expect(status).to_contain_text("未采用 C-03，服务范围不同")
         with p.expect_response(self.live_server_url + "/api/page") as fresh:
             p.goto(self.compare)
         r = fresh.value
@@ -56,7 +62,9 @@ class VisibleRates(TwoDesks):
             expect(row).to_have_attribute("data-id", rate["link"])
         self.assertEqual((data["candidates"], data["supplements"]), ([], []))
         expect(p.locator(".batch-rate")).to_have_count(0)
-        expect(p.locator("body")).not_to_contain_text("MR-C.eml")
+        body = p.locator("body").text_content()
+        payload = json.dumps(data, ensure_ascii=False)
         for identifier in private:
-            self.assertNotIn(identifier.encode(), r.body())
+            self.assertNotIn(identifier, body)
+            self.assertNotIn(identifier, payload)
         self.shot("sales-after-handback")

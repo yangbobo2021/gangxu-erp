@@ -7,8 +7,8 @@ from threading import Event
 from urllib.request import ProxyHandler, build_opener
 
 from django.core.management import call_command
-from django.db import connection
-from django.http import HttpResponse
+from django.db import connection, transaction
+from django.http import StreamingHttpResponse
 from django.test import LiveServerTestCase, override_settings
 from django.urls import path
 
@@ -18,13 +18,16 @@ entered, release, done = Event(), Event(), Event()
 
 
 def slow_read(request):
-    first = Team.objects.get(pk="CHECK").name
-    entered.set()
-    if not release.wait(8):
-        return HttpResponse(status=504)
-    second = Team.objects.get(pk="CHECK").name
-    done.set()
-    return HttpResponse(first + second)
+    def stream():
+        with transaction.atomic():
+            yield Team.objects.get(pk="CHECK").name
+            entered.set()
+            if not release.wait(8):
+                raise RuntimeError("未观察到清理等待")
+            yield Team.objects.get(pk="CHECK").name
+        done.set()
+
+    return StreamingHttpResponse(stream())
 
 
 urlpatterns = [path("slow/", slow_read)]
