@@ -119,6 +119,8 @@
 .in-diff,.in-issues,.in-warning{background:#fff6e7;color:#865014;font-size:13px}
 .in-issues{padding-left:27px}
 .in-diffrow{gap:4px;margin-top:5px}
+.in-diff .in-diffrow{flex-wrap:wrap}
+.in-diffrow .in-small{white-space:normal;max-width:100%}
 .in-quote{flex:1;color:#784511;border:1px solid #eddbba;border-radius:6px;text-align:left;justify-content:flex-start;min-height:31px;padding:5px 8px;font-size:12px;gap:12px}
 .in-quote strong{white-space:nowrap;font-size:14px}
 .in-quote span{text-decoration:underline;text-decoration-color:#bdab91;text-underline-offset:3px}

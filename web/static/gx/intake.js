@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
-import {h,$,api,icon,modal,notify,stamp,facts,suggestedTime} from "./ui.js";
-import {cmd,layout,coverage,mailWarning,queue,letters,people,label,text,log,followUp,questionFor,excerpts} from "./intake-view.js";
+import {h,$,api,icon,modal,notify,clearNotice,stamp,facts,suggestedTime} from "./ui.js";
+import {cmd,layout,sourceName,coverage,mailWarning,queue,letters,people,label,text,log,followUp,questionFor,excerpts} from "./intake-view.js";
 
 let s, timer, generation=0, staged;
 const objectURLs=[];
@@ -17,7 +17,7 @@ export function stop(){
 }
 
 function snapshot(data){
-  return JSON.stringify([data.me.id,data.me.role,data.me.members,data.coverage?.version,
+  return JSON.stringify([data.me.id,data.me.role,data.me.members,data.coverage?.version,data.coverage?.complete,
     data.records,data.item?.party,data.item?.schedule,data.item?.issues,data.item?.materials.map(m=>m.party)]);
 }
 
@@ -58,7 +58,10 @@ async function poll(){
         // A later event supersedes the success banner. The receipt stays in history.
         if(data.item?.id!==s.item?.id||data.item?.version!==s.item?.version||
           data.events?.at(-1)?.receipt!==s.events?.at(-1)?.receipt||
-          data.item?.schedule?.follow_due||data.item?.schedule?.late)s.receipt=null;
+          data.item?.schedule?.follow_due||data.item?.schedule?.late){
+          if(s.receipt)clearNotice();
+          s.receipt=null;
+        }
         apply(data,false);
         if(position&&sameMaterials&&$(".in-scroll"))$(".in-scroll").scrollTop=position;
       }
@@ -139,6 +142,7 @@ async function refresh(id,receipt=null,keep=false){
     notify(data.coverage&&!data.coverage.complete?"已保留本次输入。尚未核实全部新信，请先核对邮箱。":"本次收件记录没有变化，已保留输入。");
     return;
   }
+  if(s.receipt&&!receipt)clearNotice();
   s.receipt=receipt;
   apply(data,true);
   if(prior){reconcileInputs(before,prior);reviewProgress();}
@@ -337,7 +341,7 @@ async function preview(name,data,back){
       name==="intake.confirm"?h`<p class="preview-purpose">${p.register?(next?"登记后邀请 "+next+" 跟进。对方接手前，仍由你负责。":"登记后仍由你跟进，可继续办理或邀请同事接手。"):"将选中的来件补入原询价。核实后请检查哪些运价和报价要重做，负责人不变。"}</p>`:null}
     ${handoff?h`<p class="preview-purpose">${focus} · ${handoff}原回复期限 ${stamp(s.item.due_at,true)} 不变。</p>`:null}
     ${name==="intake.decide"&&!choices.some(x=>x.mode==="reject")?h`<p class="preview-purpose">只保存本次勾选的内容和依据。不派发、不授权核价。正式办理时需另选负责人和使用范围。</p>`:null}
-    ${name==="intake.decide"&&choices.some(x=>x.mode==="reject")?h`<p class="in-amber">只排除下列数值，不退回邮件，不采用其他数值，也不发信。排除后需要新依据才能再用。</p>`:null}
+    ${name==="intake.decide"&&choices.some(x=>x.mode==="reject")?h`<p class="in-amber">只排除 ${sourceName(s.item,choices.find(x=>x.mode==="reject"))} 的指定数值。其他来源不受影响，不退回邮件、不发信。</p>`:null}
     ${review||handoff?null:h`<p>${result.rule}</p>`}
     ${name==="intake.delegate"?facts([["委托人",s.me.name],["办理范围",p.after.scope],["截止",p.after.until?stamp(p.after.until,true):"立即撤销"]]):
       name==="intake.takeover"?facts([["原件",p.subject],["主责",p.owner],["结果",p.impact]]):facts([...(p.reference?[["客户参考",p.reference]]:[]),["当前主责",p.owner||p.duty||s.item?.owner],["原始到件",stamp(detail.received_at||s.item?.received_at,true)],
@@ -386,7 +390,7 @@ async function commit(){
   s.mode=mobile()?"top":s.mode;
   await refresh(id,{id:result.receipt,title:name==="intake.wait"?"已设工作台提醒，未发信":title});
   if(mobile())window.scrollTo(0,0);
-  notify(commitButton(name));
+  notify(s.item?.reference?s.item.reference+" · "+commitButton(name):commitButton(name));
 }
 
 export async function submit(f,submitter){
@@ -575,7 +579,7 @@ async function click(action,key){
     case "reject":{
       if(!dirtyCheck())return;
       const row=d.draft.options[key];
-      showInput("排除这个数值吗？","reject",h`<p>${d.reference} · ${label(row.field)} · ${row.quote}</p><p>只排除这项，不退回邮件、不采用另一个数值，也不发信。确认后要取得新依据才能再用。</p>`,key);
+      showInput("排除这份来源的数值吗？","reject",h`<p>${d.reference} · ${sourceName(d,row)} · ${label(row.field)} · ${row.quote}</p><p>其他来源不受影响。只排除这项，不退回邮件、不采用另一个数值，也不发信。确认后要取得新依据才能再用。</p>`,key);
       break;
     }
     case "copy":{

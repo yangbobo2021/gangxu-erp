@@ -48,6 +48,8 @@ class DutyDecisions(Browser):
         self.login("su", q)
         expect(q.locator(".in-ticket").first).to_contain_text("现在跟进")
         expect(q.locator(".in-next")).to_contain_text("到时间了")
+        expect(q.locator(".in-next h2")).to_contain_text("先刷新")
+        expect(q.locator(".in-next .primary").first).to_have_text("刷新收件记录")
         expect(q.locator(".in-times")).to_contain_text("14:10")
         expect(q.locator("#in-receipt")).to_be_empty()
         expect(q.locator("#mail-status")).to_contain_text("可能还有新信")
@@ -93,7 +95,43 @@ class DutyDecisions(Browser):
         expect(q.locator(".in-next")).not_to_contain_text("上次核对邮箱")
         expect(q.locator(".in-next")).to_contain_text("125 kg")
         expect(q.locator(".in-times")).to_contain_text("14:10")
+        expect(q.locator("#in-receipt")).to_be_empty()
         self.shot("after-new-mail", q)
+
+    def test_exclude_only_the_attachment_not_the_identical_value_in_the_follow_up(self):
+        self.db(self.prepare)
+        self.db(
+            lambda: self.box.deliver(
+                "12:12", "Re: LC-184", "确认 LC-184 毛重 125 kg，体积 1.3 m³，2026-12-29 09:00 货好。"
+            )
+        )
+        self.login("su")
+        p = self.p
+        self.button("核对登记内容")
+        p.set_viewport_size({"width": 320, "height": 725})
+        choice = p.get_by_role("button", name="排除 01 附件的 125 kg")
+        choice.scroll_into_view_if_needed()
+        expect(choice).to_be_in_viewport(ratio=1.0)
+        self.assertTrue(p.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        self.shot("two-125")
+        self.button("排除 01 附件的 125 kg")
+        dialog = p.locator("dialog")
+        expect(dialog).to_contain_text("01 附件")
+        expect(dialog).to_contain_text("其他来源")
+        dialog.get_by_label("办理依据").fill("以客户补件为准，本次不使用首封附件")
+        self.button("预览变化")
+        expect(dialog).to_contain_text("只排除")
+        expect(dialog).to_contain_text("01 附件")
+        self.shot("one-source-out")
+        self.button("确认办理")
+        expect(p.locator("#in-receipt")).to_contain_text("回执")
+        self.button("核对登记内容")
+        remaining = p.get_by_role("button", name="排除 02 正文的 125 kg")
+        expect(remaining).to_be_visible()
+        expect(p.locator(".in-diff")).to_contain_text("已排除")
+        expect(p.get_by_label("毛重", exact=True)).to_have_value("125")
+        self.shot("second-source-kept")
+        self.assertFalse(self.db(lambda: Inquiry.objects.filter(team_id="SHA-A").exists()))
 
     def test_all_eight_fields_visible_and_independent_from_permission_to_reuse(self):
         self.db(self.prepare)

@@ -14,8 +14,13 @@ export const text=(k,value)=>{
 const number=i=>String(i+1).padStart(2,"0");
 export const cmd=(action,title,key="",cls="",symbol="")=>h`<button type="button" data-in="${action}" data-key="${key}" class="${cls}">${symbol?icon(symbol,16):null}${title}</button>`;
 const download=(doc,n=0)=>"/api/intake-original/"+doc+"/"+n;
-const position=(m,k)=>m.locations.find(l=>l.key===k)?.label||"原文";
+const position=(m,k)=>m?.locations.find(l=>l.key===k)?.label||"原文";
 const roleName=d=>d.reference||kinds[d.purpose]||"归属待核";
+
+export function sourceName(d,x){
+  const index=d.materials.findIndex(m=>m.document===x.document);
+  return (index<0?"历史来信":number(index))+(x.source==="body"?" 正文":" 附件");
+}
 
 export function mailWarning(c){
   if(!c||c.complete)return null;
@@ -156,7 +161,7 @@ function direction(s,stage){
       ${q?h`<p>销售还需核对 ${q.missing.length} 项运输资料${q.missing.length?"（"+q.missing.map(label).join("、")+"）":""}。请另核客户与付款方。打开询价仅供查看，点击接手并确认后才转交。</p>`:null}
       ${d.pending_count?h`<p class="in-amber">还有来件待核，接手后请先核对原件。</p>`:null}`,
       [cmd("handover","接手","accept","primary"),cmd("handover","退回","decline"),action],
-      "接手后由你负责在 "+stamp(d.due_at,true)+" 前回复客户。退回请说明原因，仍由"+d.owner+"跟进。");
+      (d.schedule?.late?"回复已超时，接手后请立即跟进。":"接手后由你负责在 "+stamp(d.due_at,true)+" 前回复客户。")+"退回请说明原因，仍由"+d.owner+"跟进。");
   }
   if(stage==="pending")return tell("待接手","等"+d.pending+"接手",
     h`<p>接手前仍由${d.owner}跟进，原回复期限不变。${d.pending_count?"还有来件待核，请留意变化。":""}</p>`,action);
@@ -169,12 +174,15 @@ function direction(s,stage){
     const reason=[...s.events].reverse().find(e=>e.action==="intake.wait")?.reason;
     const due=d.schedule?.follow_due||d.schedule?.late;
     const time=stamp(d.schedule?.follow_at||d.next_check,true);
-    return tell(due?"需要你跟进":"已安排 "+time+" 跟进",due?"到时间了，请核对客户回复":disputed.length?"还需你向客户问清楚":"留意后续来信",h`
+    const checkInbox=due&&s.coverage&&!s.coverage.complete;
+    const next=checkInbox?"到时间了，先刷新收件记录":"到时间了，先查有无新回复";
+    return tell(due?"需要你跟进":"已安排 "+time+" 跟进",due?next:disputed.length?"还需你向客户问清楚":"留意后续来信",h`
       <div data-mail-warning>${mailWarning(s.coverage)}</div>
       ${disputed.length?h`<div class="in-disputes">${differences(d,false,true)}</div>`:null}
       <p>${reason||followUp(d)||"收到补充资料后，请核对原文。"}</p>
-      ${due?h`<p class="in-amber">原定 ${time} 跟进。核对最新来信后，仍未确认就继续追问或调整时间。</p>`:null}`,
-      [questionFor(d)?cmd("question","查看询问内容","","primary","mail"):null,
+      ${due?h`<p class="in-amber">原定 ${time} 跟进。仅凭提醒不能判断客户是否已回复。请核对最新来信，再决定是否继续跟进。</p>`:null}`,
+      [checkInbox?cmd("refresh","刷新收件记录","","primary","sync"):null,
+        questionFor(d)?cmd("question","查看询问内容","",checkInbox?"":"primary","mail"):null,
         cmd("wait",due?"安排下次跟进":"调整跟进时间","","","time"),d.available.length?edit("先核对已有资料",false):null,action],
       "系统只检查这票是否办完，没有发信。这里可复制询问内容，演练请勿对外发送。");
   }
@@ -308,14 +316,17 @@ function analysis(doc){
 function differences(d,editable,brief=false){
   return Object.entries(d.draft.differences||{}).filter(([,g])=>!brief||g.unresolved).map(([k,group])=>h`<section class="${brief?"in-pair":"in-diff"}" aria-label="${label(k)}出处">
     ${brief?null:h`<div class="in-flex"><b>${label(k)}有差异</b><small>${group.unresolved?"等客户澄清":"已有补件，请核对"}</small></div>
-      ${editable?h`<small>“退回”只排除这个数字。没有明确依据时，请保留原样，等客户确认。</small>`:null}`}
+      ${editable?h`<small>只排除指定来源里的数值，不影响其他原件。没有明确依据时请保留，等客户确认。</small>`:null}`}
     ${group.candidates.map(c=>{
       const idx=d.materials.findIndex(x=>x.document===c.document), m=d.materials[idx];
       const key=d.draft.options.indexOf(c);
       const code=key>=0?key:d.draft.options.findIndex(o=>o.document===c.document&&o.source===c.source&&o.field===c.field&&o.value===c.value);
+      const same=group.candidates.filter(o=>text(k,o.value)===text(k,c.value));
+      const origin=sourceName(d,c)+(same.filter(o=>o.document===c.document).length>1?" "+position(m,c.source):"");
+      const remove=same.length>1?"排除 "+origin+"的 "+text(k,c.value):"退回 "+text(k,c.value);
       return h`<div class="in-diffrow">
         ${cmd("locate",h`<strong>${text(k,c.value)}</strong><span>${brief?(c.source==="body"?"邮件正文":"附件 "+position(m,c.source)):(number(idx)+" · "+position(m,c.source))}</span>`,code,brief?"in-source":"in-quote")}
-        ${c.rejected?h`<small>已排除</small>`:editable?cmd("reject","退回 "+text(k,c.value),code,"in-small"):null}</div>`;
+        ${c.rejected?h`<small>已排除</small>`:editable?cmd("reject",remove,code,"in-small"):null}</div>`;
     })}</section>`);
 }
 
@@ -390,7 +401,7 @@ function editor(s){
     ${!d.inquiry?h`<p class="in-field-tip">请对照${d.available.length>1?"首封和补件":"来信"}，补齐品名与客户要求。摘录只填入表单，勾选表示你已核实，最后确认才会登记。</p>`:null}
     <div class="in-progress-row" role="status"></div>
     ${d.inquiry?h`<p class="in-change-summary" role="status"></p>`:null}
-    <div class="in-flex in-note"><span>${d.inquiry?"只勾选这次要采用的新值":"确认已逐项看过，再勾选所有已填内容"}</span>
+    <div class="in-flex in-note"><span>${d.inquiry?"只勾选这次要采用的新值":"一键勾选全部已填项，表示你已逐项核实"}</span>
       ${cmd("check-all","选用有值项","","in-small")}</div>
     ${(update?suggested:keys).map(k=>fieldRow(d,k))}
     ${update?h`<details class="in-extra"><summary>还需改其他资料？查看其余 ${keys.length-suggested.length} 项</summary>
@@ -429,7 +440,7 @@ export function log(s){
       ${e.action==="intake.wait"?h`<p>跟进原因 · ${e.reason}</p><p>仅设置提醒，未发信。</p>`:null}
       <p>主责 ${e.after.owner}　${e.after.pending?"待接 "+e.after.pending:""}　${e.after.materials.length} 份原件</p>
       ${rows.map(x=>h`<div>${label(x.field)} · ${x.mode==="manual"?"手工核实":"已采用"} ${text(x.field,x.value)} <small>${x.quote}</small></div>`)}
-      ${refused.map(x=>h`<div>退回 ${label(x.field)} · ${text(x.field,x.value)}　${x.quote}</div>`)}
+      ${refused.map(x=>h`<div>已排除 ${sourceName(s.item,x)} · ${label(x.field)} ${text(x.field,x.value)}　${x.quote}</div>`)}
       <details><summary>版本 ${e.version} · 查看回执</summary><small>${e.receipt}</small></details></section>`;
   })}</div>`;
 }
