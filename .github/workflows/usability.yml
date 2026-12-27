@@ -1,0 +1,45 @@
+# SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
+name: Usability
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  usability:
+    name: ux-gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      GX_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify protected files against the target revision
+        run: |
+          git show "$GX_BASE:dev/trust.py" > "$RUNNER_TEMP/guard.py"
+          python3 -I "$RUNNER_TEMP/guard.py" "$GX_BASE"
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          version: '0.11.8'
+          enable-cache: false
+      - name: Install locked browser and database tools
+        run: |
+          pg_config --version
+          uv sync --locked
+          uv run --no-sync playwright install --with-deps chromium --only-shell
+      - name: Run UI cases and reconcile each ID using the target guard
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s failglob
+          python3 -m acceptance.gates --base "$GX_BASE" --ux-only
+          files=(acceptance/ux_*.py)
+          modules=("${files[@]%.py}")
+          reports=(.local/ux-proofs/*/tests.json)
+          test "${#reports[@]}" -eq 1
+          python3 -I "$RUNNER_TEMP/guard.py" "$GX_BASE" "${reports[0]}" "${modules[@]//\//.}"

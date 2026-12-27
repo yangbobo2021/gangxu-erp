@@ -17,7 +17,7 @@ cd gangxu-erp
 npx --yes @sublang/spex@6.0.0 lint
 uv sync --locked
 # 若没有 macOS 版 Google Chrome，先运行 uv run --no-sync playwright install chromium --only-shell
-./gx check
+python3 -m acceptance.gates --base origin/main
 ./practice 8136
 ```
 
@@ -33,7 +33,7 @@ uv sync --locked
 
 R0 离线演练使用 `./practice`，在更新项目后先执行 `uv sync --locked`。较早的 `./gx serve` 在终端中断时可能提前停止回收，后续检查继续用 `./gx check`。
 
-运行 `./gx status` 查看现场和[变更台账](changes/README.md)。`./gx check` 完整复验本地工程和浏览器。如本机没有 macOS 版 Google Chrome，先用 `uv run playwright install chromium --only-shell` 安装锁定版本的浏览器。CI 在 Linux 独立安装。
+运行 `./gx status` 查看现场和[变更台账](changes/README.md)。完整复验用上面的联合入口。`./gx check` 单独执行只验基础组。如本机没有 macOS 版 Google Chrome，先用 `uv run playwright install chromium --only-shell` 安装锁定版本的浏览器。CI 在 Linux 独立安装。
 
 `./practice 8136` 启动时在本机终端打印临时训练口令。不要分享口令或将终端日志加入版本库。账号 `su` 值班登记，`lin` 销售接手，`zhou` 采购，`tang` 操作，`xu` 财务，`chen` 主管，`b` 是隔离对照机构。演练时钟和真实写入时刻分开，空出询价使用上海时区。
 
@@ -71,11 +71,12 @@ R0 离线演练使用 `./practice`，在更新项目后先执行 `uv sync --lock
 ./gx status
 ./gx context 'buy.select'
 ./gx impact --base origin/main
-./gx verify --base origin/main
-./gx report
+python3 -m acceptance.gates --base origin/main
+./gx report --base origin/main
 ```
 
 - 名称或词组用 `--all` 展开。索引现场重建，不能从零命中推定没有依赖。实际差异包括 Git 已跟踪和未忽略的新文件，移动按删、增两端检查。
-- 仅登录页标题的无业务含义调整可缩小到结构、迁移、启动与浏览器交接。其余变更扩大到离线全套。局部调试用 `./gx test`，不会签发全量结果。含模型适配时 CI 另装可选依赖做隔离 HTTP 检查，不需要任何模型账户。
+- [两组必检](reference/usability.md#两组必检)在本机依次运行，GitHub 并行。检查同一提交的 `r0-gate` 与 `ux-gate`，两项都必须通过。基础组结果由 `./gx report` 读取，界面组另存 `.local/ux-proofs/`。不可把其中一份作为全部验收。
+- 基础组仅登录页标题的无业务含义调整可缩小到结构、迁移、启动与浏览器交接。其余变更扩大到原组离线全套。界面组每次完整运行。局部调试用 `./gx test`，不会签发全量结果。含模型适配时 CI 另装可选依赖做隔离 HTTP 检查，不需要任何模型账户。
 - `.local/proofs/` 只保留本副本的执行证据。报告对照内容、版本、收集项和日志指纹。提交后、合并后和异地检出均需复验。CI 从目标版本取得原有验收、工具及检查规则，先比对再运行。保留原题，在单独文件新增反例。替换老题或改检查机制需独立复核后另行更新受保护基线，仓库内没有自助豁免开关。
 - 本地记录可以重现技术结果，不能代替独立检查或防范管理者主动篡改。当前信任边界是受保护主线、GitHub 的具名检查和另存的独立验收。保留题和真实调用证据由集成人在公开仓库外单独核对。

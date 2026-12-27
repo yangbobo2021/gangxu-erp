@@ -23,14 +23,14 @@
 1. 领单运行 `./gx status`，读地图和格式。用 `./gx context` 查 `intake.wait`、`intake.confirm`、`buy.respond`、`draft.submit`、`buy.select`，核对应入口、收件事件、复查和跨岗更新。
 2. 按[逐屏复验方法](../reference/usability.md)记录十项风险。到期、无新信、拒绝、错误输入、部分办完、换人重开及窄屏都在复验内，原件和首见记录单独受控保留。
 3. 使用同一隔离场次的三个无历史会话分别模拟普通新员工，仅从界面办理。另由未参与实现的独立会话做专业复核。不得给操作提示、标准答案或先看脚本。保留失败，改动影响理解时另验。
-4. `./gx impact --base a060c8b`、`./gx verify --base a060c8b`、`./gx check --base a060c8b` 和 `./gx report --base a060c8b` 核实际版本与测试清单。另跑 `./gx test acceptance.three_desk_probe acceptance.decision_flow_probe acceptance.adapter_probe`，专项和全量分列。合并后复核版本、受验差异和真实效果。
+4. `./gx impact --base a060c8b`、`python3 -m acceptance.gates --base a060c8b` 核两组实际版本与清单。`./gx report --base a060c8b` 只看基础组，另看 `.local/ux-proofs/` 和同一提交的两项必过结果。另跑 `./gx test acceptance.three_desk_probe acceptance.decision_flow_probe acceptance.adapter_probe`，专项和全量分列。合并后复核版本、受验差异和真实效果。
 5. 中断先核本票、私人手改、最后成功的正式回执和未解决事项，按现场恢复。不要在用户练习场代办。未测项目明列，脚本、模拟员工与真人结论分开。
 
 ## 进展
 
 - [x] 留存旧版全程对照，纳入日常评审和验收。
-- [x] 收件、登记与提醒。见 `test_followthrough`、`test_duty_decisions`。
-- [x] 交接、核价、改重和内部选用。见 `test_work_decisions`、`test_choice_context`、`test_work_layout`。
+- [x] 收件、登记与提醒。见 `ux_followthrough`、`ux_duty_decisions`。
+- [x] 交接、核价、改重和内部选用。见 `ux_work_decisions`、`ux_choice_context`、`ux_work_layout`、`ux_proof_decision`。
 - [x] 首轮隔离复演和独立设计走查。首轮不通过。改重后有直飞材料待核却像已办齐，内部选用后中转责任不清，成功提示挡住操作，退回票仍像已办完，勾选登记与允许核价使用容易混淆。首轮全量还发现整票待接筛选改名后原入口不再可辨。
 - [x] 按首轮问题补验原有路径、相符补证的两种处理与首次使用者，再看相邻状态。
 - [x] 从真实隔离邮箱开始复验，覆盖首屏、手机宽度、键盘与到期跟进。

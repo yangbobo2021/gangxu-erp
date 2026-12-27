@@ -12,7 +12,7 @@
 
 先运行 `./gx status`，读所领 `changes/<编号>.md`、`specs/map.md` 和 `specs/meta.md`，按影响范围找规约与模块入口。没有旧对话也能从 [变更台账](changes/README.md) 继续。保留中断现场，每处可写工作区同时只有一位执行者。
 
-- 研发 Skill 见 [gx-change](.agents/skills/gx-change/SKILL.md)。跳过 Skill 也要走同一条 `./gx check` 检查。只验某例用 `./gx test acceptance.test_boot`，不能据此签全量。提交前先审实际差异、授权、规约与反例。
+- 研发 Skill 见 [gx-change](.agents/skills/gx-change/SKILL.md)。使用或跳过 Skill 都要执行 `python3 -m acceptance.gates --base 开发前提交`。该入口先跑 `./gx check`，再独立核界面组。原 `./gx report` 只代表基础组。合并要求同一版本的 `r0-gate`、`ux-gate` 都通过。只验某例用 `./gx test acceptance.test_boot`，不能据此签全量。提交前先审实际差异、授权、规约与反例。
 - R0 仅虚构资料。禁止接入生产、外发、转单、发布或读取旧系统凭据。真实模型须单独在受控环境授权。不得提交密钥、个人路径、独立保留题或业务原件。
 - 涉及用户可见的办理、状态或提醒，先读[界面验收规约](specs/packages/usability.md)和[逐屏复验方法](reference/usability.md)。在原工作单列出首见、异常、责任和真实后果，分开记录自动检查、独立首见、岗位实办和未测。关键误判或场外指导才能走通时不得签收。
 - 页面、业务助手只走公开能力。模型不能直接写业务、执行脚本或扩大用户权限。各模块只写自己的表与迁移。改动从最终动作反查，检查旁观对象、权限收回、重复与失效，保留失败和修复两次证据。
