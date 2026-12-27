@@ -130,7 +130,17 @@ def intake(a, body):
         if item["kind"] in ("demand", "inquiry")
     }
 
+    transfers = access.last_handoffs(
+        a, "demand", [r["id"] for r in records if r["owner_id"] == a.id and not r["pending_id"]]
+    )
     for record in records:
+        change = transfers.get(record["id"])
+        if (
+            change
+            and change[0] == record["version"]
+            and change[1] in ("inquiry.decline", "intake.transfer")
+        ):
+            record["returned_by"] = change[2]
         if duty := schedule.get(record["inquiry"] or record["id"]):
             record["schedule"] = duty
 
@@ -138,7 +148,9 @@ def intake(a, body):
         mine = record["owner_id"] == a.id
         invited = record["pending_id"] == a.id
         waiting = record["state"] == "waiting"
-        actionable = invited or (mine and record["pending_count"] and not waiting)
+        actionable = (
+            invited or record.get("returned_by") or (mine and record["pending_count"] and not waiting)
+        )
         pending = mine and (record["pending_id"] or record["pending_count"])
         when = record.get("schedule", record)
         if mine and when.get("late"):
@@ -182,6 +194,7 @@ def intake(a, body):
             late=r.get("schedule", {}).get("late", False),
             customer=r["party"].get("customer", ""),
             attention=bool(r["issues"]),
+            returned_by=r.get("returned_by"),
             activity=[(m["reading"].get("version"), len(m.get("arrivals", []))) for m in r["materials"]],
             inquiry_version=r["current"]["version"] if r["current"] else None,
         )

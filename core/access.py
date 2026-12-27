@@ -254,6 +254,21 @@ def review_notes(a, key):
     ]
 
 
+def last_handoffs(a, kind, objects):
+    """Current owner only, one narrow projection, no reasons or documents on the queue."""
+    changes = (
+        Event.objects.filter(team_id=a.team, kind=kind, object__in=objects)
+        .order_by("object", "-version")
+        .distinct("object")
+        .values_list("object", "version", "receipt__action", "before__owner_id", "before__pending")
+    )
+    return {
+        obj: (version, action, pending)
+        for obj, version, action, owner, pending in changes
+        if owner == a.id and pending
+    }
+
+
 def completion_order(a, kind, objects):
     """Committed event order within a locked office also covers equal effective timestamps."""
     return dict(

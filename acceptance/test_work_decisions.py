@@ -21,6 +21,30 @@ class WorkDecisions(Browser):
         intake.configure("SHA-A", enabled=True, model=False)
         clock("12:10", 24, advance=True)
 
+    def test_declined_ticket_is_still_in_the_duty_owners_queue(self):
+        def declined():
+            self.office()
+            intake.collect("SHA-A", pair())
+            su, lin = self.people["su"], self.people["lin"]
+            uid = act(su, "intake.confirm", manual(rows(su)[0], lin))["object"]
+            act(lin, "inquiry.decline", edit(row(lin, uid)) | {"reason": "请再核对联系人"})
+
+        self.db(declined)
+        p = self.p
+        self.login("su")
+        ticket = p.locator(".in-ticket").filter(has_text="LC-184")
+        expect(ticket).to_contain_text("林悦退回")
+        expect(ticket).to_contain_text("回复客户")
+        expect(p.locator(".in-next")).to_contain_text("林悦的留言")
+        expect(p.locator(".in-next")).to_contain_text("请再核对联系人")
+        self.shot("declined")
+        self.button("派发")
+        p.locator("dialog select[name=to]").select_option(label="林悦 · 销售")
+        p.locator("dialog textarea").fill("联系人已补充核实")
+        self.confirm()
+        expect(ticket).not_to_contain_text("林悦退回")
+        expect(ticket).to_contain_text("等林悦接手")
+
     def test_transport_decision_and_unconfirmed_terms_are_easy_to_find(self):
         def start():
             self.office()

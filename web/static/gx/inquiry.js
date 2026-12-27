@@ -71,7 +71,7 @@ export function header(s,tabs) {
     <span class="flag ${q.pending?"amber":""}">${state(q,me)}</span><span class="rev">v${q.version}</span></div>
     <p>${q.customer} <span class="dot">/</span> ${q.contact} <span class="dot">·</span> ${route(q)}</p></div>
     <div class="actions">${q.pending_id===me.id?[button("退回","op","","inquiry.decline"),button("确认接手","op","primary","inquiry.accept","check")]:null}
-    ${active?[button("更正毛重","op","","inquiry.correct"),button("派发","op",s.intake_id?"":"primary","inquiry.assign","people")]:null}</div></div>
+    ${active?[button("更正毛重","op","","inquiry.correct"),button("转交整票","op",s.intake_id?"":"primary","inquiry.assign","people")]:null}</div></div>
     ${q.holds.map(issue=>hold(s,issue))}
     <nav class="tabs">${tabs.map(([k,t])=>button(t,"tab",s.tab===k?"active":"",k))}</nav>`;
 }
@@ -116,7 +116,7 @@ function salesStep(s){
   }
   const returned=s.help[0];
   if(s.can_request&&returned?.state==="returned")return lead("核价已退回 · 请重新安排",
-    returned.reason+"。"+returnInfo(returned.scope.progress)+"你仍负责客户回复。",
+    returned.owner+" 的退回说明 · "+returned.reason+"。"+returnInfo(returned.scope.progress)+"你仍负责客户回复。",
     [button("请同事核价","help","primary","request","people"),button("查看核价进度","tab","text","compare")]);
   if(s.can_request)return lead("请谁核对运输成本？",physical(q)+" · "+q.service+" · "+transferLabel(q.transfer_policy)+
     "。请同事核价只使用已有运价，不联系供应商。交回后由你定价并跟进客户。",button("请同事核价","help","primary","request","people"));

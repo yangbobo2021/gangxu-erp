@@ -34,14 +34,14 @@ export function queue(s){
     const isMe=r.pending_id===me.id;
     const waiting=r.state==="waiting"||r.pending_id;
     const mine=r.owner_id===me.id, urgent=mine&&(r.late||r.follow_due);
-    const warn=r.attention||urgent;
-    const status=isMe?"待我接手":urgent?"现在跟进":r.pending?"等"+r.pending+"接手":
+    const warn=r.attention||urgent||r.returned_by;
+    const status=isMe?"待我接手":r.returned_by?r.returned_by+"退回，待你处理":r.pending?"等"+r.pending+"接手":urgent?"现在跟进":
       r.state==="waiting"?"已设提醒":warn?"待核实":r.pending_count?r.inquiry?"有补件":"待核对":r.inquiry?"已登记":"已处理";
     const due=r.purpose==="inquiry"?"回复客户":"处理";
     return h`<button type="button" class="in-ticket ${r.id===item?.id?"current":""}" data-in="item" data-key="${r.id}" aria-pressed="${String(r.id===item?.id)}">
       <span class="in-flex"><strong>${roleName(r)}</strong><time>${stamp(r.latest)}</time></span>
       <span class="in-subject">${r.subject}</span>
-      ${isMe||mine&&(waiting||r.pending_count||r.late)?h`<span class="in-card-clock ${urgent?"in-urgent":""}">
+      ${isMe||mine&&(waiting||r.pending_count||r.late||r.returned_by)?h`<span class="in-card-clock ${urgent?"in-urgent":""}">
         ${r.follow_at&&!r.late?"跟进 "+stamp(r.follow_at,true):due+" "+stamp(r.due_at,true)+(r.late?" 已超时":"")}</span>`:null}
       <span class="in-flex"><span class="in-pill ${warn?"warn":r.pending_count?"":"neutral"}">${status}</span><span>${r.owner} · ${r.count} 份</span></span>
     </button>`;
@@ -63,7 +63,7 @@ export function layout(s){
     <div class="in-shell">
       <aside class="in-side" aria-label="收件事项">
         <label class="in-search">${icon("search",16)}<input id="in-search" type="search" value="${s.term}" aria-label="查找来件" placeholder="查找参考号、客户或主题"></label>
-        <div class="in-filters">${[["all","全部"],["mine","我负责"],["pending","待我接手"],["open","未决"]].map(([k,t])=>cmd("filter",t,k,k===s.filter?"current":""))}</div>
+        <div class="in-filters">${[["all","全部"],["mine","我负责"],["pending","待我接手"],["open","待核对"]].map(([k,t])=>cmd("filter",t,k,k===s.filter?"current":""))}</div>
         <div id="in-list">${queue(s)}</div>
       </aside>
       ${d?detail(s):h`<section class="in-blank">${icon("mail",48)}<h2>暂无待核来件</h2>
@@ -111,13 +111,12 @@ function reading(d){
   </aside>`;
 }
 
-function stageOf({item:d,me,events}){
+function stageOf({item:d,me}){
   if(d.purpose!=="inquiry")return;
   if(d.pending_id===me.id)return "take";
   if(d.pending_id)return "pending";
   if(d.owner_id!==me.id)return "watch";
-  const hand=events.at(-1);
-  if(["inquiry.decline","intake.transfer"].includes(hand?.action)&&hand.before?.pending&&hand.before.owner_id===d.owner_id)return "returned";
+  if(d.returned_by)return "returned";
   if(d.state==="waiting")return "waiting";
   if(conflicts(d).length)return "conflict";
   if(!d.pending_count)return d.inquiry?"registered":null;
@@ -147,7 +146,7 @@ function direction(s,stage){
     const q=d.current;
     return tell("待你决定是否接手","由你接手这票客户询价吗？",h`
       <p>${d.owner} 请你跟进${d.party.customer||"本票"}。${q?[q.cargo,text("boxes",q.boxes),text("gross_kg",q.gross_kg),q.preference].filter(Boolean).join(" · "):"接手后需要先核实来件。"}</p>
-      ${q?h`<p>销售还需核对 ${q.missing.length} 项运输资料${q.missing.length?"（"+q.missing.map(label).join("、")+"）":""}。客户与付款方另看核实记录。</p>`:null}
+      ${q?h`<p>销售还需核对 ${q.missing.length} 项运输资料${q.missing.length?"（"+q.missing.map(label).join("、")+"）":""}。请另核客户与付款方。打开询价仅供查看，点击接手并确认后才转交。</p>`:null}
       ${d.pending_count?h`<p class="in-amber">还有来件待核，接手后请先核对原件。</p>`:null}`,
       [cmd("handover","接手","accept","primary"),cmd("handover","退回","decline"),action],
       "接手后由你负责在 "+stamp(d.due_at,true)+" 前回复客户。退回请说明原因，仍由"+d.owner+"跟进。");
@@ -156,7 +155,7 @@ function direction(s,stage){
     h`<p>接手前仍由${d.owner}跟进，原回复期限不变。${d.pending_count?"还有来件待核，请留意变化。":""}</p>`,action);
   if(stage==="watch")return tell("当前由"+d.owner+"负责",d.owner+" 正在跟进",h`<p>你可查看本票依据。需要核实的内容由当前负责人处理。</p>`,action);
   if(stage==="returned"){
-    return tell("待你重新安排",hand.before.pending+" 已退回",h`<p>${hand.reason}</p>`,
+    return tell("待你重新安排",d.returned_by+" 已退回",h`<p><b>${d.returned_by}的留言</b>　${hand.reason}</p>`,
       [cmd("handover","派发","offer","primary","people"),action],"请继续跟进或选择新的接手人，原回复期限不变。");
   }
   if(stage==="waiting"){
@@ -180,7 +179,7 @@ function direction(s,stage){
       <p>${impact}</p><p><b>建议</b>　${followUp(d)}</p>`,
       [ask?h`<span class="in-split">
         ${cmd("wait","看询问草稿并设提醒","ask","primary","mail")}
-        <button type="button" data-in="wait" data-key="" class="in-clock" title="只设置跟进时间" aria-label="约定复查" aria-description="只设置跟进时间，工作台到点提醒，不会发信">${icon("time")}</button>
+        <button type="button" data-in="wait" data-key="" class="in-clock" title="只设置跟进时间" aria-label="约定复查" aria-description="只设提醒，不看草稿，工作台到点提醒，不会发信">只设提醒</button>
       </span>`:wait,d.available.length?edit("先核对已有资料",false):null,action],
       "工作台到时提醒你复查进度。系统不发信、"+(d.inquiry?"不改原值。":"不登记。"));
   }
@@ -218,7 +217,7 @@ function detail(s){
   return h`<main class="in-main" id="work" data-item="${d.id}" data-version="${d.version}">
     <header class="in-case">
       <div><div class="in-heading"><h2>${roleName(d)}</h2>${d.party.customer?h`<span>${d.party.customer} · ${d.party.contact}</span>`:null}
-        <span class="in-tag">${d.inquiry?"已登记":"待办理"}</span></div>
+        <span class="in-tag">${d.returned_by?"待你重新安排":d.pending?"等待接手":d.inquiry?"已登记":"待办理"}</span></div>
         <div class="in-times"><span>主责 <b>${d.owner}</b></span>${d.pending?h`<span>待接 <b>${d.pending}</b></span>`:null}
           <span>到件 ${stamp(d.received_at,true)}</span><span class="${d.due_at<me.at?"in-amber":""}">${d.purpose==="inquiry"?"回复客户":"办理"}期限 ${stamp(d.due_at,true)}${d.schedule?.late?" · 已超时":""}</span>
           ${d.state==="resolved"?h`<span>已凭据核结</span>`:d.schedule?.follow_at?h`<span class="${d.schedule.follow_due?"in-amber":""}">跟进 ${stamp(d.schedule.follow_at,true)}${d.schedule.follow_due?" · 已到时间":""}</span>`:null}</div>
@@ -290,7 +289,7 @@ export function letters(s){
 function analysis(doc){
   const r=doc.reading,usage=r.usage||{},missed=r.result?.invalid?.length;
   return h`<details class="in-provenance"><summary>${r.state==="off"?"查看处理方式":statuses[r.state]}${missed?" · "+missed+" 项未采用":""} · ${usage.model||(r.state==="off"?"人工核对":"处理记录")}</summary>
-    ${r.state==="off"?h`<p class="in-warning">本次模型已关闭。请按来信核对资料，登记前由你确认。</p>`:h`<p>${r.detail}</p>`}${usage.tokens?h`<small>${usage.tokens} tokens · ${(usage.elapsed_ms/1000).toFixed(1)} 秒 · ${usage.core}</small>`:null}
+    ${r.state==="off"?h`<p class="in-warning">请按原信和附件核对资料。这封信未用 AI 读取（企业模型已关闭）。</p>`:h`<p>${r.detail}</p>`}${usage.tokens?h`<small>${usage.tokens} tokens · ${(usage.elapsed_ms/1000).toFixed(1)} 秒 · ${usage.core}</small>`:null}
     ${usage.request?h`<small>调用 ${usage.request}</small>`:null}
     ${r.result?.items?.map(o=>h`<div class="in-fact">${label(o.field)} · ${o.value}${o.prior?"（已更正或否定，不采用）":""}
       <small>${position(doc,o.source)} · ${o.quote}</small></div>`)}
@@ -356,7 +355,7 @@ function review(s){
   return h`<div class="in-panel-head"><h3>${icon("file",17)} ${d.purpose!=="inquiry"?"待核事项":d.inquiry?d.pending_count?"核对变更":"登记内容":"核对登记内容"}</h3>
     <span class="in-pill">${running?"提取中":used?used.usage.model:d.inquiry&&!d.pending_count?"已关联":"人工核对"}</span></div>
     <div class="in-pad in-review-body">
-      ${running?h`<p class="in-progress" role="status">已保存原件，后台正在提取。可以先手办。</p>`:null}
+      ${running?h`<p class="in-progress" role="status">已保存原件，后台正在提取。也可先人工核对。</p>`:null}
       ${notices.map(message=>h`<div class="in-warning">${message}</div>`)}
       ${!d.inquiry&&d.recommend.name?h`<div class="in-route">${avatar(d.recommend.name)}<div><b>建议接手　${d.recommend.name}</b><small>${d.recommend.reason}，接手前仍由 ${d.owner} 负责</small></div></div>`:null}
       ${differences(d,editable)}
@@ -380,9 +379,10 @@ function editor(s){
     ${d.inquiry?h`<section class="in-scope"><strong>把哪些来信补入 ${d.reference}？</strong>
       ${d.materials.map((doc,i)=>doc.status==="pending"&&!doc.sealed?h`<label class="in-check"><input type="checkbox" name="original" value="${doc.document}" ${d.available.length===1?"checked":""}>${number(i)} · ${doc.subject}</label>`:null)}
       <small>只选来信会保存原件。要采用新值，请再勾选下方对应项。${d.issues.length?"暂停指令只关联原件。收到明确许可后，再关联并核实恢复。":""}</small></section>`:null}
-    ${!d.inquiry?h`<p class="in-field-tip">请对照${d.available.length>1?"首封和补件":"来信"}，补齐品名与客户要求。勾选只代表本次核实，确认后才登记。</p>`:null}
+    ${!d.inquiry?h`<p class="in-field-tip">请对照${d.available.length>1?"首封和补件":"来信"}，补齐品名与客户要求。摘录只填入表单，勾选表示你已核实，最后确认才会登记。</p>`:null}
     <div class="in-progress-row" role="status"></div>
-    <div class="in-flex in-note"><span>${d.inquiry?"只勾选这次要采用的新值":"一次勾选所有已填内容 →"}</span>
+    ${d.inquiry?h`<p class="in-change-summary" role="status"></p>`:null}
+    <div class="in-flex in-note"><span>${d.inquiry?"只勾选这次要采用的新值":"确认已逐项看过，再勾选所有已填内容"}</span>
       ${cmd("check-all","选用有值项","","in-small")}</div>
     ${(update?suggested:keys).map(k=>fieldRow(d,k))}
     ${update?h`<details class="in-extra"><summary>还需改其他资料？查看其余 ${keys.length-suggested.length} 项</summary>
@@ -391,7 +391,7 @@ function editor(s){
       <option value="">由当前主责继续跟进</option>
       ${people(s,d.pending_id||d.recommend.id)}</select></label>`:null}
     <label class="in-check in-use"><input type="checkbox" name="reuse">${d.inquiry?"允许核价时直接使用本次核实的新值":"允许销售核算运费时沿用本次核对结果"}</label>
-    <small>只涉及本次勾选的货物和运输资料。不勾选，销售还要核对一遍。客户身份、付款方和中转要求始终单独确认。</small>
+    <small>只涉及本次勾选的货物和运输资料。不勾选，销售还要核对一遍。${d.inquiry?"用新值重算，不恢复旧报价。":""}客户身份、付款方和中转要求始终单独确认。</small>
     <div class="in-flex in-reason"><label for="in-reason">核对依据</label>${cmd("reason","按选中的原件填写","","in-small")}</div>
     <textarea id="in-reason" name="reason" rows="2" maxlength="240" placeholder="${d.inquiry?"说明这次改了什么、依据哪一份补件":"说明按哪封来信核对，遇到差异时以什么为准"}" required></textarea>
     <div class="in-inline" role="alert"></div>

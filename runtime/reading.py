@@ -115,17 +115,17 @@ def step(team, engine, transport=None):
             if result["items"]:
                 state, detail = "ready", "已生成待核候选，未改变正式业务。"
             else:
-                state, detail = "manual", "模型没有返回可核实的候选，请从原件手办。"
+                state, detail = "manual", "模型没有返回可核实的候选，请人工核对原件。"
         except RejectedProposal as error:
             usage = error.invocation
-            state, detail = "rejected", "工具提议格式未通过检查，未采用。请从原件手办。"
+            state, detail = "rejected", "工具提议格式未通过检查，未采用。请人工核对原件。"
         except Exception:
             # Never disclose vendor output. A network or validation fault may follow a paid request.
-            state, detail = "unknown", "没有可用答复，可能已计费，不会自动重试。请从原件手办。"
+            state, detail = "unknown", "没有可用答复，可能已计费，不会自动重试。请人工核对原件。"
     if transport is not None:
         usage = transport.ledger.usage | usage
         if not usage.get("request") and state == "unknown":
-            state, detail = "off", "外部请求未发出，请检查模型配置及授权额度，或直接手办。"
+            state, detail = "off", "外部请求未发出，请检查模型配置及授权额度，或直接核对原件。"
     usage = dict(usage, elapsed_ms=round(1000 * (time.monotonic() - started)))
     _finish(team, ticket, state, detail, result, usage)
     return True

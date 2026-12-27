@@ -44,11 +44,15 @@ function duties(d){
     })}
     ${!d.rows.length?h`<p>目前没有分到你的在办事项。邮箱覆盖请另看清点结果。</p>`:null}
     ${grant}
-    ${d.readings.length?h`<h3>本人来件的读取记录</h3>${d.readings.map(r=>h`<section class="duty-item">
-      <a href="/inbox/${r.subject}">${r.reference||"待核来件"}</a><p>${r.detail}</p>
-      ${usage(r.invocation)}
-      ${busy(r)&&r.state!=="stopping"?cmd("takeover","接管读信",r.id+"/"+r.version,"in-small"):null}
-    </section>`)}`:null}`;
+    ${d.readings.length?h`<details class="reading-log" ${d.readings.some(busy)?"open":""}>
+      <summary>查看邮件读取记录 · ${d.readings.length} 份</summary>
+      <small>这里只记录系统如何读信。当前还需处理的事项列在上方。</small>
+      ${d.readings.map(r=>h`<section class="trail-section">
+        <a href="/inbox/${r.subject}">${r.reference||"待核来件"}</a><p>${r.detail}</p>
+        ${usage(r.invocation)}
+        ${busy(r)&&r.state!=="stopping"?cmd("takeover","接管读信",r.id+"/"+r.version,"in-small"):null}
+      </section>`)}
+    </details>`:null}`;
 }
 function usage(u){
   return u?.model?h`<small>${u.model==="fixture"?"受控替身":u.model} · ${usageText(u)}</small>`:null;
@@ -68,7 +72,7 @@ function turn(r){
     ${r.question?h`<div class="question">${r.question}</div>`:null}
     <small>${stamp(r.created,true)} · ${r.id.slice(0,8)} </small>${usage(r.invocation)}
     <p class="stage" role="status">${r.detail}</p>
-    ${busy(r)&&r.state!=="stopping"?nav("停止并手办","stop",r.id):null}
+    ${busy(r)&&r.state!=="stopping"?nav("停止，改由我处理","stop",r.id):null}
     ${r.inquiry?h`<a href="/inquiries/${r.inquiry}">回到询价</a>`:null}
     ${result?h`<div class="cards">
       ${grouped(result.cards).map(c=>h`<section data-kind="${c.kind}"><b>${c.part}</b>${c.lines.map(l=>h`<p>${l}</p>`)}</section>`)}
@@ -82,8 +86,9 @@ function turn(r){
 function paint(d){
   if(current!==d)return;
   const slot=$("#work-results");
-  const top=slot.scrollTop;
+  const top=slot.scrollTop, wasOpen=$(".reading-log",slot)?.open;
   slot.innerHTML=d.tab==="todo"?duties(d):h`${d.records.length?d.records.map(turn):h`<p>还没有本人的协作记录。</p>`}`;
+  if(wasOpen&&$(".reading-log",slot))$(".reading-log",slot).open=true;
   slot.scrollTop=top;
   for(const b of tray().querySelectorAll('[data-w="tab"]'))b.setAttribute("aria-pressed",String(b.dataset.key===d.tab));
 }

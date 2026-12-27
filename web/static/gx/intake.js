@@ -216,7 +216,14 @@ function reviewProgress(){
   const count=checked.filter(k=>k!=="preference").length;
   $(".in-progress-row",f).textContent="已勾选 "+checked.length+" 项"+
     (!s.item.inquiry&&open.length?" · 待填 "+open.map(label).join("、"):"")+
-    (f.elements.reuse.checked?" · 申请沿用 "+count+" 项":"");
+    (s.item.inquiry&&!checked.length?" · 只存原件，不改登记值":
+      f.elements.reuse.checked?" · 核价可用 "+count+" 项":" · 核价前仍须复核");
+  const change=$(".in-change-summary",f);
+  if(change){
+    const d=s.item;
+    const changes=checked.map(k=>label(k)+" "+text(k,d.current?.[k])+" → "+text(k,f.elements[k].value));
+    change.textContent=changes.length?d.reference+" · 请核对 "+changes.join("，")+"。所选新值核实后用于重新核价，不恢复旧报价。":"";
+  }
   if(f.dataset.note&&f.elements.reason.value===f.dataset.note&&f.dataset.note!==noteFor(f)){
     f.elements.reason.value="";
     delete f.dataset.note;
@@ -272,7 +279,7 @@ function question(d){
 
 function showInput(title,mode,extra,key="",reason=""){
   modal(title,h`<form class="in-form" data-inbox="${mode}" data-key="${key}">
-    ${extra}<label>办理依据<textarea aria-label="办理依据" name="reason" rows="3" required maxlength="240" placeholder="说明原因或凭据">${reason}</textarea></label>
+    ${extra}<label>办理依据${mode==="wait"?" · 内部记录，不会发给客户":""}<textarea aria-label="办理依据" name="reason" rows="3" required maxlength="240" placeholder="说明原因或凭据">${reason}</textarea></label>
     <footer>${cmd("cancel","取消")}<button class="primary">预览变化 ${icon("chevron")}</button></footer>
   </form>`);
 }
@@ -301,6 +308,8 @@ async function preview(name,data,back){
   modal(receiptTitle,h`<div class="in-preview">
     ${review?h`<section class="in-counts">
       <b>${p.reference} · ${p.register?"登记":"本次更新"} ${changes.length} 项 · 核价时可沿用 ${p.reuse.length} 项</b>
+      ${!p.reuse.length&&changes.length?h`<p>${data.for_pricing?"本次没有可直接用于核价的项目。":"未勾选允许核价使用。确认后保存所选值，核价前仍须复核。可返回编辑调整。"}</p>`:null}
+      ${!p.register?h`<p>${changes.length?"本次只改下列项目。需按新依据重新核价，不恢复旧报价。":"只保存原件，不改登记内容。"}</p>`:null}
       ${p.remaining.length?h`<p>销售还要核对 ${p.remaining.length} 项 · ${p.remaining.map(label).join("、")}。</p>`:h`<p>本步没有待核的运输资料。运费和其他限制请另行核对。</p>`}
       ${p.remaining.includes("preference")?h`<p>客户要求须单独判断是否允许中转。</p>`:null}
       <small>请向下核对${changes.length?"全部 "+changes.length+" 项和":""}交接范围，再决定是否确认。</small>
@@ -330,7 +339,7 @@ async function preview(name,data,back){
     ${p.outstanding?.length?h`<p>补件仍须核对 · ${p.outstanding.map(k=>k==="pricing"?"核价依据":label(k)).join("、")}</p>`:null}
     ${p.outstanding?.includes("pricing")?h`<p class="in-amber">仅关联不会恢复核价。请取得较新的明确许可，在原件中逐项核实。</p>`:null}
     ${data.evidence?h`<p>核结凭据 · ${data.evidence}</p>`:null}
-    <p>办理依据 · ${data.reason}</p><small>${p.effect||"只变更所选事项，未确认前不会生效。"}</small>
+    <p>${name==="intake.wait"?"内部跟进说明":"办理依据"} · ${data.reason}</p><small>${p.effect||"只变更所选事项，未确认前不会生效。"}</small>
     ${review?h`<p class="in-final"><b>${invitation||(changes.length?"将勾选的新值写入 ":"只保存原件，不改登记内容 · ")+p.reference}</b> · 未回复客户</p>`:null}
     <footer>${cmd("return","返回编辑")}${cmd("confirm","确认办理","","primary","check")}</footer>
   </div>`);
@@ -485,7 +494,7 @@ async function click(action,key){
     case "excerpt":{
       const items=excerpts(d);
       modal("从原文选择"+label(key),h`<section class="in-phrases">
-        <p>${key==="cargo"?"选择货物的名称。":"选择客户对运输的要求，例如是否允许中转。"}点选下方原话会填入表单。请对照整封信，找不到合适片段可返回手填。</p>
+        <p>${key==="cargo"?"选择货物的名称。":"选择客户对运输的要求，例如是否允许中转。"}下面是从邮件分出的原话，未判断属于哪个字段。点选只填入表单，不会直接登记。可返回手填。</p>
         ${items.map((item,i)=>!item.pieces.length?null:h`<div>
           <b>${item.index===0?"首封":"补件 "+(item.index+1)} · 邮件正文</b>
           <p>${item.body}</p>
