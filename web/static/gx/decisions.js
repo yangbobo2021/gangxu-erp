@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 // The board presents one decision at a time. Only typed actions can change a business record.
-import {h,$,api,avatar,brand,field,icon,modal,notify,roles,stamp} from "./ui.js";
+import {h,$,api,avatar,brand,field,icon,modal,notify,roles,stamp,clearNotice as dismissNotice} from "./ui.js";
 
 import {columns} from "./inquiry.js";
 import {returnInfo} from "./coordination.js";
 import {weightNote} from "./comparison.js";
-import {action,day,usd,draftSummary,saved,handoff,trail,request,submitRequest,respond,stateText} from "./handoff.js";
+import {action,day,usd,ticketLine,draftSummary,saved,handoff,trail,request,submitRequest,respond,stateText} from "./handoff.js";
 
 const delta=v=>Number(v)===0?"持平":(Number(v)>0?"增加 ":"减少 ")+usd(Math.abs(Number(v)));
 let app,epoch=0,timer;
@@ -115,6 +115,7 @@ function priorInput(s){
 
 function receipt(s){
   const d=s.item,good=d.options.filter(o=>o.verified);
+  const reason=d.delivery.reason;
   return h`<aside class="decision-status">
     <h3>办理进度</h3>
     <div class="status-steps">
@@ -122,16 +123,16 @@ function receipt(s){
       <p>${d.preference} · ${d.owner} 对客</p></section>
       <section class="${good.length?"ok":""}"><b>${good.length&&!d.rate_work?"":"上次 · "}${d.checker} 已交回核价</b>
       <p>${day(d.checked_at)}　${good.length} 份当前有效</p>
-      ${d.delivery.reason?h`<p>核价人交回说明 · ${d.delivery.reason}</p>`:null}
+      ${reason&&reason.length>60?h`<details><summary>核价人交回说明</summary><p>${reason}</p></details>`:reason?h`<p>核价人交回说明 · ${reason}</p>`:null}
       ${action("查看核价回执","evidence","text","","file")}</section>
       <section class="${d.state==="selected"&&!activeRate(d)?"ok":""}"><b>${activeRate(d)?rateTitle(s):d.rate_work?.state==="returned"&&!d.seller?"本轮核价已退回":stateText[d.state]}</b>
       <p>${d.review&&["offered","accepted"].includes(d.review.state)?d.review.owner+" 负责选稿跟进":d.seller?"由你跟进客户":"对客销售 · "+d.owner}</p>
-      ${d.review&&["offered","accepted"].includes(d.review.state)?h`<p>${day(d.review.next_check)} 复查${d.review.level?" · "+d.review.level:""}</p>`:null}</section>
+      ${d.review&&["offered","accepted"].includes(d.review.state)?h`<p>系统检查 ${day(d.review.next_check)}${d.review.level?" · "+d.review.level:""}</p>`:null}</section>
     </div>
     <div class="decision-due">${icon("time",17)} <b>${d.replied_at?"客户回复已登记":"尚未回复客户"}</b>
       <p>${d.due_at?day(d.due_at)+" 前"+(d.replied_at?"履行承诺":"首次回复"):"暂无待处理回复"} · 上海</p>
       ${d.overdue?h`<p class="late">已到期 · ${d.owner} 立即跟进</p>`:null}
-      ${d.next_check?h`<p>下次复查 ${day(d.next_check)}${d.reminder?" · "+d.reminder:""}</p>`:null}</div>
+      ${d.next_check?h`<p>系统下次检查 ${day(d.next_check)}${d.reminder?" · "+d.reminder:""}</p>`:null}</div>
     <a class="standard-link" href="/inquiries/${d.inquiry}#compare">打开询价详情 ${icon("chevron",16)}</a>
   </aside>`;
 }
@@ -141,7 +142,7 @@ function tile(s,o){
   return h`<article class="choice-tile">
     <div class="between"><span class="option-title"><strong>${o.label}</strong> ${o.supplier} <small>${o.code}</small></span>
      <b>预计 ${o.days} 天</b></div>
-    <div class="cost-line"><div><small>采购成本 · USD</small><strong>${usd(o.cost)}</strong></div>
+    <div class="cost-line"><div><small>每票采购成本 · USD</small><strong>${usd(o.cost)}</strong></div>
       <span class="routing">${o.transfer}</span></div>
     <div class="test-line"><span>${o.current?"本稿售价":draft?"若按旧售价试算":"尚未定价"}<b>${usd(draft?.sale)}</b></span>
       <span>预计毛利<b>${usd(trial?.profit)}</b></span></div>
@@ -163,7 +164,7 @@ function offers(s){
   return h`<div class="decision-lead">
     ${good.length?h`<div class="decision-kicker">${icon("check",16)} ${d.rate_work?"上次 · ":""}${d.checker} 已交回 · ${good.length} 份有效核价</div>`:null}
     <h1>${good.length?"确定内部售价":"核价依据需要更新"}</h1>
-    <p>${s.editor?"填写本方案的售价和期限。售价减采购成本是预计毛利。先预览，再决定是否保存。":
+    <p>${s.editor?"请先核对这份运价，再决定整票卖多少钱。":
       good.length?"对照时效、中转条件和成本，先给一份方案定价。可另存备选，保存后再决定交哪一稿给同事。":"当前没有与本票条件一致的交回结果，请先复核最新依据。"}</p>
   </div>
   ${s.editor?editor(s):h`<div class="choice-grid">${good.map(o=>tile(s,o))}</div>`}
@@ -175,7 +176,8 @@ function estimate(t){
   if(!t)return h`<small>填写有效售价可试算预计毛利。</small>`;
   return h`<div><span>预计毛利 · USD</span><strong>${usd(t.profit)}</strong></div>
     ${t.vs_prior!==null?h`<div><span>较改价前试算</span><b>${delta(t.vs_sale)}</b></div>
-    <div><span>较上一版毛利</span><b>${delta(t.vs_prior)}</b></div>`:null}`;
+    <div><span>较上一版毛利</span><b>${delta(t.vs_prior)}</b></div>`:null}
+    ${Number(t.profit)<=0?h`<div><b>${Number(t.profit)<0?"预计亏损":"毛利为零"}</b><span>请复核售价</span></div>`:null}`;
 }
 
 function editor(s){
@@ -183,7 +185,9 @@ function editor(s){
   return h`<section class="price-editor">
     <div class="between"><span class="option-title"><strong>${o.label}</strong> ${o.supplier} <small>${o.code}</small></span>
        ${action("核价依据","basis","text",o.link,"file")}</div>
-    <p>成本 USD ${usd(o.cost)} · 预计 ${o.days} 天 · ${o.transfer}</p>
+    <p>每票采购成本 USD ${usd(o.cost)} · 预计 ${o.days} 天 · ${o.transfer}</p>
+    <p class="price-guide">请填整票总价，包含运费和安检费，不填每公斤单价。每票售价减去采购成本就是预计毛利。金额由你根据授权决定。</p>
+    <small>本人编辑在设备间同步。确认保存后才形成内部稿，不会自动交给同事。</small>
     <form id="price-form">
       <div class="price-fields">${field("内部售价（USD）","sale",w.sale,"number",h`inputmode="decimal" step=".01" min=".01" max="9999999999.99"`)}
         ${field("内部有效截止 · 上海","valid_before",w.valid_before,"datetime-local",h`max="${o.valid_before.slice(0,16)}"`)}</div>
@@ -334,7 +338,7 @@ async function originalDialog(s){
 function basisContent(s,o){
   return h`<div class="decision-proof">
     <h3>${o.supplier}　${o.transfer}</h3>
-    ${o.verified?h`<p>每公斤 USD ${o.per_kg} × ${o.chargeable} kg + 安检 USD ${o.security}</p>
+    ${o.verified?h`<p>每公斤 USD ${o.per_kg} × ${o.chargeable} kg + 每票安检 USD ${o.security}</p>
     <strong>合计 USD ${o.cost}</strong>　${s.item.checker} 已核
     <small>核价回执 ${o.receipt}</small>`:h`<p>${o.issues.join("，")||"本轮尚未核实"}</p>`}
     ${o.previous?h`<p>上一版基于 ${+o.previous.gross_kg} kg，采购成本 ${o.previous.cost}，售价 ${o.previous.sale}，预计毛利 ${o.previous.profit} 美元。</p>`:null}
@@ -349,9 +353,31 @@ function originals(s,c){
   </details>`;
 }
 
+async function proofread(s){
+  const d=s.item,x=d.review?.scope;
+  if(!d.seller||d.state!=="selected"||!x)throw Error("请先核对最新选用结果。");
+  const data=await api("board",{inquiry:d.inquiry});
+  if(app!==s||s.item!==d)return;
+  if(data.actor!==s.actor||!data.item?.seller)return window.location.reload();
+  const live=data.item.review;
+  if(data.item.state!=="selected"||live?.receipt!==d.review.receipt){
+    install(s,data);
+    throw Error("本票或选用结果已变，请重新核对。");
+  }
+  const {rows}=await api("query",{topic:"drafts",object:d.inquiry});
+  if(app!==s||s.item!==d)return;
+  const draft=rows.find(v=>v.id===x.draft&&v.link===x.link&&v.sequence===x.sequence&&
+    v.inquiry===d.inquiry&&v.current&&v.selected&&v.binding===x.binding);
+  if(!draft?.customer_text)throw Error("当前无法核实这份已选稿，请刷新核对原件和有效期。");
+  modal("校对客户版草稿",h`<div class="decision-proof">${ticketLine(data.item,x)}
+    <p class="preview-purpose">仅供内部校对，请核对总价、服务范围与未定条件。此处不会发送，也不会登记客户已收到回复。</p>
+    <pre class="wrap customer-copy">${draft.customer_text}</pre>
+    <footer>${action("返回本票","cancel")}</footer></div>`);
+}
+
 function previewContent(s,impact){
   const o=s.item.options.find(x=>x.link===s.editor.link);
-  return h`${draftSummary(o,impact,false,false)}${impact.notice?h`<p class="handoff-warning">${impact.notice}</p>`:null}<p>仅保存这一稿，不会交办、选用或对外发送。</p>
+  return h`${ticketLine(s.item,impact)}${draftSummary(o,impact,false,false)}${impact.notice?h`<p class="handoff-warning">${impact.notice}</p>`:null}<p>仅保存这一稿，不会交办、选用或对外发送。</p>
     <p>保存理由　${s.editor.reason}</p><small>送选后，这条理由随正式稿提供给指定同事。</small><footer>${action("返回修改","cancel")}
       ${action("确认保存"+o.label+"稿","commit","primary","","check")}</footer>`;
 }
@@ -425,12 +451,6 @@ async function preview(s,name,data,title,view){
   modal(title,view(p.impact));
 }
 
-function dismissNotice(){
-  const notice=$("#notice");
-  notice.classList.remove("show");
-  notice.textContent="";
-}
-
 async function refused(s,e,editing){
   dismissNotice();
   s.staged=null;
@@ -486,7 +506,8 @@ async function commit(s){
   s.comparing=false;
   s.dirty=false;
   $("#sheet").close();
-  const label={"draft.save":"已保存内部稿","draft.submit":"已发出送选邀请","buy.select":"已内部选用"}[r.action]||"已记录交接";
+  const response={accept:"已接手，请核对指定稿",decline:"已拒绝接手，交还销售",return:"已退回补充",recall:"已收回，未选用"};
+  const label={"draft.save":"已保存内部稿，未送选","draft.submit":"已发出选稿邀请，等待接手","buy.select":"已内部选用，未对客报价"}[r.action]||response[staged.body.data.decision]||"已记录交接";
   notify(label+" · 回执 "+r.receipt.slice(0,8));
   await reload(s,true);
 }
@@ -567,6 +588,7 @@ async function watch(s){
       data.desk.basis!==s.desk.basis;
     if(s.editor)showRemote(s,data);
     else if(changed){
+      dismissNotice();
       if(!editable(data.item))s.comparing=false;
       install(s,data);
     }
@@ -591,6 +613,7 @@ async function choose(s,key,id){
     case "readCurrent":s.comparing=false;await reload(s,true);$("#sheet").close();return;
     case "retry":return synchronize(s);
     case "history":return trail(d);
+    case "proofread":return proofread(s);
     case "original":return originalDialog(s);
     case "send":case "decline":case "return":case "recall":return request(s,key,o);
     case "accept":case "pick":return preview(s,...respond(s,key));

@@ -192,3 +192,24 @@
 .weight-sources h3{color:var(--sea)}
 .decision-original details{margin-bottom:10px}
 .decision-original small{display:block}
+
+.decision-scope{color:var(--deep);font-size:14px;line-height:1.6;background:#f1f7f4;padding:12px 14px;border-radius:10px;overflow-wrap:anywhere}
+.decision-scope b{font-weight:650}
+.after-choice{display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding:16px 18px;border:1px solid #bcdfcd;background:#eef9f4;border-radius:12px;margin-bottom:18px}
+.after-choice>div{flex:1 1 215px}
+.after-choice p,.price-editor .price-guide{margin:6px 0;color:#385c55;line-height:1.65;font-size:14px}
+.status-steps summary{cursor:pointer;margin:6px 0;color:var(--sea);font-size:13px}
+.loss-note{color:#883819;padding:9px;background:#fff2dc;border-radius:8px}
+.price-editor [data-estimate],.choice-tile .test-line{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.decision-proof .customer-copy{font:inherit;white-space:pre-wrap;line-height:1.8;overflow-wrap:anywhere}
+.decision-form [name=reason],.decision-form select{font-size:16px}
+.decision-main .decision-note{align-items:flex-start}
+@media(max-width:540px){
+ .after-choice .primary{flex:1 1 100%}
+ .decision-scope{margin:0 0 12px}
+ .price-editor .decision-row{flex-wrap:wrap}
+ .summary-draft .option-title{flex-wrap:wrap}
+ .price-editor small,.decision-form small{font-size:13px}
+ .decision-proof .customer-copy{font-size:14px}
+ .decision-shell .decision-bread{min-height:48px}
+}
