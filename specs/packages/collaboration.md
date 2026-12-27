@@ -219,6 +219,14 @@
 
 当同事选稿或交回时，送选人即使展开只读对照仍须能获知办理结果 [[collaboration-78](#collaboration-78)]，切换到历史稿也应按所看版本的路线校对。
 
+### collaboration-81
+
+当首次回复或承诺反馈已到期时，办理处应明确提醒对客负责人立即核对跟进 [[collaboration-74](#collaboration-74)]，原时限与核价交回时间分别显示，不能把等同事当作回复客户。
+
+### collaboration-82
+
+当查看已失效的稿件时，界面应在历史正文附近标明不能沿用、当时的毛重和计费重 [[collaboration-80](#collaboration-80)]，保留原文而不把旧条件当作当前可执行的方案。
+
 ## 验证
 
 ### collaboration-12
@@ -328,3 +336,7 @@
 ### collaboration-79
 
 当收件迟到并需继续办理时，系统验收应核对个人提醒与旧清单同时出现、补件到达和恢复核对后的变化 [[collaboration-76](#collaboration-76)]，验证误选片段的纠正 [[collaboration-77](#collaboration-77)]，并在选用后核对同价不同稿的实际取用 [[collaboration-78](#collaboration-78)]、交回反馈和对客状态 [[collaboration-80](#collaboration-80)]。
+
+### collaboration-83
+
+当核价未交回而客户期限已至时，集成验收应分别核对跨过截止时刻的提示与未变的责任 [[collaboration-81](#collaboration-81)]，改重后还应核对失效历史与当前可办范围 [[collaboration-82](#collaboration-82)]。
