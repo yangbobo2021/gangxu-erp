@@ -216,6 +216,13 @@ function reviewProgress(){
   const checked=fields.filter(k=>f.elements["use_"+k].checked);
   const open=fields.filter(k=>!f.elements[k].value.trim());
   const count=checked.filter(k=>k!=="preference").length;
+  for(const hint of f.querySelectorAll(".in-check-note")){
+    const row=hint.closest(".in-field"),box=$(".in-check input",row);
+    const pending=row.dataset.excerpt&&!box.checked&&$(".in-value input",row).value.trim();
+    hint.textContent=pending?"核实后勾选":"";
+    if(pending)box.setAttribute("aria-describedby",hint.id);
+    else box.removeAttribute("aria-describedby");
+  }
   $(".in-progress-row",f).textContent="已勾选 "+checked.length+" 项"+
     (!s.item.inquiry&&open.length?" · 待填 "+open.map(label).join("、"):"")+
     (s.item.inquiry&&!checked.length?" · 只存原件，不改登记值":
@@ -329,6 +336,7 @@ async function preview(name,data,back){
     ${name==="intake.wait"?h`<p class="preview-purpose"><b>${p.owner} · ${p.previous_follow?"跟进时间从 "+stamp(p.previous_follow,true)+" 改到 ":"请在 "}${stamp(p.next_check,true)} ${p.previous_follow?"":"跟进"}</b><br>只在工作台提醒，不发信、${s.item.inquiry?"不改询价":"不登记"}。${p.next_check>=p.due_at?"提醒不早于原期限，请先处理到期事项。":""}</p>`:
       name==="intake.confirm"?h`<p class="preview-purpose">${p.register?(next?"登记后邀请 "+next+" 跟进。对方接手前，仍由你负责。":"登记后仍由你跟进，可继续办理或邀请同事接手。"):"将选中的来件补入原询价。核实后请检查哪些运价和报价要重做，负责人不变。"}</p>`:null}
     ${handoff?h`<p class="preview-purpose">${focus} · ${handoff}原回复期限 ${stamp(s.item.due_at,true)} 不变。</p>`:null}
+    ${name==="intake.decide"&&!choices.some(x=>x.mode==="reject")?h`<p class="preview-purpose">只保存本次勾选的内容和依据。不派发、不授权核价。正式办理时需另选负责人和使用范围。</p>`:null}
     ${name==="intake.decide"&&choices.some(x=>x.mode==="reject")?h`<p class="in-amber">只排除下列数值，不退回邮件，不采用其他数值，也不发信。排除后需要新依据才能再用。</p>`:null}
     ${review||handoff?null:h`<p>${result.rule}</p>`}
     ${name==="intake.delegate"?facts([["委托人",s.me.name],["办理范围",p.after.scope],["截止",p.after.until?stamp(p.after.until,true):"立即撤销"]]):
@@ -526,10 +534,16 @@ async function click(action,key){
       source.value=item.document+":body";
       if(!source.value)throw new Error("原件位置已变化，请重新核对。");
       input.value=item.pieces[j];
+      input.closest(".in-field").dataset.excerpt="1";
       f.elements["use_"+k].checked=false;
       changed();
       $("#sheet").close();
-      input.focus();
+      const box=f.elements["use_"+k];
+      box.focus({preventScroll:true});
+      const panel=box.closest(".in-review");
+      if(box.getBoundingClientRect().top<$(".in-panel-head",panel).getBoundingClientRect().bottom){
+        box.scrollIntoView({block:"center"});
+      }
       break;
     }
     case "reason":{

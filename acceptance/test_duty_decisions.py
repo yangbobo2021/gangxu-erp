@@ -165,3 +165,63 @@ class DutyDecisions(Browser):
         expect(history.locator("li").first).to_contain_text("同次提交 · 核价可沿用 7 项")
         expect(history.locator("li").last).to_contain_text("登记本票询价")
         self.shot("one-registration")
+
+    def test_excerpt_keeps_the_row_and_the_explicit_check_together(self):
+        self.db(self.prepare)
+        p = self.p
+        p.set_viewport_size({"width": 1366, "height": 768})
+        self.login("su")
+        self.button("先核对已有资料")
+        for key, name, value in (
+            ("cargo", "品名", "纸质笔记本"),
+            ("preference", "客户要求", "直达优先"),
+        ):
+            use = p.get_by_label("采用" + name, exact=True)
+            action = p.get_by_role("button", name="从原文选择" + name, exact=True)
+            action.scroll_into_view_if_needed()
+            expect(use).to_be_in_viewport()
+            before = use.bounding_box()["y"]
+            action.click()
+            self.button(value)
+            expect(use).not_to_be_checked()
+            self.shot("excerpt-return-" + key)
+            self.assertAlmostEqual(use.bounding_box()["y"], before, delta=3)
+            expect(use).to_be_focused()
+            reminder = p.locator('[data-field="' + key + '"]')
+            expect(reminder).to_contain_text("核实后勾选")
+            p.keyboard.press("Space")
+            expect(use).to_be_checked()
+            expect(reminder).not_to_contain_text("核实后勾选")
+        self.assertEqual(self.db(lambda: Inquiry.objects.filter(team_id="SHA-A").count()), 0)
+
+    def test_a_long_partial_note_never_buries_its_time_or_grants_use(self):
+        self.db(self.prepare)
+        p = self.p
+        p.set_viewport_size({"width": 1366, "height": 768})
+        self.login("su")
+        self.button("先核对已有资料")
+        p.get_by_label("品名", exact=True).fill("纸质笔记本")
+        p.locator("[name=reuse]").check()
+        note = "确认品名，尚未采用重量。" + "正文和附件仍有差异，等待核实。" * 8
+        p.get_by_label("核对依据", exact=True).fill(note)
+        self.button("保存部分核对")
+        dialog = p.locator("dialog")
+        expect(dialog).to_contain_text(note)
+        self.shot("before-partial-save")
+        granted = dialog.inner_text()
+        self.button("确认办理")
+        expect(p.locator("#in-receipt")).to_contain_text("回执")
+        self.button("记录")
+        row = dialog.locator(".in-log section").filter(has_text=note).first
+        expect(row).to_be_visible()
+        for w in (1366, 320):
+            p.set_viewport_size({"width": w, "height": 680})
+            time = row.locator(".in-flex small").first
+            self.shot("clock-with-reason-" + str(w))
+            self.assertTrue(
+                time.evaluate("e=>e.offsetHeight<=parseFloat(getComputedStyle(e).lineHeight)+1")
+            )
+            self.assertFalse(dialog.evaluate("e=>e.scrollWidth>e.clientWidth"))
+        self.assertIn("不授权核价", granted)
+        self.assertIn("不派发", granted)
+        self.assertEqual(self.db(lambda: Inquiry.objects.filter(team_id="SHA-A").count()), 0)

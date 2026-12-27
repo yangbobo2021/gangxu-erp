@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
-import {h,avatar,brand,icon,roles,stamp} from "./ui.js";
+import {h,avatar,brand,icon,roles,stamp,titleOf} from "./ui.js";
 
 const statuses={queued:"等待分析",running:"正在分析",ready:"候选已就绪",manual:"请人工核对",off:"人工办理",isolated:"受限",unknown:"结果不明",stale:"迟到未采用",rejected:"未通过校验"};
 const fields={gross_kg:"毛重",volume_cbm:"体积",boxes:"件数",ready_at:"货好时间",preference:"客户要求",route:"航线",service:"服务范围",cargo:"品名",origin:"起运地",destination:"目的地",due_at:"回复要求",special:"特别说明",mark:"唛头",reference:"客户参考"};
@@ -346,7 +346,7 @@ function fieldRow(d,k){
     <div class="in-reference">
       <select name="src_${k}" aria-label="${label(k)}依据">${locations.map(l=>h`<option value="${l.value}" title="${l.full}" ${selected===l.value?"selected":""}>${l.title}</option>`)}</select>
       ${cmd("field",review?"已核":"定位",k,"in-small")}</div>
-    ${["cargo","preference"].includes(k)&&!value&&excerpts(d).length?cmd("excerpt","从原文选择"+label(k),k,"in-pick","file"):null}
+    ${["cargo","preference"].includes(k)&&!value&&excerpts(d).length?h`<div class="in-excerpt">${cmd("excerpt","从原文选择"+label(k),k,"in-pick","file")}<span class="in-check-note" id="excerpt-${k}" role="status"></span></div>`:null}
     ${k==="ready_at"?h`<small>货物备齐、可以提货的时间（上海时间）</small>`:null}
     ${d.current?h`<small>原值　${text(k,String(d.current[k]??""))}</small>`:null}
   </div>`;
@@ -422,7 +422,10 @@ export function log(s){
       <p>当时仍未办完，继续检查。未代人联系。</p><details><summary>检查回执</summary><small>${e.receipt}</small></details></section>`;
     const rows=Object.values(e.after.decisions?.accepted||{}).filter(c=>c.reason===e.reason);
     const refused=(e.after.decisions?.rejected||[]).filter(c=>c.reason===e.reason);
-    return h`<section><div class="in-flex"><b>${e.actor} · ${e.action==="intake.wait"?"设置 "+stamp(e.after.next_check,true)+" 跟进":e.reason}</b><small>${stamp(e.at,true)}</small></div>
+    const operation=e.action==="intake.wait"?"设置 "+stamp(e.after.next_check,true)+" 跟进":
+      e.action==="intake.decide"?"记录核对结果":titleOf[e.action];
+    return h`<section><div class="in-flex"><b>${e.actor} · ${operation||e.reason}</b><small>${stamp(e.at,true)}</small></div>
+      ${operation&&e.action!=="intake.wait"?h`<p>${e.reason}</p>`:null}
       ${e.action==="intake.wait"?h`<p>跟进原因 · ${e.reason}</p><p>仅设置提醒，未发信。</p>`:null}
       <p>主责 ${e.after.owner}　${e.after.pending?"待接 "+e.after.pending:""}　${e.after.materials.length} 份原件</p>
       ${rows.map(x=>h`<div>${label(x.field)} · ${x.mode==="manual"?"手工核实":"已采用"} ${text(x.field,x.value)} <small>${x.quote}</small></div>`)}
