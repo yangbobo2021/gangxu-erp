@@ -27,6 +27,14 @@
 
 当证据缺失、损坏、依赖或版本已经变化时，系统应保留原始记录并将当前相应结果列为未验证。
 
+### verification-8
+
+当基础检查与界面检查分开执行时，只有同一候选版本的两项必检分别通过，才允许合并。
+
+### verification-9
+
+当原验收项移入独立检查时，系统应以拆分前的独立记录核实全部原始材料与逐项执行结果。
+
 ## 验证
 
 ### verification-6
@@ -36,3 +44,7 @@
 ### verification-7
 
 当两份分别验过的工作合并或取走一项证据时，系统验收应确认接续信息 [[verification-4](#verification-4)] 与失效结果 [[verification-5](#verification-5)]。
+
+### verification-10
+
+当分组复验实际变更时，验收应对照同一合并版本的两项必过状态 [[verification-8](#verification-8)]，并核对保留原题、缺一整组、漏一项、重复、跳过和替换的结果 [[verification-9](#verification-9)]。
