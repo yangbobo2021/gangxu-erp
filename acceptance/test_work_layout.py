@@ -35,6 +35,8 @@ class WorkLayout(Browser):
         self.phones("intake", "值班客服")
         self.p.set_viewport_size({"width": 320, "height": 640})
         ask = self.p.get_by_role("button", name="看询问草稿并设提醒")
+        expect(self.p.locator(".in-phase")).to_contain_text("不要联系真实客户")
+        expect(self.p.locator(".in-phase")).to_be_in_viewport(ratio=1)
         expect(ask).to_be_in_viewport(ratio=1)
         ask.focus()
         self.p.keyboard.press("Enter")

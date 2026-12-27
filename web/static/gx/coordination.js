@@ -183,7 +183,7 @@ function handbackReason(s,excluded){
   const checks=s.coverage?.checks||[];
   const rates=checks.map(c=>s.rates.find(r=>r.link===c.link&&r.binding===c.binding&&r.check_version===c.version));
   const shared=key=>rates[0]?.[key]&&rates.every(r=>r?.[key]===rates[0][key])?rates[0][key]:null;
-  const weight=shared("chargeable"), expires=shared("valid_before");
+  const weight=shared("chargeable"), expires=shared("valid_before"), security=shared("security");
   const acceptBy=v=>stamp(v,true)+" 前接受运价（上海）";
   const start="毛重 "+Number(s.q.gross_kg)+" kg"+(weight?"，计费重 "+weight+" kg":"")+"。";
   const offers=checks.map((check,i)=>{
@@ -196,8 +196,20 @@ function handbackReason(s,excluded){
   const pending=s.supplements.some(p=>p.matches);
   const risk=(pending?"未采用待核补证，不能承诺直飞。":"")+"班期与舱位未确认。";
   const omissions=excluded.map(r=>r.code+" 未列入，"+(r.issues.join("、")||"适用范围待核")+"。").join("");
-  const note=start+offers.join("。")+"。"+deadline+risk+omissions;
-  if(offers.length&&note.length<=240)return note;
+  const included=security?"每票含安检费 USD "+security+"。":"";
+  const limits=rates.map(r=>{
+    if(!r)return "";
+    if(r.transfer_sources.length)
+      return r.code+" "+r.transfer_sources.map(ref=>ref.verdict).join("、")+"。";
+    return s.supplements.some(p=>p.parent_link===r.link&&!p.matches)?r.code+" 补证货量不符。":"";
+  }).join("");
+  const note=start+offers.join("。")+"。"+deadline+risk;
+  if(offers.length){
+    for(const detail of [included+limits,limits,""]){
+      const complete=note+detail+omissions;
+      if(complete.length<=240)return complete;
+    }
+  }
   // Keep complete conclusions together. Never truncate a restriction mid-sentence.
   const brief=start+"逐份费用和时效见本轮核价回执。"+deadline+risk+omissions;
   return brief.length<=240?brief:start+deadline+risk+"另有 "+excluded.length+" 份回价未列入，具体原因请向核价人核对。";

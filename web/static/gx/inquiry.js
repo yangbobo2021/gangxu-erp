@@ -99,7 +99,7 @@ function salesStep(s){
   }
   if(q.holds.length||q.missing.length){
     if(q.transfer_policy==="clarify")return lead("中转要求还需客户确认",
-      "原话「"+q.checks.preference.excerpt+"」。先向客户问清限制，再核实新来件。未澄清前暂停报价。",button("查看全部依据","tab","primary","sources"));
+      "原话「"+q.checks.preference.excerpt+"」。需要客户补充说明才能继续报价。请核实新来件，演练中不要联系真实客户。",button("查看全部依据","tab","primary","sources"));
     const groups=Object.entries(s.unverified||{}).sort((a,b)=>Number(b[1].includes("preference"))-Number(a[1].includes("preference")));
     const wording=groups.map(([id,keys],i)=>{
       const action=keys.length===1?"核实"+columns[keys[0]]:keys.includes("preference")?
@@ -121,9 +121,9 @@ function salesStep(s){
       (new Date(task.due_at)<=new Date(me.at)?"核价已到期，请跟进 · ":"核价交回 ")+stamp(task.due_at,true)+"。"+(task.pending?"对方接手前，请你跟进。":s.coverage?.total?"已核 "+s.coverage.done+"/"+s.coverage.total+"，尚未交回。":"")+(urgent?"":"你仍需在 "+customer.at+" 前"+customer.kind+"。"),button("查看核价进度","tab",urgent?"":"primary","compare"));
   }
   const returned=s.help[0];
-  if(s.can_request&&returned?.state==="returned")return lead("核价已退回 · 请重新安排",
-    returned.owner+" 的退回说明 · "+returned.reason+"。"+returnInfo(returned.scope.progress)+"你仍负责客户回复。",
-    [button("请同事核价","help","primary","request","people"),button("查看核价进度","tab","text","compare")]);
+  if(s.can_request&&returned?.state==="returned")return lead("核价已退回 · 请先核对退回原因",
+    returned.owner+" 的退回说明 · "+returned.reason+"。"+returnInfo(returned.scope.progress)+"请先查清退回问题再交办。你仍负责客户回复。",
+    [button("查看核价进度","tab","primary","compare"),button("请同事核价","help","","request","people")]);
   if(s.can_request)return lead("请谁核对运输成本？",physical(q)+" · "+q.service+" · "+transferLabel(q.transfer_policy)+
     "。请同事核价只使用已有运价，不联系供应商。交回后由你定价并跟进客户。",button("请同事核价","help","primary","request","people"));
   if(s.review_state)return lead(s.review_log?"查看送选进度与结果":"核价已交回，可以定价了",s.review_log?"核对指定版本和交接结果，客户仍由你跟进。":"对照成本、时效与中转条件确定内部售价。保存草稿不会自动送选或发给客户。",h`<a class="review-link" href="/decisions/${q.id}">继续本票办理</a>`);

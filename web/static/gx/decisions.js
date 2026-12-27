@@ -3,7 +3,7 @@
 import {h,$,api,avatar,brand,field,icon,modal,notify,roles,stamp,clearNotice as dismissNotice} from "./ui.js";
 
 import {columns} from "./inquiry.js";
-import {returnInfo} from "./coordination.js";
+import {returnInfo,customerTiming} from "./coordination.js";
 import {weightNote} from "./comparison.js";
 import {action,day,usd,ticketLine,routeDuty,replyLink,draftSummary,saved,handoff,trail,request,submitRequest,respond,stateText} from "./handoff.js";
 
@@ -207,7 +207,11 @@ function editor(s){
 
 function rateLead(s){
   const d=s.item,w=d.rate_work;
-  return h`<div class="decision-kicker">${icon("time")} 本轮核价 · ${day(w.due_at)} ${w.late?"已到期":"前交回"}</div>
+  const customer=customerTiming(d,{at:s.at},w.due_at);
+  return h`${d.seller&&(customer.conflict||customer.late)?h`<div class="handoff-warning">
+    <b>${d.owner}，不要等核价交回。 ${customer.kind}${customer.late?"已超时，原定 ":"截止 "}${customer.at}。</b>
+    演练中不要联系真实客户。${replyLink(d)}</div>`:null}
+    <div class="decision-kicker">${icon("time")} 本轮核价 · ${day(w.due_at)} ${w.late?"已到期":"前交回"}</div>
     <h1>${rateTitle(s)}</h1>
     ${d.delivery.gross_kg&&+d.delivery.gross_kg!==+d.gross_kg?h`<p>客户已改重 · 上轮毛重 ${+d.delivery.gross_kg} kg → 本轮 ${+d.gross_kg} kg。</p>`:null}
     <p>${w.state==="accepted"?w.owner+" 核对本轮运价，核齐后交回给 "+d.owner+"。":w.pending+" 接手前由 "+w.owner+" 跟进。接手后需核对成本、时效和直飞依据。"}${d.owner} 负责回复客户。上轮回执仅供核对。</p>

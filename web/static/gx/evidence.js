@@ -25,12 +25,13 @@ function replyCheck(s){
   if(q.owner_id!==s.me.id)return;
   const sent=s.docs.filter(d=>d.category==="reply");
   const due=q.promise_due||q.due_at;
+  const selected=s.drafts?.some(x=>x.current&&x.selected);
   return h`<div class="hint reply-check">
     <b>${q.replied_at?"已登记首次回复 · "+stamp(q.replied_at,true):"未登记首次回复"}</b>
     <span> · ${q.owner} · ${q.replied_at?"承诺反馈":"首次回复"} ${Date.parse(due)<=Date.parse(s.me.at)?"已超时，原定 ":"截止 "}${stamp(due,true)}（上海）</span>
     <p>${q.replied_at?"请核对回复原件，并按承诺跟进。":sent.length?
       "我方历史回复 "+sent.length+" 份。请核对原件后再登记，客户来信不算我方回复。":
-      "本票可见原件中未找到历史回复。客户来信不算我方回复。没有凭据请保留未登记，回本票继续内部办理。"}</p>
+      "本票可见原件中未找到历史回复。客户来信不算我方回复。"+(selected?"内部选用已完成，演练到此结束。请保留未登记。":"没有凭据请保留未登记，回本票继续内部办理。")}</p>
     <small>仅供演练，不要联系真实客户。</small>
     <div class="actions">${!q.replied_at&&sent.length&&s.selectedDoc!==sent[0].id?
       button("查看我方历史回复","select-doc","primary",sent[0].id):null}

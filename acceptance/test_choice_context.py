@@ -164,6 +164,7 @@ class ChoiceContext(TwoDesks):
         self.shot("customer-reply-open")
         p.locator(".after-choice").get_by_role("link", name="核对客户回复记录").click()
         expect(p.locator(".reply-check")).to_contain_text("未登记首次回复")
+        expect(p.locator(".reply-check")).to_contain_text("内部选用已完成")
         self.shot("from-selected-to-reply")
         self.assertEqual(self.db(lambda: Selection.objects.count()), 1)
         self.assertEqual(

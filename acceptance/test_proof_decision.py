@@ -87,6 +87,7 @@ class ProofDecision(TwoDesks):
             "632.50",
             "706.00",
             "计费重 245 kg",
+            "含安检费 USD 20.00",
             "12-28 18:00",
         ):
             self.assertIn(term, reason)

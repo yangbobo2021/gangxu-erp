@@ -173,7 +173,8 @@ function direction(s,stage){
   if(stage==="watch")return tell("当前由"+d.owner+"负责",d.owner+" 正在跟进",h`<p>你可查看本票依据。需要核实的内容由当前负责人处理。</p>`,action);
   if(stage==="returned"){
     return tell("待你重新安排",d.returned_by+" 已退回",h`<p><b>${d.returned_by}的留言</b>　${hand.reason}</p>`,
-      [cmd("handover","派发","offer","primary","people"),action],"请继续跟进或选择新的接手人，原回复期限不变。");
+      [d.inquiry?h`<a class="in-button in-continue" href="/inquiries/${d.inquiry}#sources">核对本票原件</a>`:null,
+        cmd("handover","派发","offer","","people"),action],"请先核对退回原因，解决后再派发。接手前由你负责，原回复期限不变。");
   }
   if(stage==="waiting"){
     const reason=[...s.events].reverse().find(e=>e.action==="intake.wait")?.reason;
