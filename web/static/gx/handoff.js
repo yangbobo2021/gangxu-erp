@@ -108,7 +108,7 @@ export function handoff(s){
     pending?r.requester+"请你判断"+name:"是否选用"+name+"？";
   const customer=(d.replied_at?"已登记首次回复，":"未登记首次回复，请先核对联系记录。若尚未回复客户，")+(seller?"你":d.owner)+
     (d.due_at?(d.overdue?"需立即跟进，原定 ":"仍需在 ")+day(d.due_at)+(d.overdue?"":" 前")+(d.replied_at?"反馈方案。":"首次回复。"):"继续跟进客户。");
-  const note=finished?(chose?"只在公司内部生效。本次操作没有发信或订舱。":"已保留当时结果，当前不能沿用。")+customer:
+  const note=finished?(chose?"本次练习已完成。只在公司内部生效，没有发信或订舱。":"已保留当时结果，当前不能沿用。"):
     returned?"未选用。"+customer:stale?r.issue:
     seller?(pending?"你仍负责跟进送选，接手后由"+who+"判断。":"本次内部选稿由"+who+"负责。")+customer:
       scope+customer;
@@ -116,9 +116,10 @@ export function handoff(s){
     day(r.due_at)+" 前交回 · 上海"+(stale?" · 请勿沿用旧稿":"");
   return h`<div class="decision-lead handoff-lead">
     <div class="decision-kicker">${icon(finished||returned?"check":"time",16)} ${stampText}</div>
-    <h1>${title}</h1><p>${note}</p></div>
+    <h1>${title}</h1><p>${note}</p>
+    ${finished?h`<p>正式业务 · ${customer}</p>`:null}</div>
     ${chose&&seller?h`<section class="after-choice">
-      <div><b>${d.replied_at?"回复记录已登记，请核对后续承诺":d.overdue?"请立即核对首次回复记录":"首次回复待核对"}</b>
+      <div><b>可选核对 · ${d.replied_at?"回复记录已登记，请核对后续承诺":d.overdue?"请立即核对首次回复记录":"首次回复待核对"}</b>
       <p>${routeDuty(d,x)}</p><p>正式审批、付款条件、航班和舱位仍需确认。演练中不要联系真实客户。</p>
       <small>发现错误请停用这份稿，由${d.owner}核对客户原件和选用版本。</small></div>
       <div class="next-contact">${action("校对客户版草稿","proofread","primary","","file")}${replyLink(d)}</div></section>`:null}
