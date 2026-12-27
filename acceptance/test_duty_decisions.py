@@ -96,7 +96,12 @@ class DutyDecisions(Browser):
         expect(q.locator(".in-next")).to_contain_text("125 kg")
         expect(q.locator(".in-times")).to_contain_text("14:10")
         expect(q.locator("#in-receipt")).to_be_empty()
+        expect(q.locator(".in-next")).to_contain_text("原 12-24 12:34 跟进提醒已结束")
+        expect(q.locator(".in-next")).not_to_contain_text("原 12-24 12:13")
         self.shot("after-new-mail", q)
+        self.button("记录", q)
+        expect(q.locator("dialog")).to_contain_text("收到新来件")
+        self.shot("superseded-reminder", q)
 
     def test_exclude_only_the_attachment_not_the_identical_value_in_the_follow_up(self):
         self.db(self.prepare)
@@ -113,6 +118,8 @@ class DutyDecisions(Browser):
         choice.scroll_into_view_if_needed()
         expect(choice).to_be_in_viewport(ratio=1.0)
         self.assertTrue(p.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        expect(p.locator(".in-diff")).to_contain_text("不用先退回")
+        expect(p.locator(".in-diff")).to_contain_text("不会退信")
         self.shot("two-125")
         self.button("排除 01 附件的 125 kg")
         dialog = p.locator("dialog")

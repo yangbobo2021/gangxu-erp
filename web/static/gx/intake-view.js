@@ -135,10 +135,14 @@ function stageOf({item:d,me}){
   return !d.available.length||d.issues.length?"restricted":"review";
 }
 
+function replacedReminder(event){
+  return event.action==="intake.receive"&&event.before?.state==="waiting"&&event.after?.state!=="waiting"&&event.before.next_check;
+}
 function direction(s,stage){
   const {item:d,me}=s;
   if(!stage)return null;
   const hand=s.events.at(-1);
+  const latest=s.events.findLast(e=>e.action==="intake.receive"||e.action==="intake.wait");
   const wait=cmd("wait","设置跟进提醒","","","time");
   const open=h`<a class="in-button ${stage==="registered"?"in-continue":""}" href="/inquiries/${d.inquiry}">打开询价 ${icon("chevron",15)}</a>`;
   const edit=(title,primary=true)=>cmd("fields",title,"",primary?"primary":"","chevron");
@@ -148,6 +152,7 @@ function direction(s,stage){
       ${d.materials.some(m=>m.status==="pending"&&m.reading?.state==="unknown")?h`<p class="in-amber">自动读取结果不明。请按原件核实，避免重复调用。</p>`:null}
       <h2>${title}</h2>
       ${body}
+      ${latest&&replacedReminder(latest)&&d.pending_count&&d.owner_id===me.id&&!d.schedule?.follow_at?h`<p>收到新来件，原 ${stamp(latest.before.next_check,true)} 跟进提醒已结束。请核对来信，回复期限不变。</p>`:null}
       ${impact?h`<p class="in-outcome">${impact}</p>`:null}
       ${actions?h`<div class="actions">${actions}</div>`:null}
     </div>${reading(d)}
@@ -316,7 +321,7 @@ function analysis(doc){
 function differences(d,editable,brief=false){
   return Object.entries(d.draft.differences||{}).filter(([,g])=>!brief||g.unresolved).map(([k,group])=>h`<section class="${brief?"in-pair":"in-diff"}" aria-label="${label(k)}出处">
     ${brief?null:h`<div class="in-flex"><b>${label(k)}有差异</b><small>${group.unresolved?"等客户澄清":"已有补件，请核对"}</small></div>
-      ${editable?h`<small>只排除指定来源里的数值，不影响其他原件。没有明确依据时请保留，等客户确认。</small>`:null}`}
+      ${editable?h`<small>${group.unresolved?"没有明确依据时请保留，等客户确认。":"可直接核对补件，不用先退回旧值。"}退回只排除指定来源的数值，不会退信。</small>`:null}`}
     ${group.candidates.map(c=>{
       const idx=d.materials.findIndex(x=>x.document===c.document), m=d.materials[idx];
       const key=d.draft.options.indexOf(c);
@@ -437,6 +442,7 @@ export function log(s){
       e.action==="intake.decide"?"记录核对结果":titleOf[e.action];
     return h`<section><div class="in-flex"><b>${e.actor} · ${operation||e.reason}</b><small>${stamp(e.at,true)}</small></div>
       ${operation&&e.action!=="intake.wait"?h`<p>${e.reason}</p>`:null}
+      ${replacedReminder(e)?h`<p>收到新来件，原 ${stamp(e.before.next_check,true)} 跟进提醒已结束。系统检查不会替你回复客户。</p>`:null}
       ${e.action==="intake.wait"?h`<p>跟进原因 · ${e.reason}</p><p>仅设置提醒，未发信。</p>`:null}
       <p>主责 ${e.after.owner}　${e.after.pending?"待接 "+e.after.pending:""}　${e.after.materials.length} 份原件</p>
       ${rows.map(x=>h`<div>${label(x.field)} · ${x.mode==="manual"?"手工核实":"已采用"} ${text(x.field,x.value)} <small>${x.quote}</small></div>`)}
