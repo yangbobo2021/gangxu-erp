@@ -254,6 +254,14 @@ class WorkDecisions(Browser):
         dialog.locator("[name=reason]").fill("确认未含订舱等承诺")
         self.button("预览变化")
         expect(dialog).to_contain_text("835.77")
+        for movement in (
+            "毛重增加 120 kg",
+            "计费重增加 28 kg",
+            "售价减少 32.23 USD",
+            "成本增加 78.40 USD",
+            "预计毛利减少 110.63 USD",
+        ):
+            expect(dialog).to_contain_text(movement)
         self.shot("alternative-editor")
         for word in ("供应商运价", "上版售价", "868.00", "本稿拟有效", "待核实", "付款条件"):
             expect(dialog).to_contain_text(word)
@@ -265,6 +273,8 @@ class WorkDecisions(Browser):
         for term in ("B-29", "内部稿已保存", "未发送", "回执"):
             expect(receipt).to_contain_text(term)
         expect(p.locator("#notice")).to_be_empty()
+        follow = p.locator(".drafts").get_by_role("link", name="核对售价与内部选用")
+        expect(follow).to_be_in_viewport()
         self.shot("versioned-save")
         p.locator('.draft-row[data-code="B-29"]').first.click()
         self.db(lambda: recovery.DecisionRecovery.deliver(self, 256, "12:11"))
@@ -272,6 +282,7 @@ class WorkDecisions(Browser):
         expect(p.locator(".archived-copy")).to_contain_text("不能沿用")
         expect(p.locator(".drafts .customer-copy")).to_contain_text("835.77")
         expect(receipt).to_be_empty()
+        expect(follow).to_have_count(0)
         self.shot("suspended-on-new-letter")
         self.assertEqual(self.db(lambda: row(self.people["lin"], self.uid))["gross_kg"], "245.000")
 

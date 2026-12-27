@@ -217,6 +217,8 @@ dialog .error{scroll-margin-block:24px}
 .transfer-choice p{margin:2px 0;color:#395c55;font-size:14px}
 .transfer-choice small{display:block;margin:6px 0 0}
 .transfer-choice small:not(.field-error){color:#405f59}
+.draft-next{display:flex;align-items:center;flex-wrap:wrap;gap:7px 12px;margin:14px 0}
+.draft-next small{flex:1 1 160px;line-height:1.55;color:#405f59}
 .draft-receipt:not(:empty){margin:12px 0;padding:10px 14px;border-radius:9px;background:#e6f6ee;color:#144c40;line-height:1.55;font-size:14px;overflow-wrap:anywhere}
 .transfer-choice label{margin-top:9px}
 .verify-row{grid-template-columns:minmax(0,1fr) minmax(85px,auto)}

@@ -10,7 +10,8 @@ export const stateText={price:"待定价",hold:"待复核",priced:"内部稿已�
 
 export function reviewLink(s){
   if(!s.review_state)return null;
-  const label={rates:s.q.owner_id===s.me.id?"核对内部售价":"查看核价交回进度",
+  const next=s.drafts?.some(d=>d.current)?"核对售价与内部选用":"核对内部售价";
+  const label={rates:s.q.owner_id===s.me.id?next:"查看核价交回进度",
     returned:"查看送选退回原因",done:"查看选用记录"}[s.review_state]||"回到指定稿办理";
   return h`<a class="review-link" href="/decisions/${s.q.id}">${label}</a>`;
 }

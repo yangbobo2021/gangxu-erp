@@ -261,7 +261,11 @@ function impactDetails(name,impact){
     if(name==="draft.save"){
       if(key==="valid_before"){main.push(["本稿拟有效至（上海）",readable(value)+" 前"]);continue;}
       if(key==="pending"){main.push(["待核实",readable(value)]);continue;}
-      if(key==="prior_sale"&&value==null||key==="delta"&&!Object.keys(value||{}).length)continue;
+      if(key==="prior_sale"&&value==null)continue;
+      if(key==="delta"){
+        if(Object.keys(value||{}).length)main.push(["较上版变化",pricing.changes(value)]);
+        continue;
+      }
       if(key==="customer_text")continue;
     }
     if(name==="inquiry.verify"){
