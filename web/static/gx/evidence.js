@@ -20,16 +20,30 @@ function pendingArticle(s,doc){
   </article>`;
 }
 
+function replyCheck(s){
+  const q=s.q;
+  if(q.owner_id!==s.me.id)return;
+  const sent=s.docs.filter(d=>d.category==="reply");
+  const due=q.promise_due||q.due_at;
+  return h`<div class="hint reply-check">
+    <b>${q.replied_at?"已登记首次回复 · "+stamp(q.replied_at,true):"未登记首次回复"}</b>
+    <span> · ${q.owner} · ${q.replied_at?"承诺反馈":"首次回复"} ${Date.parse(due)<=Date.parse(s.me.at)?"已超时，原定 ":"截止 "}${stamp(due,true)}（上海）</span>
+    <p>${q.replied_at?"请核对回复原件，并按承诺跟进。":sent.length?
+      "我方历史回复 "+sent.length+" 份。请核对原件后再登记，客户来信不算我方回复。":
+      "本票可见原件中未找到历史回复。客户来信不算我方回复。没有凭据请保留未登记，回本票继续内部办理。"}</p>
+    <small>仅供演练，不要联系真实客户。</small>
+    <div class="actions">${!q.replied_at&&sent.length&&s.selectedDoc!==sent[0].id?
+      button("查看我方历史回复","select-doc","primary",sent[0].id):null}
+      ${button("回到本票概览","tab","text","summary")}</div></div>`;
+}
+
 export function evidence(s) {
   const pending=s.pendingSource;
   const isPending=pending&&s.selectedDoc===pending.id;
   const current=isPending?pending:s.docs.find(d=>d.id===s.selectedDoc)||s.docs.at(-1)||pending;
   const canEdit=s.me.sources.some(slot=>slot.name===current?.filename);
   return h`<section class="panel space">
-    ${s.q.owner_id===s.me.id?h`<div class="hint reply-check">
-      <b>${s.q.replied_at?"已登记首次回复 · "+stamp(s.q.replied_at,true):"未登记首次回复"}</b>
-      <p>${s.q.replied_at?"请核对回复原件，并按承诺跟进。":"请先核对本票联系记录。收到客户来信不等于已回复。只有已有真实回复记录时，才能从相应的历史回复原件登记。"}</p>
-      <small>本次练习不对外发送，不要联系真实客户。</small></div>`:null}
+    ${replyCheck(s)}
     <div class="between"><h2>关联原件 · ${s.docs.length}</h2>
     ${freeSlots(s).length?button("关联来件","evidence-form","","mail.link","plus"):null}</div>
     ${current?h`<div class="doc-grid"><nav class="doc-nav">

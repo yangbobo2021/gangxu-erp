@@ -54,8 +54,29 @@ export const stamp=(value,day=false)=>value ? value.slice(day?5:11,16).replace("
 export const button=(label,doIt,cls="",data="",symbol="")=>h`<button type="button" class="${cls}" data-act="${doIt}" data-id="${data}">${symbol?icon(symbol):""}${label}</button>`;
 export const avatar=(person)=>h`<span class="avatar" aria-hidden="true">${person?.slice(-1)}</span>`;
 export const field=(label,name,value="",type="text",extra="")=>h`<label>${label}<input name="${name}" type="${type}" value="${value}" required ${extra}></label>`;
+// Match Text in core.contracts. Do not truncate a pasted condition or count a surrogate pair twice.
+const reasonSize=text=>Array.from(text.trim()).length;
+const limitText=n=>n>240?"超过 "+(n-240)+" 个字，请精简后再预览。":n+" / 240 字";
 export function reasonInput(label,value){
-  return h`<div class="reason-input">${field(label,"reason",value)}${button("展开编辑"+label,"expand-reason","text")}</div>`;
+  return h`<div class="reason-input">${field(label,"reason",value,"text",h`aria-describedby="reason-count"`)}
+    <small id="reason-count">${limitText(reasonSize(value))}</small>
+    ${button("展开编辑"+label,"expand-reason","text")}</div>`;
+}
+document.addEventListener("input",e=>{
+  const counter=e.target.closest(".reason-input")?.querySelector("#reason-count");
+  if(counter){
+    const n=reasonSize(e.target.value);
+    counter.textContent=limitText(n);
+    counter.classList.toggle("late",n>240);
+  }
+});
+export function checkReason(form){
+  const entry=form.querySelector(".reason-input [name=reason]");
+  if(!entry)return true;
+  const n=reasonSize(entry.value);
+  if(n&&n<=240)return true;
+  fieldIssue(entry,n?"最多 240 字，"+limitText(n):"请填写办理依据或原因。");
+  return false;
 }
 export function pick(label,name,options,selected) {
   return h`<label>${label}<select aria-label="${label}" name="${name}">${options.map(([v,s])=>h`<option value="${v}" ${v==selected?"selected":""}>${s}</option>`)}</select></label>`;

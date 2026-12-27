@@ -131,7 +131,7 @@ function receipt(s){
       <p>${d.review&&["offered","accepted"].includes(d.review.state)?d.review.owner+" 负责选稿跟进":d.seller?"由你跟进客户":"对客销售 · "+d.owner}</p>
       ${d.review&&["offered","accepted"].includes(d.review.state)?h`<p>系统检查 ${day(d.review.next_check)}${d.review.level?" · "+d.review.level:""}</p>`:null}</section>
       ${d.seller&&d.state==="selected"&&!d.replied_at?h`<section><b>${d.overdue?"首次回复已到期":"待首次回复"} · ${d.owner}</b>
-        <p>核对草稿，按公司要求完成审批和对客联系。这里只能核对记录。</p></section>`:null}
+        <p>核对草稿和已有回复。演练中不要联系真实客户。</p></section>`:null}
     </div>
     <div class="decision-due">${icon("time",17)} <b>${d.replied_at?"客户回复已登记":"尚未回复客户"}</b>
       <p>${d.due_at?(d.overdue?"原定 ":"")+day(d.due_at)+" 前"+(d.replied_at?"履行承诺":"首次回复"):"暂无待处理回复"} · 上海</p>
@@ -379,7 +379,7 @@ async function proofread(s){
     <p class="preview-purpose">仅供内部校对，请核对总价、服务范围与未定条件。此处不会发送，也不会登记客户已收到回复。</p>
     <pre class="wrap customer-copy">${draft.customer_text}</pre>
     <p>${data.item.owner} 负责${data.item.replied_at?"跟进已登记的回复":"跟进首次回复"}${data.item.due_at?" · "+(data.item.overdue?"原定 ":"截止 ")+day(data.item.due_at)+" 上海":""}。这里仅校对，不改变回复记录。</p>
-    <p>正式对客前还需核实审批、付款条件、具体航班和舱位。请按公司渠道联系客户，演练到内部选用为止。</p>
+    <p>正式对客前还需核实审批、付款条件、具体航班和舱位。演练到内部选用为止，不要联系真实客户。</p>
     <footer>${replyLink(data.item)}${action("返回本票","cancel")}</footer></div>`);
 }
 

@@ -78,13 +78,15 @@ export function header(s,tabs) {
 function salesStep(s){
   const {q,me,party}=s;
   if(!s.intake_id||!party||q.owner_id!==me.id||q.pending||!me.actions.includes("buy.request"))return;
-  const customer=customerTiming(q,me);
-  const lead=(title,note,actions)=>h`<section class="case-step ${customer.late?"case-due":""}" aria-label="本票下一步">
-    ${customer.late?h`<div class="reply-alert" role="status">
-      <div><h2>${customer.kind}已超时 · ${q.owner}，请立即跟进</h2>
-      <p>原定 ${customer.at}（上海）。请先核对联系记录，内部办理不会延长客户期限。</p></div>
+  const task=s.help.find(h=>["offered","accepted"].includes(h.state));
+  const customer=customerTiming(q,me,task?.due_at);
+  const urgent=customer.late||customer.conflict;
+  const lead=(title,note,actions)=>h`<section class="case-step ${urgent?"case-due":""}" aria-label="本票下一步">
+    ${urgent?h`<div class="reply-alert" role="status">
+      <div><h2>${customer.late?customer.kind+"已超时 · "+q.owner+"，请立即跟进":q.owner+"，请先核对"+customer.kind+"，不要等核价"}</h2>
+      <p>${customer.late?"原定 "+customer.at:customer.kind+"截止 "+customer.at+"，核价交回 "+stamp(task.due_at,true)}（上海）。内部办理不会延长客户期限。演练中不要联系真实客户。</p></div>
       ${button("核对客户回复记录","tab","primary","sources","mail")}</div>`:null}
-    <div class="case-scope"><span class="case-label">${customer.late?"内部进度":"本票下一步"}</span><h2>${title}</h2><p>${note}</p></div><div class="actions">${actions}</div></section>`;
+    <div class="case-scope"><span class="case-label">${urgent?"内部进度":"本票下一步"}</span><h2>${title}</h2><p>${note}</p></div><div class="actions">${actions}</div></section>`;
   if(q.holds.some(h=>h.intake))return lead("是否按客户的新来件变更这票询价？","先核对新旧内容。确认前，原值不变，受影响的核价和报价暂停。",
     h`<a class="review-link" href="/inbox/${s.intake_id}">核实这次来件</a>`);
   if(!party.confirmed){
@@ -111,13 +113,12 @@ function salesStep(s){
       note+(groups.length>1?" 资料来自 "+groups.length+" 份原件，请分别核对。":""),
       [...wording,button("查看全部依据","tab",groups.length?"text":"primary","sources")]);
   }
-  const task=s.help.find(h=>["offered","accepted"].includes(h.state));
   if(task){
     if(staleHelp(s,task))return lead("核价依据已变 · 等"+(task.pending||task.owner)+"退回",
       "原委托已不能交回。退回后请按最新条件重新安排，你继续负责对客回复。",
-      button("查看核价进度","tab","primary","compare"));
+      button("查看核价进度","tab",urgent?"":"primary","compare"));
     return lead(task.pending?"等"+task.pending+"接手核价":task.owner+"正在核价",
-      (new Date(task.due_at)<=new Date(me.at)?"核价已到期，请跟进 · ":"核价交回 ")+stamp(task.due_at,true)+"。"+(task.pending?"对方接手前，请你跟进。":s.coverage?.total?"已核 "+s.coverage.done+"/"+s.coverage.total+"，尚未交回。":"")+(customer.late?"":"你仍需在 "+customer.at+" 前"+customer.kind+"。"),button("查看核价进度","tab",customer.late?"":"primary","compare"));
+      (new Date(task.due_at)<=new Date(me.at)?"核价已到期，请跟进 · ":"核价交回 ")+stamp(task.due_at,true)+"。"+(task.pending?"对方接手前，请你跟进。":s.coverage?.total?"已核 "+s.coverage.done+"/"+s.coverage.total+"，尚未交回。":"")+(urgent?"":"你仍需在 "+customer.at+" 前"+customer.kind+"。"),button("查看核价进度","tab",urgent?"":"primary","compare"));
   }
   const returned=s.help[0];
   if(s.can_request&&returned?.state==="returned")return lead("核价已退回 · 请重新安排",

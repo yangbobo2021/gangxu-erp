@@ -214,12 +214,20 @@ const take=(c,mode)=>({field:c.field,mode,value:c.value,document:c.document,sour
 const formData=f=>Object.fromEntries(new FormData(f));
 const when=x=>x+(x.length===16?":00":"")+"+08:00";
 
+function bulkFields(f){
+  return fields.filter(k=>!f.elements[k].closest("details:not([open])")&&f.elements[k].value.trim());
+}
+document.addEventListener("toggle",e=>{
+  if(e.target.matches("#in-edit .in-extra"))reviewProgress();
+},true);
 function reviewProgress(){
   const f=$("#in-edit");
   if(!f)return;
   const checked=fields.filter(k=>f.elements["use_"+k].checked);
   const open=fields.filter(k=>!f.elements[k].value.trim());
   const count=checked.filter(k=>k!=="preference").length;
+  const total=bulkFields(f).length;
+  $(".in-bulk-scope",f).textContent=total?"请逐项核实后再用，将勾选展开的 "+total+" 项。":"请先填写要核实的资料。";
   for(const hint of f.querySelectorAll(".in-check-note")){
     const row=hint.closest(".in-field"),box=$(".in-check input",row);
     const pending=row.dataset.excerpt&&!box.checked&&$(".in-value input",row).value.trim();
@@ -297,7 +305,7 @@ function question(d){
   return h`<section class="in-question"><div class="in-flex"><b>给客户的询问草稿</b>
     ${cmd("copy-question","复制草稿","","in-small")}</div>
     <p tabindex="0" id="in-wording">${questionFor(d)}</p>
-    <small role="status">请先核对。仅供练习，不会发给客户。</small></section>`;
+    <small role="status">仅供演练，不要联系真实客户。系统不会发信。</small></section>`;
 }
 
 function showInput(title,mode,extra,key="",reason=""){
@@ -568,9 +576,9 @@ async function click(action,key){
     case "check-all":{
       const f=$("#in-edit");
       $(".in-inline",f).textContent="";
+      const included=bulkFields(f);
       for(const k of fields){
-        const section=f.elements[k].closest("details");
-        if(!section||section.open)f.elements["use_"+k].checked=Boolean(f.elements[k].value.trim());
+        if(!f.elements[k].closest("details:not([open])"))f.elements["use_"+k].checked=included.includes(k);
       }
       reviewProgress();
       s.dirty=true;s.edits=(s.edits||0)+1;

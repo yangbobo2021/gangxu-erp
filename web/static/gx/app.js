@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
-import {h,$,api,avatar,brand,button,facts,field,icon,modal,notify,clearNotice,roles,stamp,titleOf} from "./ui.js";
+import {h,$,api,avatar,brand,button,facts,field,icon,modal,notify,clearNotice,roles,stamp,titleOf,checkReason} from "./ui.js";
 import {isLate,transferLabel,columns,listing,header,overview,historyItems,form,decoded} from "./inquiry.js";
 
 import {evidence,evidenceForm} from "./evidence.js";
@@ -304,7 +304,8 @@ async function preview(name,data,back=null){
   const p=await api("actions/"+name+"/preview",{data});
   staged={name,body:{key:crypto.randomUUID(),data,ticket:p.ticket},impact:p.impact,back};
   modal("核对 · "+p.title,h`<p class="hint">${p.rule}</p>
-    ${["buy.request","buy.respond"].includes(name)?cooperation.preview(p):impactDetails(name,p.impact)}
+    ${name==="mail.link"?cooperation.proofPreview(s,data.filename):null}
+    ${["buy.request","buy.respond"].includes(name)?cooperation.preview(p,s):impactDetails(name,p.impact)}
     ${data.reason?h`<p>办理原因 · ${data.reason}</p>`:null}
     <footer>${button("返回修改","amend")}${button("确认办理","commit","primary","","check")}</footer>`);
 }
@@ -375,6 +376,7 @@ const onClick={
     const input=button.parentElement.querySelector('input[name="reason"]');
     const expanded=document.createElement("textarea");
     expanded.name=input.name;expanded.required=input.required;
+    expanded.setAttribute("aria-describedby",input.getAttribute("aria-describedby"));
     expanded.value=input.value;expanded.rows=5;
     input.replaceWith(expanded);button.remove();
     expanded.style.height=expanded.scrollHeight+2+"px";
@@ -417,6 +419,7 @@ document.addEventListener("click",async e=>{
 document.addEventListener("submit",async e=>{
   e.preventDefault();
   const f=e.target;
+  if(!checkReason(f))return;
   const submit=f.querySelector("button:not([type=button])");
   if(submit?.disabled)return;
   if(submit)submit.disabled=true;

@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 import {api,h,button,field,reasonInput,pick,roles,stamp,modal,facts,suggestedTime} from "./ui.js";
 
-export function customerTiming(q,me){
+export function customerTiming(q,me,returnAt){
   const due=q.promise_due||q.due_at;
-  return {at:stamp(due,true),kind:q.replied_at?"承诺反馈":"首次回复",late:Date.parse(due)<=Date.parse(me.at)};
+  const late=Date.parse(due)<=Date.parse(me.at);
+  return {at:stamp(due,true),kind:q.replied_at?"承诺反馈":"首次回复",late,
+    conflict:!late&&Date.parse(returnAt)>=Date.parse(due)};
 }
 const steps={accept:"接手核价",decline:"退回请求",return:"交回核价结果",release:"说明原因并退回"};
 const states={accepted:"已接手",offered:"待接",returned:"已退回",done:"已交回"};
@@ -30,7 +32,7 @@ function candidates(s){
   return h`<div class="batch" aria-label="获准的现有运价">
     <strong>${list.some(c=>c.required)?"哪些供应商回价要用于本票？":s.supplements.length?"补充证明适用于这票吗？":"本次未采用的回价"}</strong><small>${list.some(c=>c.required)?"关联后还要核对费用。":""}${s.supplements.length?"补证只说明适用条件，不单独计价。":""}</small>
     ${s.supplements.map(c=>h`<div class="batch-rate supplement">
-      <div><b>${c.code} · 直飞补证待核</b>${supplementScope(c)}<p class="${c.matches?"":"late"}">${supplementText(c)}</p>
+      <div><b>${c.code} · ${c.matches?"直飞补证待核":"直飞证明不适用，原费用另核"}</b>${supplementScope(c)}<p class="${c.matches?"":"late"}">${supplementText(c)}</p>
         <small>${c.subject} · ${stamp(c.received_at,true)}${c.matches?" · 核对后可预览关联":""}</small></div>
       ${button("核对 "+c.code+" 补证","candidate",c.matches?"primary":"",c.filename,"file")}
     </div>`)}
@@ -47,6 +49,15 @@ function candidates(s){
       ${button((c.required?"关联 ":"留档 ")+c.code,"candidate",c.required?"primary":"",c.filename,"file")}
     </div>`)}
   </div>`;
+}
+
+export function proofPreview(s,filename){
+  const c=s.supplements?.find(item=>item.filename===filename);
+  if(!c)return;
+  return h`<div class="proof-choice"><b>${c.code} · ${c.matches?"货量相符，关联后仍须核价":"只作对照，不能用来确认本票直飞"}</b>
+    <p>本票 ${s.q.boxes} 箱 · ${Number(s.q.gross_kg)} kg · ${Number(s.q.volume_cbm)} m³</p>
+    <p>补证 ${c.boxes} 箱 · ${Number(c.kg)} kg · ${Number(c.cbm)} m³</p>
+    <small>关联不会新增费用或预留舱位。</small></div>`;
 }
 
 export function candidate(s,filename){
@@ -111,7 +122,7 @@ function assignment(s,r,actions){
   const ready=s.coverage?.complete;
   const late=Date.parse(r.due_at)<=Date.parse(s.me.at);
   const prior=s.help.find(h=>h.state==="done")?.scope.gross_kg;
-  const customer=customerTiming(q,s.me);
+  const customer=customerTiming(q,s.me,r.due_at);
   const question=offered?(mine?"接手这次核价吗？":"等待"+r.pending+"接手核价"):
     !mine?"等待"+r.owner+"核对运价":ready?s.supplements.some(p=>p.matches)?"费用已核，还要核对直飞证明吗？":"成本都核实了吗，可以交回吗？":"哪些运价能用于这票货？";
   const note=!mine?"接手、核实、交回分别记录。交回后销售才能按本轮结果定价。":
@@ -127,7 +138,8 @@ function assignment(s,r,actions){
     ${mine&&!offered?s.candidates.some(c=>c.required)?button("定位待关联回价","rate-jump","text","link","chevron"):
       ready&&actions.includes("return")?button("定位交回按钮","rate-jump","text","return","chevron"):null:null}
     <p class="rate-deadlines"><b class="${late?"late":""}">${late?"核价已到期 · ":"核价交回 "}${stamp(r.due_at,true)}</b>
-      <span class="${customer.late?"late":""}">${q.owner} · ${customer.kind}${customer.late?"已超时，原定 ":"截止 "}${customer.at}</span></p>
+      <span class="${customer.late||customer.conflict?"late":""}">${q.owner} · ${customer.kind}${customer.late?"已超时，原定 ":"截止 "}${customer.at}${customer.conflict?"，不要等核价交回":""}</span>
+      ${q.owner_id===s.me.id&&(customer.late||customer.conflict)?button("核对客户回复记录","tab","text","sources"):null}</p>
   </div>`;
 }
 
@@ -222,10 +234,13 @@ export function params(s,f){
   const {id,version}=s.help.find(open);
   return ["buy.respond",{id,version,reason,decision}];
 }
-export function preview(p){
+export function preview(p,s){
   const r=p.impact, scope=r.scope||r.before.scope;
+  const customer=customerTiming(s.q,s.me,r.due_at||r.before?.due_at);
   const effect=r.to?"等"+r.to+"接手。接手前仍由"+r.contact_owner+"跟进。":r.checks.length?"按下列结果交回，由"+r.contact_owner+"决定售价。":r.expected?.length?"接手后仍需逐份核价并交回。":"请核对本次办理范围。";
   return h`<p class="preview-purpose">${effect}未回复客户，不联系供应商。</p>
+    ${r.to&&(customer.late||customer.conflict)?h`<p class="hint caution clock-risk"><b>${r.contact_owner}，不要等核价交回。</b>
+      ${customer.kind}${customer.late?"已超时，原定 ":"截止 "}${customer.at}（上海）。请先核对联系记录，或返回修改交回时间。演练中不要联系真实客户。</p>`:null}
     ${r.checks?.length?h`<p>核价人的办理原因会一并交给${r.contact_owner}。请核对费用、运输限制和排除理由。</p>`:null}
     ${r.deferred_proofs?.length?h`<p class="proof-choice"><b>${r.deferred_proofs.map(([code])=>code).join("、")} · 本次不采用未关联的补证</b>。不能承诺直飞。若要核对，请关闭窗口回到本票。</p>`:null}
     ${facts([["本票",scope.reference],["对客主责",r.contact_owner],["核价",r.to||r.effect],

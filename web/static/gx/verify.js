@@ -8,7 +8,11 @@ const format=(key,value)=>["boxes","gross_kg","volume_cbm"].includes(key)?Number
 export function tools(s,m) {
   if(!(s.me.role==="lead"||s.q.owner_id===s.me.id))return null;
   if(m.category==="reply"&&!s.q.replied_at)return button("登记历史回复","verify-form","primary",m.id);
-  if(m.category==="client")return button("逐项核实","verify-form","primary",m.id,"check");
+  if(m.category!=="client")return;
+  const check=s.party&&!s.party.confirmed;
+  return h`${check?h`<p class="hint caution">要确认中转条件或采信客户的更改，先核实联系人有更改权。
+    ${button("先核实客户与付款方","tab","primary","summary")}</p>`:null}
+    ${button("逐项核实","verify-form",check?"":"primary",m.id,"check")}`;
 }
 export async function reviewForm(s,id,group=null){
   const doc=s.docs.find(x=>x.id===id);
@@ -75,7 +79,7 @@ export function reviewData(s,f){
       patch[key]=key==="ready_at"?raw+":00+08:00":key==="boxes"?Number(raw):raw;
     }
   }
-  if(!accept.length&&!reject.length){
+  if(!accept.length&&!reject.length&&!data.resume_pricing){
     if(f.dataset.group==="true"&&f.elements.transfer_policy){
       return fieldIssue(f.elements.transfer_policy,"请先选中转条件，或在下方核对登记值。不确定能否中转时，可选待客户澄清。");
     }

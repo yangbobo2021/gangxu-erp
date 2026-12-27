@@ -118,7 +118,7 @@ export function handoff(s){
     <h1>${title}</h1><p>${note}</p></div>
     ${chose&&seller?h`<section class="after-choice">
       <div><b>${d.overdue?"请立即跟进客户":d.replied_at?"回复记录已登记，请核对后续承诺":"还需首次回复客户"}</b>
-      <p>${routeDuty(d,x)}</p><p>正式审批、付款条件、航班和舱位仍需确认。</p></div>
+      <p>${routeDuty(d,x)}</p><p>正式审批、付款条件、航班和舱位仍需确认。演练中不要联系真实客户。</p></div>
       <div class="next-contact">${action("校对客户版草稿","proofread","primary","","file")}${replyLink(d)}</div></section>`:null}
     ${returned?h`<div class="handoff-instruction"><b>${x.code} 第 ${x.sequence} 版 · ${r.actor} 的说明</b><p>${r.reason}</p></div>`:null}
     ${returned&&seller?saved(s,true):h`

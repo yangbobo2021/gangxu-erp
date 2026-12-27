@@ -181,7 +181,7 @@ function direction(s,stage){
     const time=stamp(d.schedule?.follow_at||d.next_check,true);
     const checkInbox=due&&s.coverage&&!s.coverage.complete;
     const next=checkInbox?"到时间了，先刷新收件记录":"到时间了，先查有无新回复";
-    return tell(due?"需要你跟进":"已安排 "+time+" 跟进",due?next:disputed.length?"还需你向客户问清楚":"留意后续来信",h`
+    return tell(due?"需要你跟进":"已安排 "+time+" 跟进",due?next:disputed.length?"等补充来信，再核对差异":"留意后续来信",h`
       <div data-mail-warning>${mailWarning(s.coverage)}</div>
       ${disputed.length?h`<div class="in-disputes">${differences(d,false,true)}</div>`:null}
       <p>${reason||followUp(d)||"收到补充资料后，请核对原文。"}</p>
@@ -195,7 +195,7 @@ function direction(s,stage){
     const impact=disputed.some(k=>["gross_kg","volume_cbm"].includes(k))?
       "空运计费要比较含包装的重量和按体积折算的重量。用错数字会影响报价。":"箱数会影响运价是否适用，先核实再办理。";
     const ask=questionFor(d);
-    return tell("需要你联系客户",disputed.map(label).join("、")+"不一致，先问清楚",h`
+    return tell("演练 · 不要联系真实客户",disputed.map(label).join("、")+"不一致，先问清楚",h`
       <div class="in-disputes">${differences(d,false,true)}</div>
       <p>${impact}</p><p><b>建议</b>　${followUp(d)}</p>`,
       [ask?h`<span class="in-split">
@@ -406,7 +406,7 @@ function editor(s){
     ${!d.inquiry?h`<p class="in-field-tip">请对照${d.available.length>1?"首封和补件":"来信"}，补齐品名与客户要求。摘录只填入表单，勾选表示你已核实，最后确认才会登记。</p>`:null}
     <div class="in-progress-row" role="status"></div>
     ${d.inquiry?h`<p class="in-change-summary" role="status"></p>`:null}
-    <div class="in-flex in-note"><span>${d.inquiry?"只勾选这次要采用的新值":"一键勾选全部已填项，表示你已逐项核实"}</span>
+    <div class="in-flex in-note"><span class="in-bulk-scope">请逐项核实，只勾选这次要采用的资料。</span>
       ${cmd("check-all","选用有值项","","in-small")}</div>
     ${(update?suggested:keys).map(k=>fieldRow(d,k))}
     ${update?h`<details class="in-extra"><summary>还需改其他资料？查看其余 ${keys.length-suggested.length} 项</summary>
@@ -445,7 +445,9 @@ export function log(s){
       ${replacedReminder(e)?h`<p>收到新来件，原 ${stamp(e.before.next_check,true)} 跟进提醒已结束。系统检查不会替你回复客户。</p>`:null}
       ${e.action==="intake.wait"?h`<p>跟进原因 · ${e.reason}</p><p>仅设置提醒，未发信。</p>`:null}
       <p>主责 ${e.after.owner}　${e.after.pending?"待接 "+e.after.pending:""}　${e.after.materials.length} 份原件</p>
-      ${rows.map(x=>h`<div>${label(x.field)} · ${x.mode==="manual"?"手工核实":"已采用"} ${text(x.field,x.value)} <small>${x.quote}</small></div>`)}
+      ${rows.length?h`<p>原文只作本项依据。其他数值请看各项核对结果。</p>`:null}
+      ${rows.map(x=>h`<div><b>${label(x.field)} · ${x.mode==="manual"?"手工核实":"已采用"} ${text(x.field,x.value)}</b>
+        <small>${sourceName(s.item,x)}原文「${x.quote}」</small></div>`)}
       ${refused.map(x=>h`<div>已排除 ${sourceName(s.item,x)} · ${label(x.field)} ${text(x.field,x.value)}　${x.quote}</div>`)}
       <details><summary>版本 ${e.version} · 查看回执</summary><small>${e.receipt}</small></details></section>`;
   })}</div>`;
