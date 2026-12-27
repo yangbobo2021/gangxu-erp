@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com> -->
 # 港序当前工作
 
-[QR13U · 新人独立办理](QR13U.md) 按 [IR-008](../specs/intents/008-work-decisions.md) 先纳入[界面评审与验收](../reference/usability.md)，再复验三岗。范围止于 1.3。
+[QR13U · 新人独立办理](QR13U.md) 按 [IR-008](../specs/intents/008-work-decisions.md) 先纳入[界面评审与验收](../reference/usability.md)，再复验三岗。产品提交 `1ca162d` 已完成隔离实办与设计复核。风险、未测项与重验入口见原工作单。范围止于 1.3。
 
 ## 1.3 先前体验基线
 
