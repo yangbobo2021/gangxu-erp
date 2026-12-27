@@ -187,10 +187,10 @@ function direction(s,stage){
       ${disputed.length?h`<div class="in-disputes">${differences(d,false,true)}</div>`:null}
       <p>${reason||followUp(d)||"收到补充资料后，请核对原文。"}</p>
       ${due?h`<p class="in-amber">原定 ${time} 跟进。仅凭提醒不能判断客户是否已回复。请核对最新来信，再决定是否继续跟进。</p>`:null}`,
-      [checkInbox?cmd("refresh","刷新收件记录","","primary","sync"):null,
-        questionFor(d)?cmd("question","查看询问内容","",checkInbox?"":"primary","mail"):null,
+      [cmd("refresh",checkInbox?"刷新收件记录":"查看有无新来信","","primary","sync"),
+        questionFor(d)?cmd("question","查看询问内容","","","mail"):null,
         cmd("wait",due?"安排下次跟进":"调整跟进时间","","","time"),d.available.length?edit("先核对已有资料",false):null,action],
-      "系统只检查这票是否办完，没有发信。这里可复制询问内容，演练请勿对外发送。");
+      "仅设置跟进提醒，没有发信。有新来信请核对原件，演练中不要联系真实客户。");
   }
   if(stage==="conflict"){
     const impact=disputed.some(k=>["gross_kg","volume_cbm"].includes(k))?

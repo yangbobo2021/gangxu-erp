@@ -56,7 +56,7 @@ export const avatar=(person)=>h`<span class="avatar" aria-hidden="true">${person
 export const field=(label,name,value="",type="text",extra="")=>h`<label>${label}<input name="${name}" type="${type}" value="${value}" required ${extra}></label>`;
 // Match Text in core.contracts. Do not truncate a pasted condition or count a surrogate pair twice.
 const reasonSize=text=>Array.from(text.trim()).length;
-const limitText=n=>n>240?"超过 "+(n-240)+" 个字，请精简后再预览。":n+" / 240 字";
+const limitText=n=>n+" / 240 字";
 export function reasonInput(label,value){
   return h`<div class="reason-input">${field(label,"reason",value,"text",h`aria-describedby="reason-count"`)}
     <small id="reason-count">${limitText(reasonSize(value))}</small>
@@ -75,7 +75,7 @@ export function checkReason(form){
   if(!entry)return true;
   const n=reasonSize(entry.value);
   if(n&&n<=240)return true;
-  fieldIssue(entry,n?"最多 240 字，"+limitText(n):"请填写办理依据或原因。");
+  fieldIssue(entry,n?"超过 "+(n-240)+" 个字，请精简后再预览。":"请填写办理依据或原因。");
   return false;
 }
 export function pick(label,name,options,selected) {

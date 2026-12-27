@@ -76,7 +76,7 @@ function page(){
       <p>请从本票当前可查的记录中重新核对。</p>
       ${button(source?"查看可用原件":"查看可用稿件","tab","primary",s.tab)}</section>`;
   }
-  const content=s.tab==="drafts"?pricing.drafts(s):s.tab==="compare"?h`${cooperation.handoff(s)}${compare(s,s.compare)}`:s.tab==="sources"?evidence(s):s.tab==="history"?h`${reviewHistory(s)}<section class="panel space"><h2>变更记录</h2>${historyItems(s.events)}</section>`:overview(s);
+  const content=s.tab==="drafts"?pricing.drafts(s):s.tab==="compare"?h`${cooperation.handoff(s)}${compare(s,s.compare)}`:s.tab==="sources"?evidence(s):s.tab==="history"?h`${reviewHistory(s)}<section class="panel space"><h2>变更记录</h2>${historyItems(s.events,true,s.docs)}</section>`:overview(s);
   return h`${header(s,sections())}${desk.writing(s)}${content}`;
 }
 function render(){
@@ -95,7 +95,7 @@ function render(){
     <main id="work" data-inquiry="${q?.id}" data-version="${q?.version}">${me.inbox?h`<a class="in-link" href="/inbox/${q&&s.intake_id?s.intake_id:""}">${icon("back",15)} ${q&&s.intake_id?"查看收件与人工核对":"返回主动收件"}</a>`:null}<div data-live-tasks aria-live="polite">${invitations()}</div><span data-live-note role="status"></span>${page()}</main></div></div>`;
   desk.tray(s);
   clearTimeout(follow);
-  if(s.tasks)follow=setTimeout(watch,3200);
+  if(s.tasks||(me.role==="duty"&&q&&s.intake_id))follow=setTimeout(watch,3200);
 }
 
 function changes(data){
@@ -114,7 +114,7 @@ async function watch(){
     if(!active()||document.hidden)return;
     const data=await api("page",s.q?{inquiry:s.q.id}:{});
     if(!active())return;
-    if(data.me.id!==s.me.id||data.me.role!==s.me.role||!data.tasks||s.q&&!data.q)return window.location.reload();
+    if(data.me.id!==s.me.id||data.me.role!==s.me.role||Boolean(data.tasks)!==Boolean(s.tasks)||s.q&&!data.q)return window.location.reload();
     if(JSON.stringify(s.tasks)!==JSON.stringify(data.tasks)){
       s.tasks=data.tasks;
       root.innerHTML=invitations()||"";

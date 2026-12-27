@@ -31,6 +31,7 @@ export async function reviewForm(s,id,group=null){
     </section>`:null;
   modal(receipt?"登记已有回复":"核实运输要求",h`<form data-review="${op}" data-group="${!!group}" data-link="${id}" data-suggestion="${suggestion}">
    <p class="hint">${q.reference} · ${doc.subject||doc.filename} · ${receipt?"仅记历史，不会发送消息。":"每一项均须由你确认，保留原始证据。"}</p>
+   ${!receipt&&s.docs.length>1?h`<p>这里只核对上面这封来信及附件。其他来信请回「客户原件」逐封核对。遇到不同数值，请先找出客户最终确认的依据。</p>`:null}
    ${doc.thread_notice?h`<p class="hint caution">关联待核 · ${doc.thread_notice}</p>`:null}
    ${group?policy||h`<p class="preview-purpose">核对这份来信中的 ${keys.length} 项。其他已核实的内容不变。</p>`:null}
    <details ${group?"open":""}><summary>核对来件和附件文字</summary><pre class="wrap">${doc.body}</pre>${doc.parts.map(p=>h`<pre class="wrap">${p.text}</pre>`)}</details>

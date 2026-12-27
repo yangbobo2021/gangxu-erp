@@ -81,7 +81,7 @@ function nextStep(s){
     const source=s.pending?.item?"/inbox/"+s.pending.item:"/inquiries/"+d.inquiry+"#sources";
     return h`${needsAnswer(s)?h`<div class="decision-lead">
       <h1>是否采信客户的新来件？</h1>
-      <p>先核对原话和变化。确认前保留原登记值，受影响的报价暂停使用。</p>
+      <p>${s.pending?.item?"先打开补件原件，核对发件人、更改权限和本票原话。":"先核对原话和变化。"}确认前保留原登记值，受影响的报价暂停使用。</p>
     </div>`:null}
     <section class="handoff-warning" aria-label="待核事项">
       <b>${d.owner} 跟进 · ${[...fields].map(k=>columns[k]||k).join("、")}待核</b>
@@ -130,10 +130,11 @@ function receipt(s){
       ${editing?good.filter(o=>o.current).map(o=>h`<p>已保存 ${o.code} 第 ${o.current.sequence} 版</p>`):null}
       <p>${d.review&&["offered","accepted"].includes(d.review.state)?d.review.owner+" 负责选稿跟进":d.seller?"由你跟进客户":"对客销售 · "+d.owner}</p>
       ${d.review&&["offered","accepted"].includes(d.review.state)?h`<p>系统检查 ${day(d.review.next_check)}${d.review.level?" · "+d.review.level:""}</p>`:null}</section>
-      ${d.seller&&d.state==="selected"&&!d.replied_at?h`<section><b>${d.overdue?"首次回复已到期":"待首次回复"} · ${d.owner}</b>
+      ${d.seller&&d.state==="selected"&&!d.replied_at?h`<section><b>${d.overdue?"首次回复期限已到":"待首次回复核对"} · ${d.owner}</b>
         <p>核对草稿和已有回复。演练中不要联系真实客户。</p></section>`:null}
     </div>
-    <div class="decision-due">${icon("time",17)} <b>${d.replied_at?"客户回复已登记":"尚未回复客户"}</b>
+    <div class="decision-due">${icon("time",17)} <b>${d.replied_at?"我方首次回复已登记":"未登记首次回复"}</b>
+      ${!d.replied_at?h`<p>请先查联系记录。若尚未回复客户，由${d.owner}跟进。</p>`:null}
       <p>${d.due_at?(d.overdue?"原定 ":"")+day(d.due_at)+" 前"+(d.replied_at?"履行承诺":"首次回复"):"暂无待处理回复"} · 上海</p>
       ${d.overdue?h`<p class="late">已到期 · ${d.owner} 立即跟进</p>`:null}
       ${d.next_check?h`<p>系统下次检查 ${day(d.next_check)}${d.reminder?" · "+d.reminder:""}</p>`:null}</div>

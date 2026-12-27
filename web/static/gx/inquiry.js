@@ -181,11 +181,27 @@ function historyTitle(e,previous){
     v.purpose&&v.decision==="accepted"&&JSON.stringify(v)!==JSON.stringify(e.before.checks?.[k]));
   return (same?"同次提交 · ":"")+(reused.length?"核价可沿用 "+reused.length+" 项":"更新本票来件资料");
 }
-export function historyItems(events,full=true) {
+function eventSources(e,docs){
+  if(e.action!=="intake.confirm")return h`<p>依据 ${e.source}</p>`;
+  // Only resolve original references already visible on this inquiry.
+  const ids=new Set((e.source||"").split(","));
+  const items=docs.filter(d=>[d.document,d.id,d.sha].some(id=>ids.has(id)));
+  return h`<div class="event-sources">
+    <p>本票可查 ${items.length} 份原件</p>
+    ${items.map(d=>{
+      const used=Object.entries(e.after.checks||{}).filter(([k,v])=>v.document===d.document&&
+        JSON.stringify(e.before.checks?.[k])!==JSON.stringify(v)).map(([k])=>columns[k]).filter(Boolean);
+      return h`<div>${button((d.subject||d.filename)+" · "+stamp(d.received_at,true),"source-go","text",d.id,"file")}
+        ${used.length?h`<small>这次核对 · ${used.join("、")}</small>`:null}</div>`;
+    })}
+    <details><summary>查看原始依据编号</summary><small>${e.source}</small></details>
+  </div>`;
+}
+export function historyItems(events,full=true,docs=[]) {
   return h`<ol class="timeline">${[...events].reverse().map((e,i,rows)=>h`<li>
     <div class="between"><strong>${historyTitle(e,rows[i+1])}</strong><small>${stamp(e.at,true)}</small></div>
     <p>${e.actor} · ${e.reason} · v${e.version}</p>
-    ${full?h`<details><summary>核对变化和回执</summary><p>依据 ${e.source}</p>
+    ${full?h`<details><summary>核对变化和回执</summary>${eventSources(e,docs)}
       ${facts(Object.entries(e.after).filter(([k,v])=>columns[k]&&k!=="id"&&JSON.stringify(v)!==JSON.stringify(e.before[k])).map(([k,v])=>[columns[k],historyValue(k,e.before[k])+" → "+historyValue(k,v)]))}
       <p>回执 ${e.receipt}</p><small>实际记录 ${e.recorded}</small></details>`:null}
   </li>`)}</ol>`;

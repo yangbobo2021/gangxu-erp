@@ -7,6 +7,12 @@ export function customerTiming(q,me,returnAt){
   return {at:stamp(due,true),kind:q.replied_at?"承诺反馈":"首次回复",late,
     conflict:!late&&Date.parse(returnAt)>=Date.parse(due)};
 }
+export function replyMargin(due,returnAt,kind){
+  const gap=Date.parse(due)-Date.parse(returnAt);
+  if(!(gap>0))return "";
+  const left=gap<60000?"不足 1 分钟":gap<120000?"只剩 1 分钟":"约剩 "+Math.floor(gap/60000)+" 分钟";
+  return kind+"截止 "+stamp(due,true)+"（上海），按时交回后"+left+"。";
+}
 const steps={accept:"接手核价",decline:"退回请求",return:"交回核价结果",release:"说明原因并退回"};
 const states={accepted:"已接手",offered:"待接",returned:"已退回",done:"已交回"};
 const open=row=>["accepted","offered"].includes(row.state);
@@ -92,6 +98,7 @@ function progress(s,row){
   return h`<div class="rate-coverage">
     <b>${c.total?"费用已核 "+c.done+"/"+c.total:"范围待核"} · ${row.owner} 负责交回</b>
     <span>${mine?note:c.complete?"核齐待交回":"尚未交回"}</span>
+    ${c.checks.some(v=>v.reconfirm)?h`<span>其中 ${c.checks.filter(v=>v.reconfirm).length} 份沿用上次核价，交回时仍须复核。</span>`:null}
     ${mine?proofNote(s):null}
     ${s.rates.filter(r=>r.eligible&&r.transfer_sources?.length).map(r=>h`<small>
        ${r.code} · ${r.transfer_sources.map(p=>p.verdict).join("、")}。${r.transfer==="全程直飞有据"?"航班和舱位未确认。":"仍可按原价核算，不能承诺直飞。"}</small>`)}
@@ -250,7 +257,8 @@ export function preview(p,s){
   const r=p.impact, scope=r.scope||r.before.scope;
   const customer=customerTiming(s.q,s.me,r.due_at||r.before?.due_at);
   const effect=r.to?"等"+r.to+"接手。接手前仍由"+r.contact_owner+"跟进。":r.checks.length?"按下列结果交回，由"+r.contact_owner+"决定售价。":r.expected?.length?"接手后仍需逐份核价并交回。":"请核对本次办理范围。";
-  return h`<p class="preview-purpose">${effect}未回复客户，不联系供应商。</p>
+  return h`<p class="preview-purpose">${effect}本次不回复客户，不联系供应商。</p>
+    ${r.to&&!customer.late&&!customer.conflict?h`<p>${replyMargin(s.q.promise_due||s.q.due_at,r.due_at,customer.kind)}</p>`:null}
     ${r.to&&(customer.late||customer.conflict)?h`<p class="hint caution clock-risk"><b>${r.contact_owner}，不要等核价交回。</b>
       ${customer.kind}${customer.late?"已超时，原定 ":"截止 "}${customer.at}（上海）。请先核对联系记录，或返回修改交回时间。演练中不要联系真实客户。</p>`:null}
     ${r.checks?.length?h`<p>核价人的办理原因会一并交给${r.contact_owner}。请核对费用、运输限制和排除理由。</p>`:null}

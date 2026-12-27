@@ -23,6 +23,34 @@ class WorkDecisions(Browser):
         intake.configure("SHA-A", enabled=True, model=False)
         clock("12:10", 24, advance=True)
 
+    def test_duty_reading_the_open_inquiry_sees_the_actual_takeover(self):
+        def start():
+            self.office()
+            intake.collect("SHA-A", pair())
+            su, lin = self.people["su"], self.people["lin"]
+            return act(su, "intake.confirm", manual(rows(su)[0], lin))["object"]
+
+        uid = self.db(start)
+        url = self.live_server_url + "/inquiries/" + uid
+        self.login("su")
+        self.p.goto(url)
+        panel = self.p.locator(".detail-title")
+        expect(panel).to_contain_text("待接手")
+        expect(panel.get_by_role("button", name="转交整票")).to_be_visible()
+        lin = self.new_page(1024, 740)
+        self.login("lin", lin)
+        lin.goto(url)
+        self.button("确认接手", lin)
+        lin.get_by_label("办理原因", exact=True).fill("按对客期限跟进")
+        self.confirm(lin)
+        expect(lin.locator(".case-step")).to_be_visible()
+        expect(panel).not_to_contain_text("待接手", timeout=12000)
+        expect(panel.get_by_role("button", name="转交整票")).to_have_count(0)
+        expect(self.p.locator("#work")).to_contain_text("林悦")
+        expect(self.p.locator(".tabs")).not_to_contain_text("采购比选")
+        self.assertEqual(self.db(lambda: row(self.people["lin"], uid))["owner"], "林悦")
+        self.shot("duty-after-takeover")
+
     def test_declined_ticket_is_still_in_the_duty_owners_queue(self):
         def declined():
             self.office()
@@ -217,6 +245,7 @@ class WorkDecisions(Browser):
         expect(area).to_be_focused()
         expect(area).to_have_value(long_text)
         expect(p.locator("dialog [role=alert]").filter(has_text="超过 1 个字")).to_be_in_viewport()
+        expect(p.locator(".reason-input")).to_contain_text("241 / 240 字")
         self.shot("too-long-for-review")
         area.fill(note)
         self.button("预览变化")
@@ -243,8 +272,10 @@ class WorkDecisions(Browser):
             preview = p.locator("dialog")
             expect(preview).to_contain_text(time)
             expect(preview.locator(".clock-risk")).to_have_count(int(conflict))
+            expect(preview).to_contain_text("11:00")
+            if not conflict:
+                expect(preview).to_contain_text("只剩 1 分钟")
             if conflict:
-                expect(preview).to_contain_text("11:00")
                 expect(preview).to_contain_text("不要等核价")
             self.shot("clock-confirm-" + time.replace(":", ""))
             if time != "11:10":

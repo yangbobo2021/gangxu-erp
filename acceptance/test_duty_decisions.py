@@ -38,6 +38,8 @@ class DutyDecisions(Browser):
         self.shot("ask")
         self.confirm()
         expect(lead).to_contain_text("已安排")
+        expect(lead).to_contain_text("有新来信")
+        expect(lead.locator(".primary")).not_to_have_text("查看询问内容")
         expect(lead).to_contain_text("没有发信")
         p.close()
 
@@ -169,6 +171,7 @@ class DutyDecisions(Browser):
         expect(p.locator(".in-bulk-scope")).to_contain_text("8 项")
         expect(p.locator(".in-bulk-scope")).to_contain_text("逐项核实")
         self.button("选用有值项")
+        expect(p.locator(".in-progress-row")).to_contain_text("核价可用 0 项")
         service = p.get_by_label("服务范围", exact=True)
         service.fill("机场到仓库")
         self.button("预览登记")
@@ -223,6 +226,17 @@ class DutyDecisions(Browser):
         expect(history.locator("li").first).to_contain_text("同次提交 · 核价可沿用 7 项")
         expect(history.locator("li").last).to_contain_text("登记本票询价")
         self.shot("one-registration")
+        entry = history.locator("li").first
+        entry.locator("summary").first.click()
+        expect(entry.locator(".event-sources")).to_contain_text("2 份原件")
+        expect(entry.locator(".event-sources")).to_contain_text("LC-184")
+        expect(entry.locator(".event-sources")).to_contain_text("毛重")
+        self.shot("history-mail-names")
+        sources = entry.locator(".event-sources").get_by_role("button")
+        expect(sources).to_have_count(2)
+        sources.filter(has_text="询价 LC-184").click()
+        expect(p.locator("article.original > h3")).to_have_text("询价 LC-184")
+        expect(p.locator(".doc-nav button").first).to_have_class("chosen")
 
     def test_excerpt_keeps_the_row_and_the_explicit_check_together(self):
         self.db(self.prepare)

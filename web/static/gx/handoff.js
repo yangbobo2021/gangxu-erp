@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 // All business effects are signed by the existing action preview. This module presents the choice.
+import {replyMargin} from "./coordination.js";
 import {h,field,icon,modal,stamp,shanghai} from "./ui.js";
 
 export const action=(label,key,cls="",id="",symbol="")=>h`<button type="button" class="${cls}" data-choice="${key}" data-value="${id}">${symbol?icon(symbol,16):null}${label}</button>`;
@@ -105,7 +106,7 @@ export function handoff(s){
     returned?r.actor+" · "+r.outcome:stale?"这次送选需要重新核对":
     seller?(pending?"等待"+who+"接手":who+"正在选稿"):
     pending?r.requester+"请你判断"+name:"是否选用"+name+"？";
-  const customer=(d.replied_at?"已登记首次回复，":"尚未回复客户，")+(seller?"你":d.owner)+
+  const customer=(d.replied_at?"已登记首次回复，":"未登记首次回复，请先核对联系记录。若尚未回复客户，")+(seller?"你":d.owner)+
     (d.due_at?(d.overdue?"需立即跟进，原定 ":"仍需在 ")+day(d.due_at)+(d.overdue?"":" 前")+(d.replied_at?"反馈方案。":"首次回复。"):"继续跟进客户。");
   const note=finished?(chose?"只在公司内部生效。本次操作没有发信或订舱。":"已保留当时结果，当前不能沿用。")+customer:
     returned?"未选用。"+customer:stale?r.issue:
@@ -117,8 +118,9 @@ export function handoff(s){
     <div class="decision-kicker">${icon(finished||returned?"check":"time",16)} ${stampText}</div>
     <h1>${title}</h1><p>${note}</p></div>
     ${chose&&seller?h`<section class="after-choice">
-      <div><b>${d.overdue?"请立即跟进客户":d.replied_at?"回复记录已登记，请核对后续承诺":"还需首次回复客户"}</b>
-      <p>${routeDuty(d,x)}</p><p>正式审批、付款条件、航班和舱位仍需确认。演练中不要联系真实客户。</p></div>
+      <div><b>${d.replied_at?"回复记录已登记，请核对后续承诺":d.overdue?"请立即核对首次回复记录":"首次回复待核对"}</b>
+      <p>${routeDuty(d,x)}</p><p>正式审批、付款条件、航班和舱位仍需确认。演练中不要联系真实客户。</p>
+      <small>发现错误请停用这份稿，由${d.owner}核对客户原件和选用版本。</small></div>
       <div class="next-contact">${action("校对客户版草稿","proofread","primary","","file")}${replyLink(d)}</div></section>`:null}
     ${returned?h`<div class="handoff-instruction"><b>${x.code} 第 ${x.sequence} 版 · ${r.actor} 的说明</b><p>${r.reason}</p></div>`:null}
     ${returned&&seller?saved(s,true):h`
@@ -186,7 +188,7 @@ export function request(s,key,o,values={}){
         ${people.length>1?h`<option value="">选择一位同事</option>`:null}
         ${people.map(m=>h`<option value="${m.id}" ${String(m.id)===values.to?"selected":""}>${m.name}</option>`)}</select></label>
       ${field("交回时间 · 上海","due_at",due,"datetime-local",h`min="${shanghai(Date.parse(s.at)+60000)}" max="${shanghai(end)}"`)}</div>
-      <small>最晚可选 ${day(draft.latest_due)}。接手前仍由你负责。</small>
+      <small>最晚可选 ${day(draft.latest_due)}。接手前仍由你负责。${d.due_at?(d.replied_at?'承诺反馈':'首次回复')+'截止 '+day(d.due_at)+'。':''}</small>
       ${reasonField("给选用人的说明",values.reason??"请按本轮核价和客户要求核对 "+draft.code+"，仅在内部选用或说明原因退回。")}`:
       reasonField(text+"原因",values.reason)}
     <footer>${cancel()}<button type="submit" class="primary">预览${text} ${icon("chevron",16)}</button></footer></form>`);
@@ -202,8 +204,9 @@ export function submitRequest(s,form){
     to:Number(v.to),due_at:v.due_at+":00+08:00",reason:v.reason.trim()};
   return ["draft.submit",data,"核对送选范围",i=>h`${ticketLine(d,i.scope)}${draftSummary(o,i.scope,false,false)}
     <p><b>${i.reviewer} · ${day(i.due_at)} 前交回</b></p>
+    <p>${replyMargin(d.due_at,i.due_at,d.replied_at?'承诺反馈':'首次回复')}</p>
     <p>客户原话 · ${d.preference}　${routeDuty(d,i.scope)}</p>${comparison(d,i.scope)}
-    <p>你的说明 · ${data.reason}</p><p>只发送内部邀请。接手前由你跟进，对客主责仍为 ${i.contact_owner}。</p>
+    <p>你的说明 · ${data.reason}</p><p>只发送内部邀请。接手前由你跟进，对客主责仍为 ${i.contact_owner}。本次不转交客户。</p>
     <footer>${back()}${confirm("确认送选")}</footer>`];
 }
 

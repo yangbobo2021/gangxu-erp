@@ -142,9 +142,11 @@ async function refresh(id,receipt=null,keep=false){
     notify(data.coverage&&!data.coverage.complete?"已保留本次输入。尚未核实全部新信，请先核对邮箱。":"本次收件记录没有变化，已保留输入。");
     return;
   }
+  const unchanged=keep&&id&&data.item?.id===id&&snapshot(data)===s.signature;
   if(s.receipt&&!receipt)clearNotice();
   s.receipt=receipt;
   apply(data,true);
+  if(unchanged)notify(data.coverage&&!data.coverage.complete?"收件记录未变，尚未核实全部新信，请先核对邮箱。":"已刷新。当前收件记录没有变化。");
   if(prior){reconcileInputs(before,prior);reviewProgress();}
 }
 
@@ -238,7 +240,7 @@ function reviewProgress(){
   $(".in-progress-row",f).textContent="已勾选 "+checked.length+" 项"+
     (!s.item.inquiry&&open.length?" · 待填 "+open.map(label).join("、"):"")+
     (s.item.inquiry&&!checked.length?" · 只存原件，不改登记值":
-      f.elements.reuse.checked?" · 核价可用 "+count+" 项":" · 核价前仍须复核");
+      f.elements.reuse.checked?" · 核价可用 "+count+" 项":" · 核价可用 0 项，仍须复核");
   const change=$(".in-change-summary",f);
   if(change){
     const d=s.item;
@@ -372,7 +374,7 @@ async function preview(name,data,back){
     ${p.outstanding?.includes("pricing")?h`<p class="in-amber">仅关联不会恢复核价。请取得较新的明确许可，在原件中逐项核实。</p>`:null}
     ${data.evidence?h`<p>核结凭据 · ${data.evidence}</p>`:null}
     <p>${name==="intake.wait"?"内部跟进说明":"办理依据"} · ${data.reason}</p><small>${p.effect||"只变更所选事项，未确认前不会生效。"}</small>
-    ${review?h`<p class="in-final"><b>${invitation||(changes.length?"将勾选的新值写入 ":"只保存原件，不改登记内容 · ")+p.reference}</b> · 未回复客户</p>`:null}
+    ${review?h`<p class="in-final"><b>${invitation||(changes.length?"将勾选的新值写入 ":"只保存原件，不改登记内容 · ")+p.reference}</b> · 本次不会回复客户</p>`:null}
     <footer>${cmd("return","返回编辑")}${cmd("confirm","确认办理","","primary","check")}</footer>
   </div>`);
 }
