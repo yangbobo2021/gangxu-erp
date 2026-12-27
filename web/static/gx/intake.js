@@ -379,11 +379,6 @@ async function preview(name,data,back){
   </div>`);
 }
 
-function commitButton(actionId){
-  if(actionId==="intake.wait")return "已设置跟进提醒，未发信";
-  return actionId.startsWith("inquiry.")?"交接已记录":"本次办理已保存";
-}
-
 async function commit(){
   if(!staged)return;
   const proposal=staged;
@@ -398,9 +393,10 @@ async function commit(){
     if(id)history.replaceState({},"","/inbox/"+id);
   }
   s.mode=mobile()?"top":s.mode;
+  // The in-page receipt is the success message. A second overlay obscures the next action.
+  clearNotice();
   await refresh(id,{id:result.receipt,title:name==="intake.wait"?"已设工作台提醒，未发信":title});
   if(mobile())window.scrollTo(0,0);
-  notify(s.item?.reference?s.item.reference+" · "+commitButton(name):commitButton(name));
 }
 
 export async function submit(f,submitter){

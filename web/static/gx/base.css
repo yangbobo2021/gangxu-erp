@@ -44,6 +44,12 @@ button.text:hover,.icon-button:hover{background:var(--mint);color:var(--sea)}
 .actions,.heading{flex-wrap:wrap}
 .between,.page-title,.toolbar,.top,dialog header{justify-content:space-between}
 .brand{display:flex;font-size:22px;letter-spacing:.06em;color:white;font-weight:650}
+.brand b{font:inherit}
+.brand small{display:none}
+@media(max-width:920px){
+  :is(.in-bar,.rail,.decision-top) .brand b{line-height:1.12;white-space:nowrap}
+  :is(.in-bar,.rail,.decision-top) .brand small{display:block;color:#d5eddd;font-size:12px;font-weight:500;letter-spacing:.12em;text-align:center;margin-top:2px}
+}
 .brand span{font-size:10px;color:#9bbfba;letter-spacing:.13em;font-weight:600}
 .login{min-height:100dvh;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(400px,1fr);background:white}
 .intro{padding:clamp(36px,5vw,96px);color:white;background:radial-gradient(ellipse at top left,#226056,transparent 72%),var(--deep);display:flex;flex-direction:column;justify-content:space-between;gap:50px}

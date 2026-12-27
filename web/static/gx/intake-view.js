@@ -26,7 +26,7 @@ export function mailWarning(c){
   if(!c||c.complete)return null;
   const last=c.observed_at?"上次核对邮箱 "+stamp(c.observed_at,true)+"。":"还没有核对过邮箱。";
   const gap=c.gaps?.length?"仍有 "+c.gaps.length+" 封没有收到原件。":"可能还有新信未同步。";
-  return h`<p class="in-amber">${last}${gap}这里不能判断客户是否已回复。${c.enabled?"请刷新收件记录，仍未同步时核对原邮箱。":"请联系值班人核对原邮箱。"}</p>`;
+  return h`<p class="in-amber">${last}${gap}这里不能判断客户是否已回复。${c.enabled?"请刷新收件记录，仍未同步时只核对演练邮箱。":"请由值班人核对演练邮箱。"}</p>`;
 }
 
 export function coverage(c){

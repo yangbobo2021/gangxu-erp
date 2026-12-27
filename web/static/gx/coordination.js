@@ -1,6 +1,11 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 import {api,h,button,field,reasonInput,pick,roles,stamp,modal,facts,suggestedTime} from "./ui.js";
 
+// A missing itemised amount says nothing about inclusion in a bundled price.
+export function rateIssue(label){
+  return label==="缺安检费"?"缺安检费明细，是否已含待核":label;
+}
+
 export function customerTiming(q,me,returnAt){
   const due=q.promise_due||q.due_at;
   const late=Date.parse(due)<=Date.parse(me.at);
@@ -46,7 +51,7 @@ function candidates(s){
       <div><b>${c.supplier} · ${c.code}</b>
         ${c.required?h`<p>${c.transfer_pending||c.transfer} · ${c.days?c.days+" 天":"时效待核"} · ${stamp(c.valid_before,true)} 前接受运价</p>
           <small>每计费公斤 USD ${c.per_kg}，安检费 USD ${c.security} / 票</small>`:
-          h`<p class="late">未列入 · ${c.issues[0]||"适用范围待核"}</p>${c.issues.length>1?h`<details><summary>查看其余 ${c.issues.length-1} 项原因</summary><p>${c.issues.slice(1).join("、")}</p></details>`:null}`}
+          h`<p class="late">未列入 · ${rateIssue(c.issues[0])||"适用范围待核"}</p>${c.issues.length>1?h`<details><summary>查看其余 ${c.issues.length-1} 项原因</summary><p>${c.issues.slice(1).map(rateIssue).join("、")}</p></details>`:null}`}
         <details><summary>核对供应商原件 · ${c.filename}</summary>
           <b>${c.subject}</b><p>${c.sender} · ${stamp(c.received_at,true)}</p>
           <pre class="wrap">${c.terms}</pre><small>SHA-256　${c.sha}</small>
@@ -76,7 +81,7 @@ export function candidate(s,filename){
     <div class="billing-note">
       ${proof?supplementScope(c):c.required?h`<b>运价原信 · ${c.transfer} · 预计 ${c.days} 天</b>
         <p>每计费公斤 USD ${c.per_kg}，安检费每票 USD ${c.security}。需在上海时间 ${stamp(c.valid_before,true)} 前接受运价。</p>
-        <small>时效是预计天数，不能据此认定直飞或已留舱。</small>`:h`<p>未列入 · ${c.issues.join("、")}</p>`}
+        <small>时效是预计天数，不能据此认定直飞或已留舱。</small>`:h`<p>未列入 · ${c.issues.map(rateIssue).join("、")}</p>`}
     </div>
     <p>${c.subject} · ${c.sender}</p><pre class="wrap">${c.terms}</pre>
     <p class="hint">${proof?supplementText(c)+" 关联补证会重核适用范围，原核价可能失效。不新增费用。":
@@ -106,7 +111,7 @@ function progress(s,row){
     ${mine&&(c.missing.length||c.pending.length)?h`<span class="alt-source">也可另选已有原件 ${button("关联待核原件","evidence-form","text","mail.link","file")}</span>`:null}
     ${mine?waiting.map(r=>button("核对 "+r.code,"inspect-rate","",r.link,"chevron")):null}
     ${c.checks.map(v=>h`<small>${v.code} · USD ${v.cost} / 票 · ${v.reconfirm?"交回时需复核本人原回执":"本轮已核"}</small>`)}
-    ${excluded.map(r=>h`<details><summary>${r.code} 未列入 · ${r.issues[0]}</summary>${r.issues.slice(1).join("、")}</details>`)}
+    ${excluded.map(r=>h`<details><summary>${r.code} 未列入 · ${rateIssue(r.issues[0])}</summary>${r.issues.slice(1).map(rateIssue).join("、")}</details>`)}
   </div>`;
 }
 
@@ -145,7 +150,7 @@ function assignment(s,r,actions){
     ${mine&&!offered?s.candidates.some(c=>c.required)?button("定位待关联回价","rate-jump","text","link","chevron"):
       ready&&actions.includes("return")?button("定位交回按钮","rate-jump","text","return","chevron"):null:null}
     <p class="rate-deadlines"><b class="${late?"late":""}">${late?"核价已到期 · ":"核价交回 "}${stamp(r.due_at,true)}</b>
-      <span class="${customer.late||customer.conflict?"late":""}">${q.owner} · ${customer.kind}${customer.late?"已超时，原定 ":"截止 "}${customer.at}${customer.conflict?"，不要等核价交回":""}</span>
+      <span class="${customer.late||customer.conflict?"late":""}">${q.owner}${q.owner_id===s.me.id?"":"负责对客"} · ${customer.kind}${customer.late?"已超时，原定 ":"截止 "}${customer.at}${customer.conflict&&q.owner_id===s.me.id?"，不要等核价交回":""}</span>
       ${q.owner_id===s.me.id&&(customer.late||customer.conflict)?button("核对客户回复记录","tab","text","sources"):null}</p>
   </div>`;
 }
@@ -212,7 +217,7 @@ function handbackReason(s,excluded){
   const note=pending.length?"本轮未采用待核补证，不能承诺直飞。":"本轮按已有依据核价。";
   const omissions=excluded.map(r=>{
     const issue=r.issues[0]||"适用范围待核";
-    const why=r.security===null?[...new Set([issue,"缺安检费"])].join("、"):issue;
+    const why=[...new Set(r.security===null?[issue,"缺安检费"]:[issue])].map(rateIssue).join("、");
     return r.code+" 未列入，"+why+"。";
   }).join("");
   return note.length+omissions.length<=100?note+omissions:note+"另有 "+excluded.length+" 份回价未列入，请核对排除理由。";
@@ -229,7 +234,7 @@ function handbackInfo(s,excluded){
       return proofs.length?h`<p class="proof-choice">${r.code} · ${proofs.join("。")}</p>`:null;
     })}
     ${excluded.length?h`<details><summary>核对 ${excluded.length} 份未列入的回价</summary>
-      ${excluded.map(r=>h`<p>${r.code} · ${r.issues.join("、")||"适用范围待核"}</p>`)}
+      ${excluded.map(r=>h`<p>${r.code} · ${r.issues.map(rateIssue).join("、")||"适用范围待核"}</p>`)}
       <small>销售只能看到你写进说明的排除理由，未关联的原邮件不会随说明转交。</small>
     </details>`:null}`;
 }

@@ -313,6 +313,8 @@ class WorkDecisions(Browser):
         expect(p.locator(".rate-decision")).to_contain_text("周明", timeout=10000)
         expect(p.locator(".rate-deadlines")).to_contain_text("不要等核价")
         self.shot("clock-risk-accepted", other)
+        expect(other.locator(".rate-deadlines")).to_contain_text("林悦负责对客")
+        expect(other.locator(".rate-deadlines")).not_to_contain_text("不要等核价")
         self.button("询价概览")
         self.db(lambda: clock("11:00", advance=True))
         expect(step).to_contain_text("首次回复已超时", timeout=10000)

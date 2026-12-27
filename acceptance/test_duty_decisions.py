@@ -143,6 +143,18 @@ class DutyDecisions(Browser):
         expect(p.locator(".in-diff")).to_contain_text("已排除")
         expect(p.get_by_label("毛重", exact=True)).to_have_value("125")
         self.shot("second-source-kept")
+        # The first tap must be safe before any timed notice has had time to fade.
+        controls = p.locator(".in-bottom button")
+        expect(controls).to_have_count(2)
+        for control in controls.all():
+            expect(control).to_be_in_viewport(ratio=1)
+            self.assertFalse(
+                control.evaluate("""el => {
+                    const a = el.getBoundingClientRect();
+                    const b = document.querySelector("#notice").getBoundingClientRect();
+                    return a.top < b.bottom && a.bottom > b.top && a.left < b.right && a.right > b.left;
+                }""")
+            )
         self.assertFalse(self.db(lambda: Inquiry.objects.filter(team_id="SHA-A").exists()))
 
     def test_all_eight_fields_visible_and_independent_from_permission_to_reuse(self):

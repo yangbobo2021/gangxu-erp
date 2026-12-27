@@ -119,6 +119,8 @@ class ProofDecision(TwoDesks):
         for term in ("C-03", "服务范围不同", "缺安检费"):
             self.assertIn(term, reason)
         self.assertNotIn("MR-C.eml", reason)
+        self.assertIn("缺安检费明细", reason)
+        self.assertIn("是否已含待核", reason)
         amounts = (
             "632.50",
             "706.00",

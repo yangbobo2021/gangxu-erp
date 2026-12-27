@@ -18,6 +18,9 @@ class WorkLayout(Browser):
             p.locator("html").evaluate("el=>el.style.fontSize='125%'")
             self.shot(f"{name}-{width}")
             self.assertIn(role, p.locator(".profile").first.inner_text())
+            if width <= 390:
+                badge = p.get_by_text("演练", exact=True).first
+                expect(badge).to_be_in_viewport(ratio=1)
             for item in p.locator(".tabs button,.profile button,[data-in=mode],.top .launch").all():
                 if not item.is_visible():
                     continue

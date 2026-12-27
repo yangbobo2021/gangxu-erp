@@ -40,7 +40,7 @@ const icons={
 };
 export const usageText=u=>Number.isInteger(u?.tokens)?u.tokens+" tokens":"用量待核";
 export const icon=(name,size=18)=>h`<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round"><path d="${icons[name]}"/></svg>`;
-export const brand=()=>h`<span class="brand"><img src="/assets/gx/mark.svg" width="36" height="36" alt="">港序 <span>GANGXU</span></span>`;
+export const brand=()=>h`<span class="brand"><img src="/assets/gx/mark.svg" width="36" height="36" alt=""><b>港序<small>演练</small></b> <span>GANGXU</span></span>`;
 // Business timestamps are supplied in Shanghai time, independent of the device zone.
 export function shanghai(ms){
   return new Date(ms+8*3600000).toISOString().slice(0,16);

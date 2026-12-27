@@ -3,7 +3,7 @@
 import {h,button,facts,icon,stamp,reasonInput} from "./ui.js";
 import {transferLabel} from "./inquiry.js";
 import {reviewLink,routeDuty} from "./handoff.js";
-import {proofNote} from "./coordination.js";
+import {proofNote,rateIssue} from "./coordination.js";
 const groups={"cost":"总成本","days":"时效"};
 const amount=v=>v==null?"—":"$"+v;
 export const standard={title:"供应商比选",columns:["code","cost","days","transfer","status"],scope:"all",sort:"cost",
@@ -30,7 +30,7 @@ function cell(key,r){
     case "cost":return h`<strong>${amount(r.cost)}</strong>`;
     case "days":return r.days==null?"—":r.days+" 天";
     case "status":return h`<span class="flag ${r.eligible?"":"amber"}">${status(r)}</span>`;
-    case "issues":return r.issues.join("、")||"—";
+    case "issues":return r.issues.map(rateIssue).join("、")||"—";
     default:return typeof r[key]==="boolean"?(r[key]?"是":"否"):r[key]??"—";
   }
 }
@@ -72,7 +72,7 @@ function costs(s,r){
     <div class="between"><h2>${r.supplier} · ${r.code}</h2>${icon("stack")}</div>
     <small>正在查看 ${s.q.reference} · 毛重 ${Number(s.q.gross_kg)} kg · 货好 ${stamp(s.q.ready_at,true)} 上海</small>
     ${mine?proofNote(s,r):null}
-    ${r.eligible?h`<div class="price"><small>采购总成本 · USD / 票</small><strong>${r.cost}</strong></div>`:h`<p class="hint caution">${r.issues.join("、")}</p>`}
+    ${r.eligible?h`<div class="price"><small>采购总成本 · USD / 票</small><strong>${r.cost}</strong></div>`:h`<p class="hint caution">${r.issues.map(rateIssue).join("、")}</p>`}
     ${weightNote(s.billing?.[r.link])}
     ${facts([["服务",r.scope],["中转核对",r.transfer],["计费重",r.chargeable?r.chargeable+" kg":null],
      ["空运费",r.freight?amount(r.per_kg)+" × "+r.chargeable+" = "+amount(r.freight):null],["安检费",r.security?amount(r.security)+" / 票":"—"],
