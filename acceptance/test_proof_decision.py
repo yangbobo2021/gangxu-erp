@@ -90,8 +90,11 @@ class ProofDecision(TwoDesks):
         self.button("交回核价结果", p)
         expect(p.locator("dialog")).to_contain_text("不采用")
         reason = p.get_by_label("办理原因", exact=True).input_value()
-        for term in ("245 kg", "A-71", "B-29", "不能承诺直飞"):
-            self.assertIn(term, reason)
+        summary = p.locator("dialog .return-facts")
+        for term in ("245 kg", "A-71", "B-29"):
+            expect(summary).to_contain_text(term)
+        expect(summary).not_to_contain_text("全程直飞有据")
+        self.assertIn("不能承诺直飞", reason)
         self.assertNotIn("全程直飞有据", reason)
         self.button("预览变化", p)
         for term in ("B-29", "不能承诺直飞", "林悦"):
@@ -112,20 +115,35 @@ class ProofDecision(TwoDesks):
         self.both_checked()
         self.button("交回核价结果", p)
         reason = p.get_by_label("办理原因", exact=True).input_value()
-        self.assertLessEqual(len(reason), 240)
-        for term in (
-            "C-03",
-            "服务范围不同",
-            "缺安检费",
+        self.assertLessEqual(len(reason), 100)
+        for term in ("C-03", "服务范围不同", "缺安检费"):
+            self.assertIn(term, reason)
+        self.assertNotIn("MR-C.eml", reason)
+        amounts = (
             "632.50",
             "706.00",
             "计费重 245 kg",
             "含安检费 USD 20.00",
             "12-28 18:00",
-        ):
-            self.assertIn(term, reason)
+        )
+        facts = p.locator("dialog .return-facts")
+        for amount in amounts:
+            expect(facts).to_contain_text(amount)
+            self.assertNotIn(amount, reason)
+        expect(facts.locator("input,textarea,[contenteditable]")).to_have_count(0)
+        before = facts.inner_text()
+        expect(p.locator("dialog .reason-full")).to_have_text(reason)
+        self.shot("return-separated", p)
+        reason = reason + " 请销售留意直达优先。"
+        p.get_by_label("办理原因", exact=True).fill(reason)
+        expect(p.locator("dialog .reason-full")).to_have_text(reason)
+        self.assertEqual(facts.inner_text(), before)
+        p.locator("dialog .reason-input").scroll_into_view_if_needed()
+        expect(p.locator("dialog .reason-full")).to_be_in_viewport()
+        self.shot("return-full-note", p)
         self.button("预览变化", p)
         confirm = p.locator("dialog")
+        self.assertEqual(facts.inner_text(), before)
         expect(confirm).to_contain_text("核价人")
         expect(confirm).to_contain_text(reason)
         self.shot("excluded-paid-scope", p)
@@ -137,6 +155,9 @@ class ProofDecision(TwoDesks):
         status.get_by_text("核价人交回说明", exact=True).click()
         expect(status).to_contain_text("缺安检费")
         expect(status.get_by_text(reason, exact=True)).to_be_visible()
+        expect(status.locator(".return-facts")).to_have_text(before)
+        for amount in amounts:
+            expect(status.locator(".return-facts")).to_contain_text(amount)
         expect(sales.locator(".decision-main")).not_to_contain_text("C-03")
         self.shot("excluded-in-handback", sales)
         sales.goto(self.compare)
@@ -185,10 +206,14 @@ class ProofDecision(TwoDesks):
         self.shot("no-jump-after-return", p)
         self.button("交回核价结果", p)
         reason = p.get_by_label("办理原因", exact=True).input_value()
-        for term in ("245 kg", "632.50", "706.00", "全程直飞有据", "预计 2 天", "舱位未确认"):
-            self.assertIn(term, reason)
+        terms = ("245 kg", "632.50", "706.00", "全程直飞有据", "预计 2 天", "舱位未确认")
+        for term in terms:
+            expect(p.locator("dialog .return-facts")).to_contain_text(term)
+            self.assertNotIn(term, reason)
         self.button("预览变化", p)
         expect(p.locator("dialog")).to_contain_text(reason)
+        for term in terms:
+            expect(p.locator("dialog .return-facts")).to_contain_text(term)
         self.shot("handback-scope", p)
         self.button("确认办理", p)
         expect(p.locator(".help-row").first).to_contain_text("已交回")
@@ -198,6 +223,10 @@ class ProofDecision(TwoDesks):
         expect(main).not_to_contain_text("本轮依据未证实直飞")
         expect(main).to_contain_text("706.00")
         self.shot("with-proof-sales")
+        self.button("查看核价回执")
+        for term in terms:
+            expect(self.p.locator("dialog .return-facts")).to_contain_text(term)
+        self.p.keyboard.press("Escape")
         self.save("B-29", "乙", "832.12")
         self.p.goto(self.live_server_url + "/inquiries/" + self.uid + "#drafts")
         drafts = self.p.locator(".drafts")

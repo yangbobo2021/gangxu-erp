@@ -381,6 +381,7 @@ const onClick={
     expanded.name=input.name;expanded.required=input.required;
     expanded.setAttribute("aria-describedby",input.getAttribute("aria-describedby"));
     expanded.value=input.value;expanded.rows=5;
+    button.parentElement.querySelector(".reason-preview")?.remove();
     input.replaceWith(expanded);button.remove();
     expanded.style.height=expanded.scrollHeight+2+"px";
     expanded.setSelectionRange(0,0);expanded.focus();expanded.scrollTop=0;

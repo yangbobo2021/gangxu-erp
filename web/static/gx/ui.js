@@ -57,8 +57,9 @@ export const field=(label,name,value="",type="text",extra="")=>h`<label>${label}
 // Match Text in core.contracts. Do not truncate a pasted condition or count a surrogate pair twice.
 const reasonSize=text=>Array.from(text.trim()).length;
 const limitText=n=>n+" / 240 字";
-export function reasonInput(label,value){
+export function reasonInput(label,value,handback=false){
   return h`<div class="reason-input">${field(label,"reason",value,"text",h`aria-describedby="reason-count"`)}
+    ${handback?h`<p class="reason-preview" aria-hidden="true" hidden>说明全文 · <span class="reason-full">${value}</span></p>`:null}
     <small id="reason-count">${limitText(reasonSize(value))}</small>
     ${button("展开编辑"+label,"expand-reason","text")}</div>`;
 }
@@ -68,8 +69,17 @@ document.addEventListener("input",e=>{
     const n=reasonSize(e.target.value);
     counter.textContent=limitText(n);
     counter.classList.toggle("late",n>240);
+    showOverflowReason();
   }
 });
+function showOverflowReason(){
+  const box=$("#sheet .reason-preview");
+  if(!box)return;
+  const field=box.parentElement.querySelector("[name=reason]");
+  box.querySelector(".reason-full").textContent=field.value;
+  box.hidden=field.tagName!=="INPUT"||field.scrollWidth<=field.clientWidth+1;
+}
+window.addEventListener("resize",showOverflowReason);
 export function checkReason(form){
   const entry=form.querySelector(".reason-input [name=reason]");
   if(!entry)return true;
@@ -133,6 +143,7 @@ export function modal(title,inner) {
     <div class="inner">${inner}<div class="error" role="alert"></div></div>`;
   $("[data-act=close]",dialog).setAttribute("aria-label","关闭");
   if (!dialog.open) dialog.showModal();
+  showOverflowReason();
   dialog.scrollTop=0;
   sheetSize.disconnect();
   sheetSize.observe(dialog);

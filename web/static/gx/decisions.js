@@ -3,7 +3,7 @@
 import {h,$,api,avatar,brand,field,icon,modal,notify,roles,stamp,clearNotice as dismissNotice} from "./ui.js";
 
 import {columns} from "./inquiry.js";
-import {returnInfo,customerTiming} from "./coordination.js";
+import {returnInfo,customerTiming,returnFacts} from "./coordination.js";
 import {weightNote} from "./comparison.js";
 import {action,day,usd,ticketLine,routeDuty,replyLink,draftSummary,saved,handoff,trail,request,submitRequest,respond,stateText} from "./handoff.js";
 
@@ -124,17 +124,16 @@ function receipt(s){
       <p>${d.preference} · ${d.owner} 对客</p></section>
       <section class="${good.length?"ok":""}"><b>${good.length&&!d.rate_work?"":"上次 · "}${d.checker} 已交回核价</b>
       <p>${day(d.checked_at)}　${good.length} 份当前有效</p>
-      ${reason&&reason.length>60?h`<details><summary>核价人交回说明</summary><p>${reason}</p></details>`:reason?h`<p>核价人交回说明 · ${reason}</p>`:null}
+      ${reason?h`<details><summary>核价人交回说明</summary>
+        <p>${reason}</p>${returnFacts(d.checks,d.options,d.delivery.gross_kg)}</details>`:null}
       ${action("查看核价回执","evidence","text","","file")}</section>
       <section class="${d.state==="selected"&&!activeRate(d)?"ok":""}"><b>${activeRate(d)?rateTitle(s):d.rate_work?.state==="returned"&&!d.seller?"本轮核价已退回":editing?editing.code+" 编辑中 · 未保存为新稿":stateText[d.state]}</b>
       ${editing?good.filter(o=>o.current).map(o=>h`<p>已保存 ${o.code} 第 ${o.current.sequence} 版</p>`):null}
-      <p>${d.review&&["offered","accepted"].includes(d.review.state)?d.review.owner+" 负责选稿跟进":d.seller?"由你跟进客户":"对客销售 · "+d.owner}</p>
+      <p>${d.review&&["offered","accepted"].includes(d.review.state)?d.review.owner+" 负责选稿跟进":d.state==="selected"?"练习已完成 · 对客销售 "+d.owner:d.seller?"由你跟进客户":"对客销售 · "+d.owner}</p>
       ${d.review&&["offered","accepted"].includes(d.review.state)?h`<p>系统检查 ${day(d.review.next_check)}${d.review.level?" · "+d.review.level:""}</p>`:null}</section>
-      ${d.seller&&d.state==="selected"&&!d.replied_at?h`<section><b>${d.overdue?"首次回复期限已到":"待首次回复核对"} · ${d.owner}</b>
-        <p>核对草稿和已有回复。演练中不要联系真实客户。</p></section>`:null}
     </div>
-    <div class="decision-due">${icon("time",17)} <b>${d.replied_at?"我方首次回复已登记":"未登记首次回复"}</b>
-      ${!d.replied_at?h`<p>请先查联系记录。若尚未回复客户，由${d.owner}跟进。</p>`:null}
+    <div class="decision-due">${icon("time",17)} <b>${d.state==="selected"?"正式业务 · ":""}${d.replied_at?"我方首次回复已登记":"未登记首次回复"}</b>
+      ${!d.replied_at?h`<p>${d.seller?"若尚未回复客户，由"+d.owner+"核对后跟进。":"业务联系由"+d.owner+"负责。"}${d.state==="selected"?"本次练习保留未登记。":""}</p>`:null}
       <p>${d.due_at?(d.overdue?"原定 ":"")+day(d.due_at)+" 前"+(d.replied_at?"履行承诺":"首次回复"):"暂无待处理回复"} · 上海</p>
       ${d.overdue?h`<p class="late">已到期 · ${d.owner} 立即跟进</p>`:null}
       ${d.next_check?h`<p>系统下次检查 ${day(d.next_check)}${d.reminder?" · "+d.reminder:""}</p>`:null}</div>
@@ -661,6 +660,7 @@ async function choose(s,key,id){
       const source=await proofs(s,d.checks);
       return modal("核价交回 · "+d.checker,h`<div class="decision-proof">
        <p>${day(d.checked_at)}　当前计费条件按本票最新确认结果判断。</p>
+       ${returnFacts(d.checks,d.options,d.delivery.gross_kg)}
        ${d.delivery.reason?h`<p>核价人交回说明 · ${d.delivery.reason}</p>`:null}
        ${d.checks.map(c=>originals(source,c))}
        <small>交回回执 ${d.receipt}</small></div>`);

@@ -227,17 +227,20 @@ class WorkDecisions(Browser):
         self.button("交回核价结果")
         self.button("展开编辑办理原因")
         note = p.locator("dialog textarea[name=reason]").input_value()
-        for term in ("毛重 125 kg", "计费重 217 kg", "12-28 18:00", "C-03", "缺安检费"):
+        summary = p.locator("dialog .return-facts")
+        for term in ("毛重 125 kg", "计费重 217 kg", "12-28 18:00", "含安检费 USD 20.00"):
+            expect(summary).to_contain_text(term)
+        for term in ("C-03", "缺安检费"):
             self.assertIn(term, note)
-        self.assertLessEqual(len(note), 240)
+        self.assertLessEqual(len(note), 100)
         self.assertTrue(
             p.locator("dialog textarea[name=reason]").evaluate(
                 "e=>e.scrollTop===0 && e.scrollHeight<=e.clientHeight+1"
             )
         )
         self.shot("read-full-reason")
-        self.assertIn("含安检费 USD 20.00", note)
-        self.assertIn("补证件数、毛重或体积与本票不符", note)
+        self.assertNotIn("含安检费 USD 20.00", note)
+        expect(p.locator("dialog")).to_contain_text("补证件数、毛重或体积与本票不符")
         area = p.locator("dialog textarea[name=reason]")
         long_text = "核" * 240 + "💡"
         area.fill(long_text)
@@ -246,6 +249,7 @@ class WorkDecisions(Browser):
         expect(area).to_have_value(long_text)
         expect(p.locator("dialog [role=alert]").filter(has_text="超过 1 个字")).to_be_in_viewport()
         expect(p.locator(".reason-input")).to_contain_text("241 / 240 字")
+        expect(summary).to_contain_text("计费重 217 kg")
         self.shot("too-long-for-review")
         area.fill(note)
         self.button("预览变化")
@@ -413,6 +417,15 @@ class WorkDecisions(Browser):
         self.shot("impact")
         self.assertEqual(self.db(lambda: row(self.people["lin"], self.uid))["gross_kg"], "245.000")
         recovery.DecisionRecovery.confirm_weight(self, 256)
+        expect(p.get_by_role("link", name="重新安排核价")).to_be_visible()
+        self.button("查看核价回执")
+        prior = p.locator("dialog .return-facts")
+        expect(prior).to_contain_text("毛重 245 kg")
+        expect(prior).to_contain_text("不能沿用")
+        expect(prior).not_to_contain_text("256 kg")
+        expect(prior).not_to_contain_text("660.00")
+        self.shot("prior-return-record")
+        p.keyboard.press("Escape")
         p.get_by_role("link", name="重新安排核价").click()
         self.button("请同事核价")
         p.locator("dialog select[name=to]").select_option(str(self.people["zhou"].id))

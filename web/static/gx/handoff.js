@@ -96,7 +96,7 @@ function alternatives(d,r){
     <p>${d.seller?"如需改送其他方案，请先收回送选，再重新指定。":r.state==="offered"?"接手后只能判断指定稿。若需另选，请拒绝接手并给销售说明原因。":"如需另选，请退回补充，由销售重新指定。"}</p></details>`;
 }
 
-export const replyLink=d=>h`<a class="reply-link" href="/inquiries/${d.inquiry}#sources">核对客户回复记录 ${icon("chevron",16)}</a>`;
+export const replyLink=d=>h`<a class="reply-link" href="/inquiries/${d.inquiry}#sources">查我方首次回复记录 ${icon("chevron",16)}</a>`;
 export function handoff(s){
   const d=s.item,r=d.review,x=r.scope,o=match(d,r),name=edition(o,x),who=r.reviewer;
   const seller=d.seller,chose=d.state==="selected",outdated=d.state==="historical";
@@ -106,12 +106,14 @@ export function handoff(s){
     returned?r.actor+" · "+r.outcome:stale?"这次送选需要重新核对":
     seller?(pending?"等待"+who+"接手":who+"正在选稿"):
     pending?r.requester+"请你判断"+name:"是否选用"+name+"？";
-  const customer=(d.replied_at?"已登记首次回复，":"未登记首次回复，请先核对联系记录。若尚未回复客户，")+(seller?"你":d.owner)+
+  const customer=(d.replied_at?"我方已登记首次回复。":"未登记首次回复，由"+d.owner+"核对联系记录。若尚未回复客户，")+d.owner+
     (d.due_at?(d.overdue?"需立即跟进，原定 ":"仍需在 ")+day(d.due_at)+(d.overdue?"":" 前")+(d.replied_at?"反馈方案。":"首次回复。"):"继续跟进客户。");
-  const note=finished?(chose?"本次练习已完成。只在公司内部生效，没有发信或订舱。":"已保留当时结果，当前不能沿用。"):
+  const note=finished?(chose?"本次练习已完成。只在公司内部生效，没有发信或订舱。"+
+    (!seller?"你无需回复客户。":!d.replied_at?"首次回复保留未登记，无需补录。":""):"已保留当时结果，当前不能沿用。"):
     returned?"未选用。"+customer:stale?r.issue:
     seller?(pending?"你仍负责跟进送选，接手后由"+who+"判断。":"本次内部选稿由"+who+"负责。")+customer:
-      scope+customer;
+      scope+"对客由"+d.owner+"负责，你无需查联系记录或回复客户。"+
+        (d.due_at?(d.replied_at?"承诺反馈":"首次回复")+(d.overdue?"已到期，原定 ":"截止 ")+day(d.due_at)+"。":"");
   const stampText=finished||returned?day(r.at)+" · "+stateText[d.state]:
     day(r.due_at)+" 前交回 · 上海"+(stale?" · 请勿沿用旧稿":"");
   return h`<div class="decision-lead handoff-lead">
@@ -119,9 +121,9 @@ export function handoff(s){
     <h1>${title}</h1><p>${note}</p>
     ${finished?h`<p>正式业务 · ${customer}</p>`:null}</div>
     ${chose&&seller?h`<section class="after-choice">
-      <div><b>可选核对 · ${d.replied_at?"回复记录已登记，请核对后续承诺":d.overdue?"请立即核对首次回复记录":"首次回复待核对"}</b>
+      <div><b>可选查看 · 不改变结果</b>
       <p>${routeDuty(d,x)}</p><p>正式审批、付款条件、航班和舱位仍需确认。演练中不要联系真实客户。</p>
-      <small>发现错误请停用这份稿，由${d.owner}核对客户原件和选用版本。</small></div>
+      <small>发现错误请暂停使用，由${d.owner}核对客户原件和选用版本。</small></div>
       <div class="next-contact">${action("校对客户版草稿","proofread","primary","","file")}${replyLink(d)}</div></section>`:null}
     ${returned?h`<div class="handoff-instruction"><b>${x.code} 第 ${x.sequence} 版 · ${r.actor} 的说明</b><p>${r.reason}</p></div>`:null}
     ${returned&&seller?saved(s,true):h`
