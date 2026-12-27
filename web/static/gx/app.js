@@ -6,7 +6,7 @@ import {evidence,evidenceForm} from "./evidence.js";
 
 import {locate,requestExtraction} from "./extract.js";
 import {reviewForm,reviewData,markAll} from "./verify.js";
-import {compare,standard,shown,buyForm} from "./comparison.js";
+import {compare,standard,shown,buyForm,weightNote} from "./comparison.js";
 import * as desk from "./desk.js";
 import * as cooperation from "./coordination.js";
 import * as pricing from "./pricing.js";
@@ -249,7 +249,7 @@ function impactDetails(name,impact){
   if(same&&!impact.reference)main.push(["客户参考",s.q.reference]);
   const doc=same&&impact.sha&&s.docs.find(x=>x.sha===impact.sha&&x.filename===impact.filename);
   for(const [key,value] of Object.entries(impact)){
-    if(key.endsWith("_id"))continue;
+    if(key.endsWith("_id")||key==="billing"&&name==="buy.check")continue;
     if(key==="issues"&&Array.isArray(value)&&!value.length)continue;
     const title=name==="party.confirm"&&key==="basis"?"付款依据":columns[key]||key;
     if(key==="transfer_sources"&&Array.isArray(value)){
@@ -266,6 +266,7 @@ function impactDetails(name,impact){
     else main.push([title,readable(value)]);
   }
   return h`${purposes[name]?h`<p class="preview-purpose">${purposes[name]}</p>`:null}
+    ${name==="buy.check"?weightNote(impact.billing):null}
     ${facts(main)}
     ${records.length?h`<details class="review-record"><summary>查看原件标识与版本</summary>${facts(records)}</details>`:null}`;
 }

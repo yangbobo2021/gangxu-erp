@@ -77,3 +77,8 @@
 .rate-coverage details{width:100%;font-size:13px;color:#7d4a16}
 .rate-coverage summary{cursor:pointer}
 .rate-coverage small{color:#405f59}
+.billing-note{padding:12px 14px;margin:12px 0;background:#eef6f3;border-radius:10px;color:var(--deep);font-size:14px;line-height:1.55;overflow-wrap:anywhere}
+.billing-note p,.decision-proof .billing-note p{color:#2b524b;font-size:14px;margin:4px 0;line-height:1.65}
+.billing-note small,.decision-proof .billing-note small{display:block;color:#42615a;font-size:12px}
+.rate-risk,.rate-decision .change-reason{font-size:14px;line-height:1.6;color:#874211}
+.rate-risk{margin:15px 0}

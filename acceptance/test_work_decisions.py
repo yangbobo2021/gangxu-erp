@@ -5,6 +5,8 @@ from django.test import override_settings
 from playwright.sync_api import expect
 
 from dev.journey import row
+from dev.returned import returned
+from . import test_resume_decisions as recovery
 from dev.scenario import act, clock
 from modules.procurement.models import RateHelp
 from runtime import intake
@@ -97,6 +99,10 @@ class WorkDecisions(Browser):
         self.confirm()
         expect(notice).to_contain_text("尚未核价")
         self.button("核对 A-71")
+        cost = p.locator('[data-panel="costs"]')
+        for term in ("125 kg", "1.3 m³", "6000", "216.67", "217 kg", "562.50", "按体积重", "20.00"):
+            expect(cost).to_contain_text(term)
+        self.shot("first-cost")
         self.button("确认核价")
         self.confirm()
         expect(notice).to_contain_text("已核 1/2")
@@ -104,3 +110,37 @@ class WorkDecisions(Browser):
         self.assertEqual(self.db(lambda: RateHelp.objects.get().job.state), "accepted")
         self.assertEqual(self.db(lambda: row(self.people["lin"], uid))["owner"], "林悦")
         self.shot("one-of-two")
+
+    def test_change_estimates_and_current_prices_are_not_the_same_set(self):
+        self.uid = self.db(lambda: returned(self.people))
+        self.login("lin")
+        p = self.p
+        self.db(lambda: recovery.DecisionRecovery.deliver(self, 256, "12:11"))
+        impact = p.locator(".weight-impact")
+        expect(impact).to_contain_text("27.50", timeout=9000)
+        expect(impact).to_contain_text("30.80")
+        for code in ("A-71", "B-29"):
+            expect(p.locator(".omitted").filter(has_text=code)).to_have_count(0)
+        self.shot("impact")
+        self.assertEqual(self.db(lambda: row(self.people["lin"], self.uid))["gross_kg"], "245.000")
+        recovery.DecisionRecovery.confirm_weight(self, 256)
+        p.get_by_role("link", name="重新安排核价").click()
+        self.button("请同事核价")
+        p.locator("dialog select[name=to]").select_option(str(self.people["zhou"].id))
+        self.confirm()
+        buyer = self.new_page(375, 720)
+        self.login("zhou", buyer)
+        lead = buyer.locator(".decision-lead")
+        expect(lead).to_contain_text("245 kg")
+        expect(lead).to_contain_text("256 kg")
+        expect(lead).not_to_contain_text("林悦 当前负责核价")
+        self.shot("changed-weight", buyer)
+        buyer.get_by_role("link", name="办理核价协助").click()
+        expect(buyer.locator(".handoff")).to_contain_text("245 kg")
+        self.button("接手核价", buyer)
+        self.confirm(buyer)
+        self.button("核对 A-71", buyer)
+        cost = buyer.locator('[data-panel="costs"]')
+        for term in ("256 kg", "按毛重", "216.67", "660.00"):
+            expect(cost).to_contain_text(term)
+        self.shot("changed-cost", buyer)

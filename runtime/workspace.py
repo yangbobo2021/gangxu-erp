@@ -7,7 +7,7 @@ from uuid import UUID
 from core import access
 from core.contracts import COST, Input, PROCURE, READ, SELL, iso
 from modules.mailroom.api import mailbox
-from modules.procurement.api import helpdesk, reviews
+from modules.procurement.api import billing, helpdesk, reviews
 from . import assistance, buying, cowork, operations, inbox, decisions, tracking
 
 
@@ -88,6 +88,9 @@ def page(a, body):
         if "party.confirm" in me["actions"]:
             response["party"] = operations.query(a, {"topic": "party", "object": uid})["rows"][0]
         if a.role in COST:
+            response["billing"] = {
+                r["link"]: billing(current, r) for r in response["rates"] if r["eligible"]
+            }
             h = helpdesk.active(a).filter(inquiry=uid).first()
             response["can_request"] = bool(
                 not h

@@ -177,6 +177,7 @@ def ask(a, p, q, offers):
     scope = dict(
         requires_review=True,
         reference=q["reference"],
+        gross_kg=q["gross_kg"],
         service=q["service"],
         route=q["route"],
         requirement="核对本票现有可用运价并交回有效核价回执，不得联系供应商",

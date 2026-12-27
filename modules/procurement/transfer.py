@@ -17,7 +17,7 @@ _BATCH = re.compile(
     r"and (?P<cbm>\d+(?:\.\d+)?) m[3³], (?P<code>[A-Z]+-\d+) (?:covers|includes) (?:a )?nonstop (?:flight|service) "
     r"from (?P<origin>[A-Z]{3}) to (?P<dest>[A-Z]{3}) without (?:intermediate )?(?:stops or transfers|transfers or stops)\. "
     r"(?:our )?(?:existing )?rates, service window and validity (?:remain|are) unchanged\."
-    r"(?: No space has been reserved\.)?",
+    r"(?P<unreserved> No space has been reserved\.)?",
     re.I,
 )
 _ORIGINAL_ONLY = re.compile(
@@ -82,6 +82,10 @@ def pending_supplements(q, docs, rates, replies):
                     code=rate["code"],
                     supplier=rate["supplier"],
                     terms=reply["body"],
+                    boxes=int(m["boxes"]),
+                    kg=m["kg"],
+                    cbm=m["cbm"],
+                    unreserved=bool(m["unreserved"]),
                     matches=_shipment(q, m["boxes"], m["kg"], m["cbm"]),
                 )
 

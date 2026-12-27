@@ -170,7 +170,9 @@ def rows(a, pk=None, *, prices=buying.priced, schedule=None):
                 checked_at=check["at"],
                 receipt=check["receipt"],
                 delivery=dict(
-                    basis=h.basis, reason=check["reason"] if seller or h.job.owner_id == a.id else ""
+                    basis=h.basis,
+                    gross_kg=h.scope.get("gross_kg"),
+                    reason=check["reason"] if seller or h.job.owner_id == a.id else "",
                 ),
                 options=choices,
                 due_at=deadline,

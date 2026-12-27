@@ -4,6 +4,7 @@ import {h,$,api,avatar,brand,field,icon,modal,notify,roles,stamp} from "./ui.js"
 
 import {columns} from "./inquiry.js";
 import {returnInfo} from "./coordination.js";
+import {weightNote} from "./comparison.js";
 import {action,day,usd,draftSummary,saved,handoff,trail,request,submitRequest,respond,stateText} from "./handoff.js";
 
 const delta=v=>Number(v)===0?"持平":(Number(v)>0?"增加 ":"减少 ")+usd(Math.abs(Number(v)));
@@ -56,11 +57,12 @@ function affected(s){
   const d=s.item,impacts=s.pending.cost_changes;
   return h`<div class="weight-impact">
     <b>上次交回的核价 · 暂不能沿用</b>
+    <p>${Object.keys(impacts).length} 份可估算改重影响 · ${d.options.filter(o=>o.verified).length} 份可直接沿用</p>
     ${d.checks.map(c=>{
       const prior=d.options.find(o=>o.link===c.link)?.previous;
       const estimate=impacts[c.link];
       return h`<p><strong>${c.code}</strong>${prior?.version_basis===d.delivery.basis?" · 第 "+prior.sequence+" 版暂停":""}
-        ${estimate?h`<br>采购成本 USD ${usd(c.cost)} → 约 ${usd(estimate.cost)}，${delta(estimate.delta)}（计费 ${estimate.charged} kg）`:
+        ${estimate?h`<br>试算每票采购成本 USD ${usd(c.cost)} → 约 ${usd(estimate.cost)}，${delta(estimate.delta)}（计费 ${estimate.charged} kg）`:
           " · 条件待复核，不估差额"}</p>`;
     })}
     ${Object.keys(impacts).length?h`<p>仅假设按补件改重，其他条件不变。差额只供核对，采信后仍需重新核价。</p>`:null}
@@ -141,15 +143,16 @@ function tile(s,o){
      <b>预计 ${o.days} 天</b></div>
     <div class="cost-line"><div><small>采购成本 · USD</small><strong>${usd(o.cost)}</strong></div>
       <span class="routing">${o.transfer}</span></div>
-    <div class="test-line"><span>${o.current?"本稿售价":draft?"沿用旧售价":"尚未定价"}<b>${usd(draft?.sale)}</b></span>
+    <div class="test-line"><span>${o.current?"本稿售价":draft?"若按旧售价试算":"尚未定价"}<b>${usd(draft?.sale)}</b></span>
       <span>预计毛利<b>${usd(trial?.profit)}</b></span></div>
     <p>${o.previous?h`上版毛利 ${usd(o.previous.profit)} · ${delta(trial.vs_prior)}`:"尚无历史售价"}</p>
     <div class="decision-row">${action("依据","basis","text",o.link,"file")}
       ${action((draft?"调整 ":"填写 ")+o.code+" 售价","edit","choose-price",o.link,"chevron")}</div></article>`;
 }
 
-function blocked(d){
-  const left=d.options.filter(o=>!o.verified);
+function blocked(d,reported=[]){
+  const covered=new Set(reported.map(c=>c.link));
+  const left=d.options.filter(o=>!o.verified&&!covered.has(o.link));
   return left.length?h`<details class="omitted"><summary>另有 ${left.length} 份未纳入本次试算 · ${left.map(o=>o.code).join("、")}</summary>
     ${left.map(o=>h`<div><b>${o.code} · ${o.supplier}</b>
       <p>${o.issues.join("，")||"缺少本轮有效核价回执"}</p>${action("查看回价","basis","text",o.link)}</div>`)}</details>`:null;
@@ -165,7 +168,7 @@ function offers(s){
   </div>
   ${s.editor?editor(s):h`<div class="choice-grid">${good.map(o=>tile(s,o))}</div>`}
   ${good.length?h`<div class="decision-note">${icon("plane",18)}<span><b>${d.preference}</b>　${good.every(o=>["缺直飞证明","需要中转"].includes(o.transfer))?"现有方案均无法保证直飞。预计运输天数不能证明直达。":"请按各方案的航线依据核对，舱位和班期尚未确认。"}</span></div>`:null}
-  ${blocked(d)}`;
+  ${blocked(d,s.pending&&d.seller?d.checks:[])}`;
 }
 
 function estimate(t){
@@ -195,7 +198,9 @@ function editor(s){
 function rateLead(s){
   const d=s.item,w=d.rate_work;
   return h`<div class="decision-kicker">${icon("time")} 本轮核价 · ${day(w.due_at)} ${w.late?"已到期":"前交回"}</div>
-    <h1>${rateTitle(s)}</h1><p>${w.owner} 当前负责核价，${d.owner} 负责回复客户。上轮回执仅供核对。</p>
+    <h1>${rateTitle(s)}</h1>
+    ${d.delivery.gross_kg&&+d.delivery.gross_kg!==+d.gross_kg?h`<p>客户已改重 · 上轮毛重 ${+d.delivery.gross_kg} kg → 本轮 ${+d.gross_kg} kg。</p>`:null}
+    <p>${w.state==="accepted"?w.owner+" 核对本轮运价，核齐后交回给 "+d.owner+"。":w.pending+" 接手前由 "+w.owner+" 跟进。接手后需核对成本、时效和直飞依据。"}${d.owner} 负责回复客户。上轮回执仅供核对。</p>
     ${d.seller&&s.desk.view?.working?h`<p>已保留你的私人编辑。核价结束后按最新依据继续。</p>`:null}
     <div class="decision-row"><a href="/inquiries/${d.inquiry}#compare">办理核价协助</a>
     ${action("核对已交回内容","evidence","text")}${d.review?action("查看送选记录","history","text"):null}</div>`;
@@ -203,7 +208,7 @@ function rateLead(s){
 
 function body(s){
   const d=s.item,w=d.rate_work;
-  if(needsAnswer(s))return blocked(d);
+  if(needsAnswer(s))return blocked(d,d.checks);
   if(activeRate(d)&&!["offered","accepted"].includes(d.review?.state)){
     return h`<div class="decision-lead">${rateLead(s)}</div>`;
   }
@@ -254,14 +259,14 @@ function render(s){
     </main></div>`;
 }
 
-function original(s,id){
+function original(s,id,caption=""){
   const doc=s.docs.find(x=>x.id===id);
   if(!doc)return h`<p>当前无权查看或没有匹配原件，请重新核实。</p>`;
   return h`<div class="decision-original"><b>${doc.subject}</b><small>${day(doc.received_at)} · ${doc.sender}</small>
     <pre>${doc.body}</pre>
     ${doc.parts.map(part=>h`<details><summary>${part.name} · 核对附件</summary>
       <pre>${part.text}</pre><a download href="/api/original/${doc.id}/${part.number}">下载此附件</a></details>`)}
-    <a download href="/api/original/${doc.id}/0">下载邮件原件</a></div>`;
+    <a download href="/api/original/${doc.id}/0" aria-description="${caption}">下载邮件原件${caption?" · "+caption:""}</a></div>`;
 }
 
 // Show only accepted versions backed by the corresponding, still visible mail.
@@ -311,10 +316,11 @@ function documents(s,receipt){
     const doc=s.docs.find(m=>m.id===ref.link&&m.version===ref.link_version&&m.sha===ref.sha);
     return doc?h`<section><h3>${title} · v${doc.version}</h3>
       ${ref.verdict?h`<p>核价当时 · ${ref.verdict}</p>`:null}
-      <small>文件指纹 ${doc.sha.slice(0,12)}</small>${original(s,doc.id)}</section>`:
+      ${ref.verdict==="本批直飞补证相符"?h`<p>这份证明只说明该批次中途不经停、不中转。未确认舱位。</p>`:null}
+      ${original(s,doc.id,ref.verdict?"直飞补证":"供应商运价")}<small>文件指纹 ${doc.sha.slice(0,12)}</small></section>`:
       h`<p class="handoff-warning">${title}当前不可核对，可能已撤回、版本变化或不可见。请重新核实。</p>`;
   };
-  return h`${show(r,"采购原件")}${(r.transfer_sources||[]).map(ref=>show(ref,"补证"))}`;
+  return h`${weightNote(r.billing)}${show(r,"采购原件")}${(r.transfer_sources||[]).map(ref=>show(ref,"补证"))}`;
 }
 
 async function originalDialog(s){
