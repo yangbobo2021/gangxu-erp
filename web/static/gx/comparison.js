@@ -2,7 +2,8 @@
 // Registered read-only components share the same selected evidence ID.
 import {h,button,facts,icon,stamp,field} from "./ui.js";
 import {transferLabel} from "./inquiry.js";
-import {reviewLink} from "./handoff.js";
+import {reviewLink,routeDuty} from "./handoff.js";
+import {proofNote} from "./coordination.js";
 const groups={"cost":"总成本","days":"时效"};
 const amount=v=>v==null?"—":"$"+v;
 export const standard={title:"供应商比选",columns:["code","cost","days","transfer","status"],scope:"all",sort:"cost",
@@ -68,12 +69,14 @@ function costs(s,r){
   const recheck=s.coverage?.recheck.includes(r.link);
   return h`<section data-panel="costs" data-code="${r.code}" class="panel space">
     <div class="between"><h2>${r.supplier} · ${r.code}</h2>${icon("stack")}</div>
+    <small>正在查看 ${s.q.reference} · 毛重 ${Number(s.q.gross_kg)} kg · 货好 ${stamp(s.q.ready_at,true)} 上海</small>
+    ${mine?proofNote(s,r):null}
     ${r.eligible?h`<div class="price"><small>采购总成本 · USD / 票</small><strong>${r.cost}</strong></div>`:h`<p class="hint caution">${r.issues.join("、")}</p>`}
     ${weightNote(s.billing?.[r.link])}
     ${facts([["服务",r.scope],["中转核对",r.transfer],["计费重",r.chargeable?r.chargeable+" kg":null],
      ["空运费",r.freight?amount(r.per_kg)+" × "+r.chargeable+" = "+amount(r.freight):null],["安检费",r.security?amount(r.security)+" / 票":"—"],
-     ["有效至",stamp(r.valid_before,true)+" 前"],["进度",status(r)],...(r.checked_by?[["核价经办人",r.checked_by]]:[])])}
-    ${r.eligible?h`<p class="rate-risk">预计 ${r.days} 天 · ${r.transfer==="缺直飞证明"?"不能承诺直飞。":r.transfer==="需要中转"?"采用前须向客户确认中转。":"请按直飞依据核对。"}舱位和班期未确认。</p>`:null}
+     ["供应商回价有效至",stamp(r.valid_before,true)+" 前（上海）"],["进度",status(r)],...(r.checked_by?[["核价经办人",r.checked_by]]:[])])}
+    ${r.eligible?h`<p class="rate-risk">预计 ${r.days} 天 · ${routeDuty(s.q,r)}舱位和班期未确认。</p>`:null}
     ${job&&r.checked&&s.me.actions.includes("draft.save")?h`<p class="hint">${job.pending?"等待"+job.pending+"接手":job.owner+"正在核价"}，本轮交回后再定价。</p>`:null}
     <div class="actions">
     ${r.eligible&&mine&&s.me.actions.includes("buy.check")&&(!r.checked||recheck)?
@@ -121,6 +124,6 @@ export function buyForm(s,name){
   const r=focused(s);
   return h`<form data-buy="${name}" data-link="${r.link}"><p class="hint">${s.q.reference} · ${r.supplier} · ${r.code} · USD ${r.cost} / 票</p>
     ${name==="buy.check"?h`${weightNote(s.billing?.[r.link])}<p class="preview-purpose">这份运价适用于本票吗？按计费重量算运费，每票另加一次安检费。确认后只记录本方案成本，不代表已交回或预订舱位。</p>
-      ${facts([["计费重",r.chargeable+" kg"],["运费",r.per_kg+" × "+r.chargeable+" = "+r.freight],["安检费",r.security+" / 票"],["中转核对",r.transfer],["有效至",stamp(r.valid_before,true)+" 前"]])}`:null}
+      ${facts([["计费重",r.chargeable+" kg"],["运费",r.per_kg+" × "+r.chargeable+" = "+r.freight],["安检费",r.security+" / 票"],["中转核对",r.transfer],["供应商回价有效至",stamp(r.valid_before,true)+" 前（上海）"]])}`:null}
     ${field("办理原因","reason",name==="buy.check"?"依据 "+r.code+" 原件，按本票计费重和每票安检费核价。":"")}<footer><button class="primary">预览变化</button></footer></form>`;
 }

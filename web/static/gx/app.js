@@ -313,7 +313,7 @@ async function commit(){
   staged=null;
   $("#sheet").close();
   const outcome=feedback(name,body.data,impact);
-  notify(outcome+" · 回执 "+result.receipt.slice(0,8));
+  notify(outcome,result.receipt);
 }
 const onClick={
   ...desk.handlers(s,render,go,fail,snapshot),

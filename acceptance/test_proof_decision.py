@@ -1,0 +1,112 @@
+# SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
+"""Evidence the buyer has seen is not automatically a promise the seller can make."""
+
+from django.test import override_settings
+from playwright.sync_api import expect
+
+from core.contracts import Problem
+from dev.returned import returned
+from modules.procurement.models import RateHelp
+from .test_adopt import perform
+from .test_mr_pricing import associate
+from .test_resume_rates import detach
+from .test_resume_web import TwoDesks
+
+
+@override_settings(GX_MR_RATES=True)
+class ProofDecision(TwoDesks):
+    def prepare(self):
+        def office():
+            uid = returned(self.people)
+            detach(self.people, uid)
+            for key in "ABC":
+                associate(self.people["zhou"], uid, key)
+            return uid
+
+        self.uid = self.db(office)
+        self.start()
+        self.p.goto(self.compare)
+        self.ask_rates()
+        self.review.goto(self.compare)
+        self.reply("接手核价")
+
+    def both_checked(self):
+        p = self.review
+        for code in ("A-71", "B-29"):
+            self.check(code)
+        expect(p.locator(".rate-coverage")).to_contain_text("已核 2/2")
+        notice = p.locator("#notice")
+        expect(notice).to_contain_text("待交回")
+        box = notice.bounding_box()
+        act = p.get_by_role("button", name="交回核价结果", exact=True)
+        target = act.bounding_box()
+        self.assertTrue(
+            box["y"] + box["height"] <= target["y"] or target["y"] + target["height"] <= box["y"]
+        )
+        self.shot("without-proof-return" if p.locator(".supplement").count() else "with-proof-return", p)
+
+    def test_handback_without_adopting_does_not_certify_a_direct_route(self):
+        self.prepare()
+        p = self.review
+        expect(p.locator(".rate-coverage")).to_contain_text("B-29 有直飞补证待核")
+        self.button("核对 B-29", p)
+        expect(p.locator('[data-panel="costs"]')).to_contain_text("直飞补证待核")
+        self.both_checked()
+        p.reload()
+        expect(p.locator(".rate-coverage")).to_contain_text("B-29 有直飞补证待核")
+        self.button("交回核价结果", p)
+        expect(p.locator("dialog")).to_contain_text("不采用")
+        self.button("预览变化", p)
+        for term in ("B-29", "不能承诺直飞", "林悦"):
+            expect(p.locator("dialog")).to_contain_text(term)
+        self.shot("without-proof-preview", p)
+        self.button("确认办理", p)
+        expect(p.locator(".help-row").first).to_contain_text("已交回")
+        self.p.goto(self.live_server_url + "/decisions/" + self.uid)
+        main = self.p.locator(".decision-main")
+        expect(main).to_contain_text("本轮依据未证实直飞")
+        expect(main).not_to_contain_text("全程直飞有据")
+        expect(main).not_to_contain_text("MR-B-proof")
+        self.shot("without-proof-sales")
+
+    def test_newly_available_optional_proof_invalidates_an_old_return_preview(self):
+        self.prepare()
+        self.both_checked()
+
+        def check_originals():
+            buyer = self.people["zhou"]
+            job = RateHelp.objects.get(inquiry=self.uid, job__state="accepted").job
+            data = dict(id=str(job.pk), version=job.version, reason="核对费用", decision="return")
+            with self.settings(GX_HIDDEN={"MR-B-proof.eml"}):
+                old = perform(buyer, "buy.respond", "preview", {"data": data})
+            self.assertEqual(old["impact"]["deferred_proofs"], [])
+            with self.assertRaisesMessage(Problem, "预览依据变化"):
+                perform(
+                    buyer,
+                    "buy.respond",
+                    "commit",
+                    dict(data=data, ticket=old["ticket"], key="older-proof"),
+                )
+            job.refresh_from_db()
+            self.assertEqual(job.state, "accepted")
+            fresh = perform(buyer, "buy.respond", "preview", {"data": data})
+            self.assertEqual([x[0] for x in fresh["impact"]["deferred_proofs"]], ["B-29"])
+
+        self.db(check_originals)
+
+    def test_associated_proof_changes_the_evidence_and_keeps_two_prices(self):
+        self.prepare()
+        p = self.review
+        self.button("核对 B-29 补证", p)
+        expect(p.locator("dialog")).to_contain_text("245 kg")
+        self.confirm(p)
+        expect(p.locator(".supplement")).to_have_count(0)
+        self.both_checked()
+        expect(p.locator(".rate-coverage")).not_to_contain_text("有直飞补证待核")
+        self.reply("交回核价结果")
+        self.p.goto(self.live_server_url + "/decisions/" + self.uid)
+        main = self.p.locator(".decision-main")
+        expect(main).to_contain_text("全程直飞有据")
+        expect(main).not_to_contain_text("本轮依据未证实直飞")
+        expect(main).to_contain_text("706.00")
+        self.shot("with-proof-sales")

@@ -70,11 +70,13 @@ let timeout;
 export function clearNotice(){
   clearTimeout(timeout);
   const n=$("#notice");
-  n.classList.remove("show");
+  n.classList.remove("show","result");
   n.textContent="";
 }
-export function notify(message) {
+export function notify(message,receipt="") {
   const n=$("#notice");
+  n.classList.toggle("result",Boolean(receipt));
+  if(receipt)message+=" · 回执 "+receipt.slice(0,8);
   n.textContent=message;
   n.classList.add("show");
   clearTimeout(timeout);

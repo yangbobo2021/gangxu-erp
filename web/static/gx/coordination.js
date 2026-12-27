@@ -9,6 +9,17 @@ function supplementScope(c){
   return h`<p>适用批次 · ${c.boxes} 箱 · ${c.kg} kg · ${c.cbm} m³</p>
     <small>原信说明该批次中途不经停、不中转。费用、服务时段与有效期不变。${c.unreserved?"供应商明确未留舱。":"未确认舱位。"}</small>`;
 }
+// A proof is a reply to one specific offer. Two offers may carry the same vendor code.
+export function proofNote(s,rate=null){
+  const pending=s.supplements.filter(p=>!rate||p.parent_link===rate.link);
+  if(!pending.length)return;
+  return pending.map(p=>h`<div class="proof-choice">
+    <b>${p.code} ${p.matches?"有直飞补证待核":"补证货量与本票不符"}</b>
+    <p>${p.matches?"先对照原件。关联后要重核本方案，费用只算一次。":"证明限于 "+p.boxes+" 箱、"+Number(p.kg)+" kg、"+Number(p.cbm)+" m³，不能用来确认本票直飞。"}</p>
+    ${p.matches?button(rate?"查看这份直飞证明":"查看 "+p.code+" 直飞证明","candidate","",p.filename,"file"):null}
+  </div>`);
+}
+
 function candidates(s){
   const list=s.candidates;
   if(!list.length&&!s.supplements.length)return;
@@ -60,13 +71,15 @@ function progress(s,row){
   const mine=row.owner_id===s.me.id;
   const waiting=s.rates.filter(r=>r.eligible&&(!r.checked||c.recheck.includes(r.link)));
   const excluded=s.rates.filter(r=>!r.eligible&&!r.transfer_pending);
-  const note=c.complete?"已核齐，仍须交回给"+row.requester+"。":!c.total?"尚无可交回的有效方案。请补充原件或说明原因退回。":
+  const note=c.complete?"费用已核齐，仍须交回给"+row.requester+"。":!c.total?"尚无可交回的有效方案。请补充原件或说明原因退回。":
     c.missing.length?"待关联 "+c.missing.join("、"):c.pending.length?"待补证 "+c.pending.join("、"):
     waiting.length?"待核 "+waiting.map(r=>r.code).join("、"):"范围或依据有变化，请核实或退回。";
   return h`<div class="rate-coverage">
     <b>${c.total?"已核 "+c.done+"/"+c.total:"范围待核"} · ${row.owner} 负责交回</b>
     <span>${mine?note:c.complete?"核齐待交回":"尚未交回"}</span>
-    ${mine&&(c.missing.length||c.pending.length)?h`<span class="alt-source">手动选文件 ${button("关联待核原件","evidence-form","text","mail.link","file")}</span>`:null}
+    ${mine?proofNote(s):null}
+    ${mine&&c.complete&&s.supplements.some(p=>p.matches)?h`<p>若先交回，本次只使用已核实的依据，不能据此承诺直飞。</p>`:null}
+    ${mine&&(c.missing.length||c.pending.length)?h`<span class="alt-source">也可另选已有原件 ${button("关联待核原件","evidence-form","text","mail.link","file")}</span>`:null}
     ${mine?waiting.map(r=>button("核对 "+r.code,"inspect-rate","",r.link,"chevron")):null}
     ${c.checks.map(v=>h`<small>${v.code} · USD ${v.cost} / 票 · ${v.reconfirm?"交回时需复核本人原回执":"本轮已核"}</small>`)}
     ${excluded.map(r=>h`<details><summary>${r.code} 未列入 · ${r.issues[0]}</summary>${r.issues.slice(1).join("、")}</details>`)}
@@ -93,7 +106,7 @@ function assignment(s,r,actions){
   const late=Date.parse(r.due_at)<=Date.parse(s.me.at);
   const prior=s.help.find(h=>h.state==="done")?.scope.gross_kg;
   const question=offered?(mine?"接手这次核价吗？":"等待"+r.pending+"接手核价"):
-    !mine?"等待"+r.owner+"核对运价":ready?"成本都核实了吗，可以交回吗？":"哪些运价能用于这票货？";
+    !mine?"等待"+r.owner+"核对运价":ready?s.supplements.some(p=>p.matches)?"费用已核，还要核对直飞证明吗？":"成本都核实了吗，可以交回吗？":"哪些运价能用于这票货？";
   const note=!mine?"接手、核实、交回分别记录。交回后销售才能按本轮结果定价。":
     offered?"接手后逐份核对已有运价、费用和时效，再交回给"+r.requester+"。不联系供应商，也不接管客户。":
     ready?"请核对每份成本和排除原因。交回后由"+r.requester+"决定售价。":
@@ -102,7 +115,7 @@ function assignment(s,r,actions){
     "逐份核对适用条件和成本。缺少依据时，说明原因退回。";
   return h`<div class="rate-decision">
     <h2>${question}</h2><p>${q.reference} · ${q.cargo} · ${q.boxes} 箱 · ${Number(q.gross_kg)} kg · ${Number(q.volume_cbm)} m³ · ${q.preference}</p>
-    ${prior&&Number(prior)!==Number(q.gross_kg)?h`<p class="change-reason">上次交回按毛重 ${Number(prior)} kg。现为 ${Number(q.gross_kg)} kg，需重核各家费用和直飞依据。</p>`:null}
+    ${prior&&Number(prior)!==Number(q.gross_kg)?h`<p class="change-reason">上次交回按毛重 ${Number(prior)} kg。现为 ${Number(q.gross_kg)} kg，${ready?"本轮费用已经重核，尚未交回。":"按当前重量核对费用和直飞依据。"}</p>`:null}
     <p>${note}</p>
     <p class="rate-deadlines"><b class="${late?"late":""}">${late?"核价已到期 · ":"核价交回 "}${stamp(r.due_at,true)}</b>
       <span>${q.owner} 回复客户 ${stamp(q.promise_due||q.due_at,true)}</span></p>
@@ -150,13 +163,18 @@ export function form(s,step){
     .map(m=>[m.id,m.name+" · "+roles[m.role]]);
   const excluded=[...s.candidates.filter(c=>!c.required),...s.rates.filter(r=>!r.eligible&&!r.transfer_pending)];
   const note=excluded.map(r=>r.code+" 未列入，"+r.issues.join("、")).join("。");
+  const withoutProof=step==="return"&&s.supplements.some(c=>c.matches);
   const reason=request?"核对本票可用运价、时效和附加费，按当前依据交回。":
     step==="accept"?"接手核对本票已有运价，按约定时间交回。":
-    step==="return"?"按本票现有依据交回核价。"+(note.length<200?note:"另有不适用的回价，详见原件。"):"";
+    step==="return"?(withoutProof?"直飞依据未核实，本次只按现有条件交回，不承诺直飞。":"按本票现有依据交回核价。")+(note.length<180?note:"另有不适用的回价，详见原件。"):"";
   const deadline=s.q.promise_due||s.q.due_at;
   const due=suggestedTime(s.me.at,30,deadline);
   modal(request?"请同事核价":steps[step],h`<form data-help="${step}">
     <p class="hint">${s.q.reference} · 毛重 ${Number(s.q.gross_kg)} kg · 体积 ${Number(s.q.volume_cbm)} m³ · ${s.q.preference}<br>对客主责仍为 ${s.q.owner}。只核对已有运价，不联系供应商。</p>
+    ${step==="return"&&s.supplements.some(p=>p.matches)?h`<div class="proof-choice">
+      <b>${s.supplements.filter(p=>p.matches).map(p=>p.code).join("、")} · 继续交回将不采用未关联的直飞证明</b>
+      <p>可以关闭窗口，先查看并核对证明。若按现有材料交回，请在下方说明原因。交回后销售不能据此承诺直飞。</p>
+    </div>`:null}
     ${request?h`${pick("请谁核价","to",choices)}
       ${field("交回时间（上海时间）","due_at",due,"datetime-local")}<small>可调整。客户期限 ${stamp(deadline,true)} 不变，接手前仍由你负责。</small>`:
       h`<p>${row.requester} 提请 · ${stamp(row.due_at,true)} 之前交回</p>`}
@@ -174,7 +192,9 @@ export function params(s,f){
 export function preview(p){
   const r=p.impact, scope=r.scope||r.before.scope;
   const effect=r.to?"等"+r.to+"接手。接手前仍由"+r.contact_owner+"跟进。":r.checks.length?"按下列结果交回，由"+r.contact_owner+"决定售价。":r.expected?.length?"接手后仍需逐份核价并交回。":"请核对本次办理范围。";
-  return h`<p class="preview-purpose">${effect}未回复客户，不联系供应商。</p>${facts([["本票",scope.reference],["对客主责",r.contact_owner],["核价",r.to||r.effect],
+  return h`<p class="preview-purpose">${effect}未回复客户，不联系供应商。</p>
+    ${r.deferred_proofs?.length?h`<p class="proof-choice"><b>${r.deferred_proofs.map(([code])=>code).join("、")} · 本次不采用未关联的补证</b>。不能承诺直飞。若要核对，请关闭窗口回到本票。</p>`:null}
+    ${facts([["本票",scope.reference],["对客主责",r.contact_owner],["核价",r.to||r.effect],
     ["范围",scope.requirement],["核价交回时间",stamp(r.due_at||r.before.due_at,true)],
     ...(r.missing?.length?[["待关联",r.missing.join("、")]]:[]),
     ...(r.progress?[["退回范围",returnInfo(r.progress)]]:[]),

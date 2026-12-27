@@ -5,7 +5,7 @@ import {h,$,api,avatar,brand,field,icon,modal,notify,roles,stamp,clearNotice as 
 import {columns} from "./inquiry.js";
 import {returnInfo} from "./coordination.js";
 import {weightNote} from "./comparison.js";
-import {action,day,usd,ticketLine,draftSummary,saved,handoff,trail,request,submitRequest,respond,stateText} from "./handoff.js";
+import {action,day,usd,ticketLine,routeDuty,draftSummary,saved,handoff,trail,request,submitRequest,respond,stateText} from "./handoff.js";
 
 const delta=v=>Number(v)===0?"持平":(Number(v)>0?"增加 ":"减少 ")+usd(Math.abs(Number(v)));
 let app,epoch=0,timer;
@@ -144,6 +144,8 @@ function tile(s,o){
      <b>预计 ${o.days} 天</b></div>
     <div class="cost-line"><div><small>每票采购成本 · USD</small><strong>${usd(o.cost)}</strong></div>
       <span class="routing">${o.transfer}</span></div>
+    <p class="choice-conditions">${routeDuty(s.item,o)}</p>
+    <small>供应商回价 ${day(o.valid_before)} 前有效 · 货好 ${day(s.item.ready_at)}（上海）</small>
     <div class="test-line"><span>${o.current?"本稿售价":draft?"若按旧售价试算":"尚未定价"}<b>${usd(draft?.sale)}</b></span>
       <span>预计毛利<b>${usd(trial?.profit)}</b></span></div>
     <p>${o.previous?h`上版毛利 ${usd(o.previous.profit)} · ${delta(trial.vs_prior)}`:"尚无历史售价"}</p>
@@ -447,7 +449,7 @@ async function previewSave(s,f){
 async function preview(s,name,data,title,view){
   const p=await api("actions/"+name+"/preview",{data});
   if(s!==app||s.dirty||data.edit_revision&&data.edit_revision!==s.desk.revision)return;
-  s.staged={name,body:{key:crypto.randomUUID(),data,ticket:p.ticket}};
+  s.staged={name,impact:p.impact,body:{key:crypto.randomUUID(),data,ticket:p.ticket}};
   modal(title,view(p.impact));
 }
 
@@ -507,8 +509,9 @@ async function commit(s){
   s.dirty=false;
   $("#sheet").close();
   const response={accept:"已接手，请核对指定稿",decline:"已拒绝接手，交还销售",return:"已退回补充",recall:"已收回，未选用"};
-  const label={"draft.save":"已保存内部稿，未送选","draft.submit":"已发出选稿邀请，等待接手","buy.select":"已内部选用，未对客报价"}[r.action]||response[staged.body.data.decision]||"已记录交接";
-  notify(label+" · 回执 "+r.receipt.slice(0,8));
+  const savedOffer=staged.impact;
+  const label={"draft.save":"已保存内部稿 · "+savedOffer.code+" 第 "+savedOffer.sequence+" 版，未送选","draft.submit":"已发出选稿邀请，等待接手","buy.select":"已内部选用，未对客报价"}[r.action]||response[staged.body.data.decision]||"已记录交接";
+  notify(label,r.receipt);
   await reload(s,true);
 }
 

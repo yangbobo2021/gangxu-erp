@@ -217,9 +217,14 @@ def missing(a, q, party, offers):
 
 def respond(a, p):
     h = procurement.helpdesk.one(a, p.id)
-    q, party, offers = evaluate(a, h.inquiry)
-    pending = missing(a, q, party, offers) if p.decision in {"accept", "return"} else []
-    return procurement.helpdesk.respond(a, p, h, q, offers, pending)
+    q, docs, party, offers = _estimate(a, h.inquiry)
+    pending, supplements = [], []
+    if p.decision == "return":
+        # Recheck the buyer's approved originals in the same read used for the action.
+        _, pending, supplements = batch(a, q, party, offers, docs)
+    elif p.decision == "accept":
+        pending = missing(a, q, party, offers)
+    return procurement.helpdesk.respond(a, p, h, q, offers, pending, supplements)
 
 
 ASSIST = (

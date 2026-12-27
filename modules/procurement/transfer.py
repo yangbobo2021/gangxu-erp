@@ -80,6 +80,7 @@ def pending_supplements(q, docs, rates, replies):
                     k: reply[k] for k in ("filename", "subject", "sender", "received_at", "sha")
                 } | dict(
                     code=rate["code"],
+                    parent_link=rate["link"],
                     supplier=rate["supplier"],
                     terms=reply["body"],
                     boxes=int(m["boxes"]),

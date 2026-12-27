@@ -181,6 +181,7 @@ def rows(a, pk=None, *, prices=buying.priced, schedule=None):
                 replied_at=q["replied_at"],
                 route=q["route"],
                 gross_kg=q["gross_kg"],
+                ready_at=q["ready_at"],
                 preference=q["preference"],
                 transfer_policy=q["transfer_policy"],
                 service=q["service"],
@@ -190,8 +191,8 @@ def rows(a, pk=None, *, prices=buying.priced, schedule=None):
     return sorted(results, key=lambda x: (x["due_at"] or "z", x["inquiry"]))
 
 
-KEYS = "inquiry reference customer owner seller version basis state checker checked_at receipt delivery options due_at replied_at route gross_kg preference transfer_policy service checks review reviewers next_check accepting overdue reminder"
-LABELS = "询价 客户参考 客户 对客主责 本人定价 当前版本 本票依据 当前环节 核价人 交回时间 交回回执 交回依据与说明 比选明细 回复期限 已回复时间 航线 毛重 客户原话 中转要求 服务范围 核价凭据 送选记录 可送选人 对客复查 可新送选 对客到期 提醒级别"
+KEYS = "inquiry reference customer owner seller version basis state checker checked_at receipt delivery options due_at replied_at route gross_kg ready_at preference transfer_policy service checks review reviewers next_check accepting overdue reminder"
+LABELS = "询价 客户参考 客户 对客主责 本人定价 当前版本 本票依据 当前环节 核价人 交回时间 交回回执 交回依据与说明 比选明细 回复期限 已回复时间 航线 毛重 货好时间 客户原话 中转要求 服务范围 核价凭据 送选记录 可送选人 对客复查 可新送选 对客到期 提醒级别"
 TOPIC = Topic(
     "decisions",
     "我的工作项",
