@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 import {h,$,api,icon,modal,notify,stamp,facts,suggestedTime} from "./ui.js";
-import {cmd,layout,coverage,queue,letters,people,label,text,log,followUp,questionFor,excerpts} from "./intake-view.js";
+import {cmd,layout,coverage,mailWarning,queue,letters,people,label,text,log,followUp,questionFor,excerpts} from "./intake-view.js";
 
 let s, timer, generation=0, staged;
 const objectURLs=[];
@@ -29,6 +29,12 @@ export async function open(me,fail){
   if(s===active)timer=setInterval(()=>poll().catch(error=>{if(s===active)fail(error);}),8000);
 }
 
+function showCoverage(c){
+  s.coverage=c;
+  $("#mail-status").innerHTML=coverage(c);
+  for(const node of document.querySelectorAll("[data-mail-warning]"))node.innerHTML=h`${mailWarning(c)}`;
+}
+
 async function poll(){
   if(!s||document.hidden||!$("#inbox")||s.polling||s.refreshing)return;
   const active=s;
@@ -41,8 +47,7 @@ async function poll(){
       stop();
       $("#app").replaceChildren();$("#sheet").close();location.reload();return;
     }
-    $("#mail-status").innerHTML=coverage(data.coverage);
-    s.coverage=data.coverage;
+    showCoverage(data.coverage);
     s.me.at=data.me.at;
     if(snapshot(data)!==s.signature){
       if(s.dirty||$("#sheet").open||document.activeElement?.closest("#in-edit,#in-search")){
@@ -57,8 +62,6 @@ async function poll(){
         apply(data,false);
         if(position&&sameMaterials&&$(".in-scroll"))$(".in-scroll").scrollTop=position;
       }
-    }else if(!s.coverage?.complete&&s.coverage){
-      $("#mail-status").innerHTML=coverage(s.coverage);
     }
   }finally{active.polling=false;}
 }
@@ -131,10 +134,9 @@ async function refresh(id,receipt=null,keep=false){
   }
   if(prior&&snapshot(data)===s.signature){
     s.me.at=data.me.at;
-    s.coverage=data.coverage;
-    $("#mail-status").innerHTML=coverage(data.coverage);
+    showCoverage(data.coverage);
     $("#in-new").hidden=true;
-    notify("来件没有变化，保留本次输入。");
+    notify(data.coverage&&!data.coverage.complete?"已保留本次输入。尚未核实全部新信，请先核对邮箱。":"本次收件记录没有变化，已保留输入。");
     return;
   }
   s.receipt=receipt;
@@ -221,8 +223,10 @@ function reviewProgress(){
   const change=$(".in-change-summary",f);
   if(change){
     const d=s.item;
-    const changes=checked.map(k=>label(k)+" "+text(k,d.current?.[k])+" → "+text(k,f.elements[k].value));
-    change.textContent=changes.length?d.reference+" · 请核对 "+changes.join("，")+"。所选新值核实后用于重新核价，不恢复旧报价。":"";
+    const show=checked.length?checked:fields.filter(k=>d.draft.suggestions[k]&&f.elements[k].value.trim());
+    const changes=show.map(k=>label(k)+" "+text(k,d.current?.[k])+" → "+text(k,f.elements[k].value));
+    const scope=checked.length?(f.elements.reuse.checked?"确认后用于重新核价，不恢复旧报价。":"确认后仍需复核，不恢复旧报价。"):"尚未勾选，确认只存原件，不改原值。";
+    change.textContent=changes.length?d.reference+" · "+(checked.length?"请核对 ":"待选择 ")+changes.join("，")+"。"+scope:"";
   }
   if(f.dataset.note&&f.elements.reason.value===f.dataset.note&&f.dataset.note!==noteFor(f)){
     f.elements.reason.value="";
@@ -231,7 +235,7 @@ function reviewProgress(){
 }
 
 function noteFor(f){
-  const grouped=new Map();
+  const grouped=new Map(),differences=[];
   for(const k of fields){
     if(!f.elements["use_"+k].checked)continue;
     const selected=f.elements["src_"+k].selectedOptions[0];
@@ -239,12 +243,20 @@ function noteFor(f){
     const name=selected.textContent.trim();
     if(!grouped.has(name))grouped.set(name,[]);
     grouped.get(name).push(label(k));
+    const group=s.item.draft.differences?.[k];
+    if(!group||group.unresolved)continue;
+    const choices=group.candidates.filter(x=>!x.prior);
+    const chosen=text(k,f.elements[k].value.trim());
+    if(!choices.some(x=>selected.value===x.document+":"+x.source&&!x.rejected&&text(k,x.value)===chosen))continue;
+    const values=[...new Set(choices.map(x=>text(k,x.value)))];
+    if(values.length>1)differences.push(label(k)+"原有 "+values.join("、")+"，本次选用 "+chosen+"（"+name+"）");
   }
   if(!grouped.size&&s.item.inquiry&&!fields.some(k=>f.elements["use_"+k].checked)){
     const originals=new FormData(f).getAll("original");
     if(originals.length)return "只核对并保存所选来件（"+originals.length+" 份），未采用新值。";
   }
-  return [...grouped].map(([source,names])=>names.join("、")+"按来件 "+source+" 核对").join("。");
+  const sources=[...grouped].map(([source,names])=>names.join("、")+"按来件 "+source+" 核对");
+  return sources.concat(differences).join("。");
 }
 
 function decide(f,final){
@@ -492,13 +504,17 @@ async function click(action,key){
       break;
     }
     case "excerpt":{
-      const items=excerpts(d);
+      const items=excerpts(d),f=$("#in-edit");
+      const other=key==="cargo"?"preference":"cargo";
       modal("从原文选择"+label(key),h`<section class="in-phrases">
-        <p>${key==="cargo"?"选择货物的名称。":"选择客户对运输的要求，例如是否允许中转。"}下面是从邮件分出的原话，未判断属于哪个字段。点选只填入表单，不会直接登记。可返回手填。</p>
+        <p>${key==="cargo"?"选择货物的名称。":"选择客户对运输的要求，例如是否允许中转。"}下面是邮件原话，未按用途分类。选中只填入文字和来源，请核实后再勾选。也可返回手填。</p>
         ${items.map((item,i)=>!item.pieces.length?null:h`<div>
           <b>${item.index===0?"首封":"补件 "+(item.index+1)} · 邮件正文</b>
           <p>${item.body}</p>
-          ${item.pieces.map((part,j)=>cmd("use-excerpt",part,key+"/"+i+"/"+j))}
+          ${item.pieces.map((part,j)=>f.elements[other].value.trim()===part?
+            h`<details><summary>“${part}”已填作${label(other)}，也用于${label(key)}？</summary>
+              ${cmd("use-excerpt",part,key+"/"+i+"/"+j)}</details>`:
+            cmd("use-excerpt",part,key+"/"+i+"/"+j))}
         </div>`)}
       </section>`);
       break;
@@ -510,7 +526,8 @@ async function click(action,key){
       source.value=item.document+":body";
       if(!source.value)throw new Error("原件位置已变化，请重新核对。");
       input.value=item.pieces[j];
-      input.dispatchEvent(new Event("input",{bubbles:true}));
+      f.elements["use_"+k].checked=false;
+      changed();
       $("#sheet").close();
       input.focus();
       break;
@@ -610,7 +627,7 @@ async function click(action,key){
         <label>原始到件（上海时间）<input type="datetime-local" step="1" name="received" required></label>`);
       break;
     case "coverage":
-      modal("收件清点",h`<div class="in-preview"><p>${c.problem||"按当前邮箱清单核对。人工补入单列，原件按指纹核重。"}</p>
+      modal("收件情况",h`<div class="in-preview">${mailWarning(c)}<p>${c.problem||"按当前邮箱清单核对。人工补入单列，原件按指纹核重。"}</p>
         ${facts([["原邮箱已取",c.received+" / "+(c.total??"未知")],["人工补入",c.manual],["取得记录",c.arrivals],["缺件编号",c.gaps.join("、")||"暂无已知缺口"],
           ["上次清点",stamp(c.observed_at,true)],["最近完整",stamp(c.last_complete,true)],["值班",c.duty],["渠道",c.enabled?"只读":"已停用"],["模型委托",c.model?"按授权原件处理":"已关闭"]])}
         <small>${c.folder} · ${c.epoch||"待清点"} · 授权版本 ${c.version}</small></div>`);
@@ -636,6 +653,11 @@ document.addEventListener("click",async e=>{
   catch(error){s?.fail(error);}
   finally{btn.disabled=false;}
 });
+function changed(){
+  s.edits=(s.edits||0)+1;
+  s.dirty=true;
+  reviewProgress();
+}
 document.addEventListener("input",e=>{
   if(!s)return;
   if(e.target.name==="next_check"&&e.target.closest(".in-form")){
@@ -646,11 +668,9 @@ document.addEventListener("input",e=>{
     s.term=e.target.value;
     $("#in-list").innerHTML=queue(s);
   }else if(e.target.closest("#in-edit")){
-    s.edits=(s.edits||0)+1;
-    s.dirty=true;
     const row=e.target.closest(".in-field");
     if(row&&e.target.type!=="checkbox")$(".in-check input",row).checked=Boolean($(".in-value input",row).value.trim());
-    reviewProgress();
+    changed();
   }
 });
 document.addEventListener("visibilitychange",()=>{

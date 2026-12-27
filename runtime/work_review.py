@@ -351,7 +351,10 @@ def formulate(a, job, plan):
         if coverage:
             summary = f"邮箱已收 {coverage['received']} / {coverage['total'] if coverage['total'] is not None else '未知'}"
             summary += " · 仍有缺口" if coverage["gaps"] else ""
-            summary += " · 覆盖待核" if not coverage["current"] else " · 当前清单"
+            if coverage["gaps"] or not coverage["current"]:
+                summary += " · 收件可能不全，请核对原邮箱，不能判断客户是否已回复"
+            else:
+                summary += " · 当前清单"
         else:
             summary = "本人未获授权核对邮箱覆盖。"
         parts = [g.part for g in parsed.goals if "coverage" in g.tasks]

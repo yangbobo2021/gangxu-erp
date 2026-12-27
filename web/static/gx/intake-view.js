@@ -17,12 +17,19 @@ const download=(doc,n=0)=>"/api/intake-original/"+doc+"/"+n;
 const position=(m,k)=>m.locations.find(l=>l.key===k)?.label||"原文";
 const roleName=d=>d.reference||kinds[d.purpose]||"归属待核";
 
+export function mailWarning(c){
+  if(!c||c.complete)return null;
+  const last=c.observed_at?"上次核对邮箱 "+stamp(c.observed_at,true)+"。":"还没有核对过邮箱。";
+  const gap=c.gaps?.length?"仍有 "+c.gaps.length+" 封没有收到原件。":"可能还有新信未同步。";
+  return h`<p class="in-amber">${last}${gap}这里不能判断客户是否已回复。${c.enabled?"请刷新收件记录，仍未同步时核对原邮箱。":"请联系值班人核对原邮箱。"}</p>`;
+}
+
 export function coverage(c){
   if(!c)return h`<div class="in-status"><span class="in-dot"></span>仅显示分配给你的受限事项</div>`;
   return h`<div class="in-status ${c.complete?"":"problem"}"><span class="in-dot"></span>
-    <b>${c.complete?"已同步":"覆盖待核"}</b>${c.total==null?"暂无清单":h`<span>${c.current?"":"上次 "}${c.received} / ${c.total} 封</span>`}
+    <b>${c.complete?"已同步":c.gaps?.length?"仍有邮件未收齐":!c.enabled?"自动收件已停用":"可能还有新信未同步"}</b>${c.total==null?"暂无清单":h`<span>${c.current?"":"上次 "}${c.received} / ${c.total} 封</span>`}
     <span>${stamp(c.observed_at)}</span>${c.manual?h`<span>人工补入 ${c.manual}</span>`:null}
-    ${cmd("coverage","清点详情","","in-small")}</div>`;
+    ${cmd("coverage","查看收件情况","","in-small")}</div>`;
 }
 
 export function queue(s){
@@ -163,12 +170,13 @@ function direction(s,stage){
     const due=d.schedule?.follow_due||d.schedule?.late;
     const time=stamp(d.schedule?.follow_at||d.next_check,true);
     return tell(due?"需要你跟进":"已安排 "+time+" 跟进",due?"到时间了，请核对客户回复":disputed.length?"还需你向客户问清楚":"留意后续来信",h`
+      <div data-mail-warning>${mailWarning(s.coverage)}</div>
       ${disputed.length?h`<div class="in-disputes">${differences(d,false,true)}</div>`:null}
       <p>${reason||followUp(d)||"收到补充资料后，请核对原文。"}</p>
-      ${due?h`<p class="in-amber">原定 ${time} 跟进。请查看有无回复，仍未确认就继续追问或调整时间。</p>`:null}`,
+      ${due?h`<p class="in-amber">原定 ${time} 跟进。核对最新来信后，仍未确认就继续追问或调整时间。</p>`:null}`,
       [questionFor(d)?cmd("question","查看询问内容","","primary","mail"):null,
         cmd("wait",due?"安排下次跟进":"调整跟进时间","","","time"),d.available.length?edit("先核对已有资料",false):null,action],
-      "系统只检查这票是否办完，没有发信。若你已联系客户，请留意这里的新来信。");
+      "系统只检查这票是否办完，没有发信。这里可复制询问内容，演练请勿对外发送。");
   }
   if(stage==="conflict"){
     const impact=disputed.some(k=>["gross_kg","volume_cbm"].includes(k))?

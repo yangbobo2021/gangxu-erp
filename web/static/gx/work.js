@@ -2,7 +2,7 @@
 // Only this window can acknowledge its own rendered original. Saved history never auto-plays.
 import {api,h,$,icon,roles,stamp,usageText} from "./ui.js";
 import * as incoming from "./intake.js";
-import {cmd} from "./intake-view.js";
+import {cmd,mailWarning} from "./intake-view.js";
 
 export const windowID=crypto.randomUUID();
 const busy=r=>["queued","running","stopping"].includes(r.state);
@@ -32,6 +32,7 @@ function duties(d){
     ${cmd("delegate",m.active?"调整期限":"限时委托","","in-small")}
     ${m.active?cmd("delegate","撤销委托","revoke","in-small"):null}</div>`:null;
   return h`<div class="between"><h3>在办 · ${d.rows.length} 项</h3>${nav("重新核对","refresh")}</div>
+    ${d.inbox?h`<div data-mail-warning>${mailWarning(d.inbox.coverage)}</div>`:null}
     ${d.rows.map(r=>{
       const path=r.kind==="draft_review"?"/decisions/"+r.inquiry:r.kind==="demand"?"/inbox/"+r.id:r.inquiry?"/inquiries/"+r.inquiry+(r.kind==="help"?"#compare":""):"/inbox/";
       return h`<section class="duty-item">
@@ -42,7 +43,7 @@ function duties(d){
         <small>系统检查进度 · ${r.last_check?"上次 "+stamp(r.last_check,true)+" · ":""}下次 ${stamp(r.next_check,true)}，不代人联系</small>
       </section>`;
     })}
-    ${!d.rows.length?h`<p>目前没有分到你的在办事项。邮箱覆盖请另看清点结果。</p>`:null}
+    ${!d.rows.length?h`<p>目前没有分到你的在办事项。请另核对邮箱有没有新信。</p>`:null}
     ${grant}
     ${d.readings.length?h`<details class="reading-log" ${d.readings.some(busy)?"open":""}>
       <summary>查看邮件读取记录 · ${d.readings.length} 份</summary>

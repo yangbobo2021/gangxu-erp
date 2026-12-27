@@ -135,6 +135,25 @@ class WorkDecisions(Browser):
         self.assertEqual(self.db(lambda: row(self.people["lin"], uid))["owner"], "林悦")
         self.shot("one-of-two")
 
+    def test_single_weight_edit_does_not_move_the_reuse_choice(self):
+        self.uid = self.db(lambda: returned(self.people))
+        self.db(lambda: recovery.DecisionRecovery.deliver(self, 256, "12:11"))
+        p = self.p
+        p.set_viewport_size({"width": 1440, "height": 900})
+        self.login("lin")
+        p.get_by_role("link", name="核对待办补件").click()
+        form = p.locator("#in-edit")
+        check = form.locator("[name=use_gross_kg]")
+        reuse = form.locator("[name=reuse]")
+        expect(check).to_be_visible()
+        check.scroll_into_view_if_needed()
+        offset = reuse.evaluate("x=>x.offsetTop")
+        check.check()
+        expect(reuse).not_to_be_checked()
+        expect(form.locator(".in-change-summary")).to_contain_text("245 kg → 256 kg")
+        self.assertLessEqual(abs(reuse.evaluate("x=>x.offsetTop") - offset), 1)
+        self.shot("weight-not-authorized")
+
     def test_change_estimates_and_current_prices_are_not_the_same_set(self):
         self.uid = self.db(lambda: returned(self.people))
         self.login("lin")

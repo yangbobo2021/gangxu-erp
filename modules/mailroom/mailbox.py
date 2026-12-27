@@ -67,7 +67,7 @@ def coverage(a):
         current=fresh,
         observed_at=iso(b.observed_at),
         last_complete=iso(b.complete_at),
-        problem=b.problem or ("" if fresh else "清单已过期，覆盖待核"),
+        problem=b.problem or ("" if fresh else "上次清点已过期，请核对最新来信。"),
     )
 
 
