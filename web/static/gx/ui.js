@@ -67,12 +67,18 @@ export async function api(path,body={}) {
   return payload;
 }
 let timeout;
+export function clearNotice(){
+  clearTimeout(timeout);
+  const n=$("#notice");
+  n.classList.remove("show");
+  n.textContent="";
+}
 export function notify(message) {
   const n=$("#notice");
   n.textContent=message;
   n.classList.add("show");
   clearTimeout(timeout);
-  timeout=setTimeout(()=>n.classList.remove("show"),4400);
+  timeout=setTimeout(clearNotice,4400);
 }
 export function modal(title,inner) {
   const dialog=$("#sheet");

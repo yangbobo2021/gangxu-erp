@@ -24,16 +24,16 @@ const state=q=>q.pending?"待接手":"跟进中";
 const deadline=(q,me)=>h`<span class="deadline ${isLate(q,me)?"late":""}">${icon("time",15)} ${stamp(q.promise_due||q.due_at,true)}</span>`;
 export function listing(s) {
   const {rows,me,term,scope}=s;
-  const screens=[["all","全部",()=>true],["mine","我主责",q=>q.owner_id===me.id],
-    ["pending","待我接手主责",q=>q.pending_id===me.id],["late","已超时",q=>isLate(q,me)]];
+  const screens=[["all","全部",()=>true],["mine","我负责对客",q=>q.owner_id===me.id],
+    ...(me.role==="buy"?[]:[["pending","等我接手整票",q=>q.pending_id===me.id]]),["late","已超时",q=>isLate(q,me)]];
   const matches=rows.filter(screens.find(x=>x[0]===scope)[2]).filter(q=>[q.reference,q.customer,q.contact,
       q.customer_code,q.owner,q.route].join(" ").toLowerCase().includes(term.trim().toLowerCase()));
-  return h`<section class="page-title"><div><h1>客户询价</h1><p>空运出口 <span class="dot">·</span> 机场到机场</p></div>
+  return h`<section class="page-title"><div><h1>客户询价</h1><p>空运出口 <span class="dot">·</span> 机场到机场${me.role==="buy"?" · 下表列出整票的对客进度，核价和选稿看上方工作。":""}</p></div>
     ${me.actions.includes("inquiry.register")?button("登记询价","op","primary","inquiry.register","plus"):""}</section>
     <section class="panel">
       <div class="toolbar"><div class="filters">${screens.map(([k,label,fn])=>button(h`${label} <b>${rows.filter(fn).length}</b>`,"filter",k===scope?"active":"",k))}</div>
       <label class="search">${icon("search")}<input aria-label="搜索询价" placeholder="参考号、客户、负责人" value="${term}" id="search"></label></div>
-      <div class="gridhead"><span>客户 / 参考号</span><span>航线与货量</span><span>下次截止 · 上海</span><span>负责人</span><span>状态</span></div>
+      <div class="gridhead"><span>客户 / 参考号</span><span>航线与货量</span><span>回复客户 · 上海</span><span>对客负责人</span><span>状态</span></div>
       ${matches.map(q=>h`<button type="button" data-act="open" data-id="${q.id}" class="record">
         <span class="record-title"><b>${q.customer}</b><small>${q.reference} · ${q.contact}</small></span>
         <span>${route(q)}<small>${physical(q)}</small></span>
@@ -91,12 +91,20 @@ function salesStep(s){
       party.issues.length?button("核对客户来件","tab","","sources"):button("核实客户与付款方","party-confirm","primary"));
   }
   if(q.holds.length||q.missing.length){
-    const groups=Object.entries(s.unverified||{});
-    const wording=groups.map(([id,keys])=>button("核实"+keys.map(k=>columns[k]).join("、"),"verify-group","primary",id,"file"));
-    return lead(q.missing.includes("preference")?"客户对中转有什么要求？":"哪些运输要求可以用于核价？",q.missing.includes("preference")?
-      "客户原话「"+q.preference+"」。请按原话区分偏好和硬性限制，这会决定哪些运输方案可用。":
-      "按登记依据分组核实。有新限制时，以客户有效原件为准。",
-      [...wording,button("查看全部依据","tab","text","sources")]);
+    if(q.transfer_policy==="clarify")return lead("中转要求还需客户确认",
+      "原话「"+q.checks.preference.excerpt+"」。先向客户问清限制，再核实新来件。未澄清前暂停报价。",button("查看全部依据","tab","primary","sources"));
+    const groups=Object.entries(s.unverified||{}).sort((a,b)=>Number(b[1].includes("preference"))-Number(a[1].includes("preference")));
+    const wording=groups.map(([id,keys],i)=>{
+      const action=keys.length===1?"核实"+columns[keys[0]]:keys.includes("preference")?
+        "判断中转要求并核对 "+keys.length+" 项":"核对"+keys.map(k=>columns[k].split("（")[0]).join("、");
+      return button(action,"verify-group",i?"":"primary",id,"file");
+    });
+    const choose=q.missing.includes("preference");
+    const note=choose?"客户原话「"+q.preference+"」。是优先直达、明确禁止中转，还是要再问清楚？这会影响可以比较的运价。":
+      "请对照客户来信，核实件数、重量等还不能用于核价的内容。";
+    return lead(choose?"客户对中转有什么要求？":"哪些运输要求可以用于核价？",
+      note+(groups.length>1?" 资料来自 "+groups.length+" 份原件，请分别核对。":""),
+      [...wording,button("查看全部依据","tab",groups.length?"text":"primary","sources")]);
   }
   const task=s.help.find(h=>["offered","accepted"].includes(h.state));
   if(task){
@@ -104,7 +112,7 @@ function salesStep(s){
       "原委托已不能交回。退回后请按最新条件重新安排，你继续负责对客回复。",
       button("查看核价进度","tab","primary","compare"));
     return lead(task.pending?"等"+task.pending+"接手核价":task.owner+"正在核价",
-      "交回期限 "+stamp(task.due_at,true)+"。你继续负责对客回复。",button("查看核价进度","tab","primary","compare"));
+      (new Date(task.due_at)<=new Date(me.at)?"核价已到期，请跟进 · ":"核价交回 ")+stamp(task.due_at,true)+"。"+(task.pending?"对方接手前，请你跟进。":s.coverage?.total?"已核 "+s.coverage.done+"/"+s.coverage.total+"，尚未交回。":"")+"你仍需在 "+stamp(q.promise_due||q.due_at,true)+" 前回复客户。",button("查看核价进度","tab","primary","compare"));
   }
   const returned=s.help[0];
   if(s.can_request&&returned?.state==="returned")return lead("核价已退回 · 请重新安排",
@@ -113,6 +121,13 @@ function salesStep(s){
   if(s.can_request)return lead("请谁核对运输成本？",physical(q)+" · "+q.service+" · "+transferLabel(q.transfer_policy)+
     "。请同事核价只使用已有运价，不联系供应商。交回后由你定价并跟进客户。",button("请同事核价","help","primary","request","people"));
   if(s.review_state)return lead(s.review_log?"查看送选进度与结果":"核价已交回，可以定价了",s.review_log?"核对指定版本和交接结果，客户仍由你跟进。":"对照成本、时效与中转条件确定内部售价。保存草稿不会自动送选或发给客户。",h`<a class="review-link" href="/decisions/${q.id}">继续本票办理</a>`);
+}
+
+function helpTiming(s){
+  const r=s.help.find(x=>["offered","accepted"].includes(x.state));
+  if(!r)return [];
+  return [[staleHelp(s,r)?"核价等退回":r.pending?"核价等接手":"核价负责人",r.pending||r.owner],
+    ["核价交回期限",stamp(r.due_at,true)]];
 }
 
 export function overview(s){
@@ -129,12 +144,12 @@ export function overview(s){
    ${q.transfer_policy?button("核对客户要求","source-go","text",q.checks.preference.link,"file"):null}</section>
   ${s.party?h`<section class="panel space">
     <div class="between"><h2>客户与付款方</h2><span id="identity-status" class="flag ${s.party.confirmed?"":"amber"}">${s.party.confirmed?"已核实":"待核实"}</span></div>
-    ${facts([["联系人",s.party.sender||q.contact],["联系权限",!s.party.confirmed?"待核实":s.party.roles.includes("amend")?"询价与更改":"仅可询价，请核实更改授权"],["付款人",s.party.payer],["适用范围",s.party.scope],["约定",s.party.basis]])}
+    ${facts([["联系人",s.party.sender?q.contact+" · "+s.party.sender:q.contact],["联系权限",!s.party.confirmed?"待核实":s.party.roles.includes("amend")?"询价与更改":"仅可询价，请核实更改授权"],["付款方",s.party.payer===q.customer_code?q.customer+" · "+s.party.payer:s.party.payer],["适用范围",s.party.scope],["付款依据",s.party.basis]])}
     ${s.party.issues.length?h`<p class="hint">${s.party.issues.join("、")}，由 ${s.party.owner} 负责。</p>${button("查看原件","tab","text","sources","file")}`:
       !next&&!s.party.confirmed&&(me.id===q.owner_id||me.role==="lead")?button("核实客户与付款方","party-confirm","primary"):null}
   </section>`:null}</div>
   <aside><section class="panel space"><h2>责任与时限</h2>
-    ${facts([["当前主责",q.owner],["派发待接",q.pending||"无"],["原始收件",stamp(q.received_at,true)],["实际登记",stamp(q.registered_at,true)],
+    ${facts([["对客负责人",q.owner],...(q.pending?[["整票等接手",q.pending]]:[]),...helpTiming(s),["原始收件",stamp(q.received_at,true)],["实际登记",stamp(q.registered_at,true)],
         ["首次回复期限",q.replied_at?stamp(q.due_at,true):deadline(q,me)],["客户编号",q.customer_code]])}
     ${q.response_minutes?h`<p>首次回复 ${stamp(q.replied_at)} · ${q.response_minutes.total} 分钟<br>登记前 ${q.response_minutes.before} 分钟 / 登记后 ${q.response_minutes.after} 分钟</p><b>承诺反馈　${deadline(q,me)}</b>`:null}
     ${q.pending?h`<p class="hint">${q.pending} 明确接手前，仍由 ${q.owner} 负责。</p>`:null}</section>

@@ -70,3 +70,10 @@
   .work-multi{max-height:76px}
   .handoff{padding:12px}
 }
+.rate-deadlines{display:flex;gap:4px 18px;flex-wrap:wrap}
+.rate-deadlines span{color:#4c655e}
+.rate-deadlines .late{color:#934115}
+.rate-coverage .alt-source{color:#4c655e;font-size:12px}
+.rate-coverage details{width:100%;font-size:13px;color:#7d4a16}
+.rate-coverage summary{cursor:pointer}
+.rate-coverage small{color:#405f59}

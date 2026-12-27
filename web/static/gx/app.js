@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
-import {h,$,api,avatar,brand,button,facts,field,icon,modal,notify,roles,stamp,titleOf} from "./ui.js";
+import {h,$,api,avatar,brand,button,facts,field,icon,modal,notify,clearNotice,roles,stamp,titleOf} from "./ui.js";
 import {transferLabel,columns,listing,header,overview,historyItems,form,decoded} from "./inquiry.js";
 
 import {evidence,evidenceForm} from "./evidence.js";
@@ -29,6 +29,7 @@ function loading(active){
   }
 }
 function signIn() {
+  clearNotice();
   clearTimeout(follow);
   decisions.stop();
   work.close();
@@ -39,6 +40,7 @@ function signIn() {
   Object.assign(s,initial());desk.tray(s);
   staged=null;
   $("#sheet").close();
+  $("#sheet").replaceChildren();
   $("#app").innerHTML=h`<div class="login"><section class="intro">${brand()}
     <div><div class="tag">上海 · 空运出口</div><h1>从客户的第一封询价，<br>到有据可查的报价草稿。</h1>
       <svg aria-hidden="true" viewBox="0 0 460 118" fill="none">
@@ -128,6 +130,7 @@ async function watch(){
       note.innerHTML=h`<span class="handoff-warning">本票进度已变化，保留当前页面。${button("核对最新进度","refresh","text")}</span>`;
       return;
     }
+    clearNotice();
     // Keep the selected rate and current tab. Only replace an idle page.
     Object.assign(s,data);
     render();
@@ -163,6 +166,7 @@ function reference(tab,id){
     item.sha||item.fragment?.sha,item.sequence]);
 }
 async function refresh(target){
+  clearNotice();
   decisions.stop();
   if(location.pathname==="/"||location.pathname.startsWith("/inbox")||location.pathname.startsWith("/decisions")){
     const me=await api("me");
@@ -246,7 +250,8 @@ function impactDetails(name,impact){
   const doc=same&&impact.sha&&s.docs.find(x=>x.sha===impact.sha&&x.filename===impact.filename);
   for(const [key,value] of Object.entries(impact)){
     if(key.endsWith("_id"))continue;
-    const title=columns[key]||key;
+    if(key==="issues"&&Array.isArray(value)&&!value.length)continue;
+    const title=name==="party.confirm"&&key==="basis"?"付款依据":columns[key]||key;
     if(key==="transfer_sources"&&Array.isArray(value)){
       for(const proof of value)main.push(["补证结论",proof.verdict]);
       if(value.length)records.push([title,readable(value)]);
@@ -257,7 +262,7 @@ function impactDetails(name,impact){
       records.push([title,readable(value)]);
       continue;
     }
-    if(key==="customer"&&same&&value===s.q.customer_code)main.push([title,s.q.customer+" · "+value]);
+    if(["customer","payer"].includes(key)&&same&&value===s.q.customer_code)main.push([title,s.q.customer+" · "+value]);
     else main.push([title,readable(value)]);
   }
   return h`${purposes[name]?h`<p class="preview-purpose">${purposes[name]}</p>`:null}
@@ -266,23 +271,47 @@ function impactDetails(name,impact){
 }
 async function preview(name,data,back=null){
   const p=await api("actions/"+name+"/preview",{data});
-  staged={name,body:{key:crypto.randomUUID(),data,ticket:p.ticket},back};
+  staged={name,body:{key:crypto.randomUUID(),data,ticket:p.ticket},impact:p.impact,back};
   modal("核对 · "+p.title,h`<p class="hint">${p.rule}</p>
     ${["buy.request","buy.respond"].includes(name)?cooperation.preview(p):impactDetails(name,p.impact)}
     ${data.reason?h`<p>办理原因 · ${data.reason}</p>`:null}
     <footer>${button("返回修改","amend")}${button("确认办理","commit","primary","","check")}</footer>`);
 }
+// State comes from the refreshed record. A successful request is only one step.
+function feedback(name,data,impact){
+  if(data.transfer_policy==="clarify")return "已记录原话，待客户澄清";
+  const task=s.help?.[0], c=s.coverage;
+  const count=c?.total?"已核 "+c.done+"/"+c.total:"";
+  if(name==="buy.request"){
+    return task?.state==="offered"&&task.pending===impact.to?"已邀请，等"+task.pending+"接手核价":"已提交核价邀请，请看最新进度";
+  }
+  if(name==="buy.respond"){
+    if(data.decision==="accept")return "已接手核价"+(count?"，"+count:"")+"，尚未交回";
+    if(data.decision==="return")return "已交回核价结果，由"+impact.contact_owner+"跟进";
+    return "已退回核价请求，未交回结果";
+  }
+  if(name==="buy.check")return (impact.code||"本份")+" 已核实"+(count?" · "+count+(c.complete?"，待交回":"，尚未交齐"):"");
+  if(name==="mail.link")return "已关联原件"+(c?"，本次尚未核价":"，请核对适用范围");
+  if(name==="party.confirm")return "已核实身份与付款方，付款条件另核";
+  if(name==="inquiry.verify")return "已记录本次核对"+(s.q?.missing.length?"，还需核对 "+s.q.missing.length+" 项":"");
+  if(name==="draft.save")return "内部稿已保存，未发送";
+  if(name==="buy.select")return "已内部选用，未对客报价或订舱";
+  return "已记录"+(titleOf[name]||"本次办理");
+}
 async function commit(){
-  const {name,body}=staged;
+  const {name,body,impact}=staged;
+  const actor=s.me.id, current=staged;
   const result=await api("actions/"+name+"/commit",body);
+  if(staged!==current||s.me?.id!==actor)return;
   if(name==="draft.save"){s.working=null;s.dirty=false;}
   if(result.kind==="link") s.selectedDoc=result.object;
   const uid=result.kind==="inquiry"&&name!=="team.suspend"?result.object:idFromPath();
   if(name==="draft.save")s.draft=result.object;
   await go(uid,name==="draft.save"?"drafts":uid===s.q?.id?s.tab:"summary",true);
+  if(staged!==current||s.me?.id!==actor)return;
   staged=null;
   $("#sheet").close();
-  const outcome=body.data.transfer_policy==="clarify"?"已记录原话，待客户澄清":(titleOf[name]||"操作")+"已完成";
+  const outcome=feedback(name,body.data,impact);
   notify(outcome+" · 回执 "+result.receipt.slice(0,8));
 }
 const onClick={

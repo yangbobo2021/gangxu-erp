@@ -193,3 +193,16 @@ dialog .error{scroll-margin-block:24px}
 :is(button,input,select,textarea,a,summary):focus-visible{outline:3px solid #177565;outline-offset:2px}
 :is(.in-bar,.rail) :is(a,button):focus-visible{outline-color:var(--lime)}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;scroll-behavior:auto!important;animation:none!important}}
+.transfer-choice{padding:14px 16px;border-radius:10px;background:#f0f8f4;line-height:1.6;margin:12px 0;overflow-wrap:anywhere}
+.transfer-choice p{margin:2px 0;color:#395c55;font-size:14px}
+.transfer-choice small{display:block;margin:6px 0 0;color:#405f59}
+.transfer-choice label{margin-top:9px}
+.verify-row{grid-template-columns:minmax(0,1fr) minmax(85px,auto)}
+.verify-row label,.verify-row input{min-width:0;width:100%}
+#notice{font-size:14px;line-height:1.55;overflow-wrap:anywhere}
+@media(max-width:580px){
+ .case-step .actions{flex:1 1 100%}
+ .case-step .actions button{width:100%}
+ .case-step{padding:15px}
+ .transfer-choice{padding:12px}
+}
