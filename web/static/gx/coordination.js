@@ -19,7 +19,7 @@ export function proofNote(s,rate=null){
   if(!pending.length)return;
   return pending.map(p=>h`<div class="proof-choice">
     <b>${p.code} ${p.matches?"有直飞补证待核":"补证货量与本票不符"}</b>
-    <p>${p.matches?"先对照原件。关联后要重核本方案，费用只算一次。":"证明限于 "+p.boxes+" 箱、"+Number(p.kg)+" kg、"+Number(p.cbm)+" m³，不能用来确认本票直飞。"}</p>
+    <p>${p.matches?"先查看原件，确认适用再关联。关联后要重核本方案，费用只算一次。":"证明限于 "+p.boxes+" 箱、"+Number(p.kg)+" kg、"+Number(p.cbm)+" m³，不能用来确认本票直飞。"}</p>
     ${p.matches?button(rate?"查看这份直飞证明":"查看 "+p.code+" 直飞证明","candidate","",p.filename,"file"):null}
   </div>`);
 }
@@ -31,7 +31,7 @@ function candidates(s){
     <strong>${list.some(c=>c.required)?"哪些供应商回价要用于本票？":s.supplements.length?"补充证明适用于这票吗？":"本次未采用的回价"}</strong><small>${list.some(c=>c.required)?"关联后还要核对费用。":""}${s.supplements.length?"补证只说明适用条件，不单独计价。":""}</small>
     ${s.supplements.map(c=>h`<div class="batch-rate supplement">
       <div><b>${c.code} · 直飞补证待核</b>${supplementScope(c)}<p class="${c.matches?"":"late"}">${supplementText(c)}</p>
-        <small>${c.subject} · ${stamp(c.received_at,true)}</small></div>
+        <small>${c.subject} · ${stamp(c.received_at,true)}${c.matches?" · 核对后可预览关联":""}</small></div>
       ${button("核对 "+c.code+" 补证","candidate",c.matches?"primary":"",c.filename,"file")}
     </div>`)}
     ${list.map(c=>h`<div class="batch-rate">
@@ -166,16 +166,30 @@ export function handoff(s){
   </section>`;
 }
 
+// Summarise only the checks carried by this handback, never the rows visible under a filter.
+function handbackReason(s,excluded){
+  const offers=(s.coverage?.checks||[]).map(check=>{
+    const rate=s.rates.find(r=>r.link===check.link&&r.binding===check.binding&&r.check_version===check.version);
+    const cost=check.code+" USD "+check.cost;
+    return rate?cost+"，预计 "+rate.days+" 天，"+rate.transfer:cost;
+  });
+  const start="按毛重 "+Number(s.q.gross_kg)+" kg 核价。";
+  const pending=s.supplements.some(p=>p.matches);
+  const risk=(pending?"未采用待核补证，不能承诺直飞。":"")+"班期与舱位未确认。";
+  const omitted=[...new Set(excluded.map(r=>r.code))];
+  const scope=omitted.length?"未列入 "+omitted.join("、")+"，原因见不适用的回价。":"";
+  const note=start+offers.join("。")+"。"+scope+risk;
+  return offers.length&&note.length<=240?note:start+"请按下方核价回执逐项核对。"+risk;
+}
+
 export function form(s,step){
   const request=step==="request", row=s.help.find(open);
   const choices=s.me.members.filter(m=>m.id!==s.me.id&&["buy","lead"].includes(m.role))
     .map(m=>[m.id,m.name+" · "+roles[m.role]]);
   const excluded=[...s.candidates.filter(c=>!c.required),...s.rates.filter(r=>!r.eligible&&!r.transfer_pending)];
-  const note=excluded.map(r=>r.code+" 未列入，"+r.issues.join("、")).join("。");
-  const withoutProof=step==="return"&&s.supplements.some(c=>c.matches);
   const reason=request?"核对本票可用运价、时效和附加费，按当前依据交回。":
     step==="accept"?"接手核对本票已有运价，按约定时间交回。":
-    step==="return"?(withoutProof?"直飞依据未核实，本次只按现有条件交回，不承诺直飞。":"按本票现有依据交回核价。")+(note.length<180?note:"另有不适用的回价，详见原件。"):"";
+    step==="return"?handbackReason(s,excluded):"";
   const deadline=s.q.promise_due||s.q.due_at;
   const due=suggestedTime(s.me.at,30,deadline);
   modal(request?"请同事核价":steps[step],h`<form data-help="${step}">
@@ -220,7 +234,7 @@ export async function trace(s,id){
       <b>${x.code||x.reference} · ${e.actor} · ${stamp(e.at,true)}</b>
       <p>${e.reason} · 回执 ${e.receipt.slice(0,8)}</p>
       ${kind==="help"?h`<p>${states[x.state]} · ${x.owner} ${x.pending}</p>`:h`
-        <p>${x.chargeable} kg · USD ${x.cost} · 询价 v${x.version} · ${x.binding===r?.binding?"当前依据":"历史依据"}</p>
+        <p>计费重 ${x.chargeable} kg · USD ${x.cost} · 询价 v${x.version} · ${x.binding===r?.binding?"当前依据":"历史依据"}</p>
         ${d?button("核对内部稿 v"+d.sequence,"see-draft","text",d.id):null}
         ${r?button("运价原件","proof","text",r.link):null}
         ${x.requirement?button("客户要求","proof","text",x.requirement):null}

@@ -67,6 +67,7 @@ function costs(s,r){
   const job=s.help.find(h=>["accepted","offered"].includes(h.state));
   const mine=!job||(job.state==="accepted"&&job.owner_id===s.me.id&&job.basis===s.q.basis);
   const recheck=s.coverage?.recheck.includes(r.link);
+  const mayCheck=r.eligible&&mine&&s.me.actions.includes("buy.check")&&(!r.checked||recheck);
   return h`<section data-panel="costs" data-code="${r.code}" class="panel space">
     <div class="between"><h2>${r.supplier} · ${r.code}</h2>${icon("stack")}</div>
     <small>正在查看 ${s.q.reference} · 毛重 ${Number(s.q.gross_kg)} kg · 货好 ${stamp(s.q.ready_at,true)} 上海</small>
@@ -79,7 +80,8 @@ function costs(s,r){
     ${r.eligible?h`<p class="rate-risk">预计 ${r.days} 天 · ${routeDuty(s.q,r)}舱位和班期未确认。</p>`:null}
     ${job&&r.checked&&s.me.actions.includes("draft.save")?h`<p class="hint">${job.pending?"等待"+job.pending+"接手":job.owner+"正在核价"}，本轮交回后再定价。</p>`:null}
     <div class="actions">
-    ${r.eligible&&mine&&s.me.actions.includes("buy.check")&&(!r.checked||recheck)?
+    ${mayCheck?h`<p class="rate-boundary">只确认成本 USD ${r.cost} / 票 · ${["中转条件待核","缺直飞证明"].includes(r.transfer)?"直飞未证实":r.transfer==="全程直飞有据"?"直飞有据，舱位未确认":r.transfer}</p>`:null}
+    ${mayCheck?
       button(recheck?"本人重新核价":"确认核价","buy","primary","buy.check","check"):null}
     ${!job&&r.checked&&s.me.actions.includes("draft.save")&&(s.me.role==="lead"||s.q.owner_id===s.me.id)?button("起草报价","draft-open","primary",r.link,"file"):null}
     ${s.requires_review?reviewLink(s):r.checked&&s.me.actions.includes("buy.select")&&!r.selected?button("选用方案","buy","primary","buy.select","check"):null}

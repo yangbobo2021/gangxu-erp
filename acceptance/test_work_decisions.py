@@ -71,7 +71,7 @@ class WorkDecisions(Browser):
         card = p.locator(".case-step")
         expect(card).to_contain_text("中转")
         self.shot("decide-requirement")
-        card.get_by_role("button").first.click()
+        card.get_by_role("button", name=re.compile("判断中转要求并核对")).click()
         expect(dialog.locator("[name=transfer_policy]")).to_be_in_viewport()
         expect(dialog.locator("[name=d_preference]")).to_have_value("")
         self.shot("choose-condition")
@@ -83,6 +83,8 @@ class WorkDecisions(Browser):
         expect(dialog).to_contain_text("客户原话")
         expect(dialog.locator("dd", has_text=re.compile("^直达优先$"))).to_have_count(1)
         expect(dialog.get_by_text("拒绝", exact=True)).to_have_count(0)
+        for phrase in ("PVG-FRA", "纸质笔记本", "机场到机场", "15", "询价 LC-184"):
+            expect(dialog.locator(".adopted")).to_contain_text(phrase)
         self.shot("source-preference")
         self.button("返回修改")
         expect(dialog.locator("[name=transfer_policy]")).to_have_value("prefer_direct")
@@ -154,6 +156,10 @@ class WorkDecisions(Browser):
         self.confirm()
         expect(p.locator(".rate-coverage")).to_contain_text("补证件数、毛重或体积与本票不符")
         self.button("核对 B-29")
+        boundary = cost.locator(".rate-boundary")
+        for detail in ("只确认成本", "USD 627.60", "直飞未证实"):
+            expect(boundary).to_contain_text(detail)
+        self.shot("proof-excluded-cost-only")
         self.button("确认核价")
         prior = p.get_by_label("办理原因", exact=True).input_value()
         self.button("展开编辑办理原因")
@@ -215,6 +221,34 @@ class WorkDecisions(Browser):
         self.assertEqual(live["owner"], "林悦")
         self.assertIn("11:00", live["due_at"])
         self.shot("read-reply-evidence")
+
+    def test_changed_evidence_interrupts_the_actual_draft_in_comparison(self):
+        self.uid = self.db(lambda: returned(self.people))
+        self.login("lin")
+        p = self.p
+        p.goto(self.live_server_url + "/inquiries/" + self.uid + "#compare")
+        p.locator('.offer[data-code="B-29"]').click()
+        self.button("起草报价")
+        dialog = p.locator("dialog")
+        dialog.locator("[name=sale]").fill("835.77")
+        dialog.locator("[name=valid_before]").fill("2026-12-26T12:00")
+        dialog.locator("[name=reason]").fill("确认未含订舱等承诺")
+        self.button("预览变化")
+        expect(dialog).to_contain_text("835.77")
+        self.shot("alternative-editor")
+        for word in ("供应商运价", "上版售价", "868.00", "本稿拟有效", "待核实", "付款条件"):
+            expect(dialog).to_contain_text(word)
+        for internal in ("prior_sale", "rate_until", "待接手"):
+            expect(dialog).not_to_contain_text(internal)
+        self.button("确认办理")
+        expect(p.locator(".drafts .customer-copy")).to_contain_text("835.77")
+        p.locator('.draft-row[data-code="B-29"]').first.click()
+        self.db(lambda: recovery.DecisionRecovery.deliver(self, 256, "12:11"))
+        expect(p.locator(".hold")).to_contain_text("旧依据已暂停", timeout=10000)
+        expect(p.locator(".archived-copy")).to_contain_text("不能沿用")
+        expect(p.locator(".drafts .customer-copy")).to_contain_text("835.77")
+        self.shot("suspended-on-new-letter")
+        self.assertEqual(self.db(lambda: row(self.people["lin"], self.uid))["gross_kg"], "245.000")
 
     def test_single_weight_edit_does_not_move_the_reuse_choice(self):
         self.uid = self.db(lambda: returned(self.people))

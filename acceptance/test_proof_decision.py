@@ -56,6 +56,10 @@ class ProofDecision(TwoDesks):
         expect(p.locator(".rate-coverage")).to_contain_text("B-29 有直飞补证待核")
         self.button("交回核价结果", p)
         expect(p.locator("dialog")).to_contain_text("不采用")
+        reason = p.get_by_label("办理原因", exact=True).input_value()
+        for term in ("245 kg", "A-71", "B-29", "不能承诺直飞"):
+            self.assertIn(term, reason)
+        self.assertNotIn("全程直飞有据", reason)
         self.button("预览变化", p)
         for term in ("B-29", "不能承诺直飞", "林悦"):
             expect(p.locator("dialog")).to_contain_text(term)
@@ -103,7 +107,15 @@ class ProofDecision(TwoDesks):
         expect(p.locator(".supplement")).to_have_count(0)
         self.both_checked()
         expect(p.locator(".rate-coverage")).not_to_contain_text("有直飞补证待核")
-        self.reply("交回核价结果")
+        self.button("交回核价结果", p)
+        reason = p.get_by_label("办理原因", exact=True).input_value()
+        for term in ("245 kg", "632.50", "706.00", "全程直飞有据", "预计 2 天", "舱位未确认"):
+            self.assertIn(term, reason)
+        self.button("预览变化", p)
+        expect(p.locator("dialog")).to_contain_text(reason)
+        self.shot("handback-scope", p)
+        self.button("确认办理", p)
+        expect(p.locator(".help-row").first).to_contain_text("已交回")
         self.p.goto(self.live_server_url + "/decisions/" + self.uid)
         main = self.p.locator(".decision-main")
         expect(main).to_contain_text("全程直飞有据")

@@ -150,11 +150,17 @@ class ChoiceContext(TwoDesks):
             expect(copy).to_contain_text(text)
         for text in ("632.50", "706.00", "预计运输 2 天", "经济方案仅供内部判断"):
             expect(copy).not_to_contain_text(text)
+        expect(dialog.get_by_role("link", name="核对客户回复记录")).to_be_visible()
         self.shot("same-price-different-transit")
         self.button("返回本票")
         expect(dialog).not_to_be_visible()
         expect(p.locator(".decision-status")).to_contain_text("尚未回复客户")
+        expect(p.locator(".status-steps section:last-child:not(.ok)")).to_contain_text("待首次回复")
+        expect(buyer.locator(".status-steps")).not_to_contain_text("待首次回复")
         self.shot("customer-reply-open")
+        p.locator(".after-choice").get_by_role("link", name="核对客户回复记录").click()
+        expect(p.locator(".reply-check")).to_contain_text("未登记首次回复")
+        self.shot("from-selected-to-reply")
         self.assertEqual(self.db(lambda: Selection.objects.count()), 1)
         self.assertEqual(
             self.db(lambda: Draft.objects.get(picked_at__isnull=False).snapshot["code"]), "A-71"

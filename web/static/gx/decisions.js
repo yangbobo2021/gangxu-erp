@@ -5,7 +5,7 @@ import {h,$,api,avatar,brand,field,icon,modal,notify,roles,stamp,clearNotice as 
 import {columns} from "./inquiry.js";
 import {returnInfo} from "./coordination.js";
 import {weightNote} from "./comparison.js";
-import {action,day,usd,ticketLine,routeDuty,draftSummary,saved,handoff,trail,request,submitRequest,respond,stateText} from "./handoff.js";
+import {action,day,usd,ticketLine,routeDuty,replyLink,draftSummary,saved,handoff,trail,request,submitRequest,respond,stateText} from "./handoff.js";
 
 const delta=v=>Number(v)===0?"持平":(Number(v)>0?"增加 ":"减少 ")+usd(Math.abs(Number(v)));
 let app,epoch=0,timer;
@@ -130,9 +130,11 @@ function receipt(s){
       ${editing?good.filter(o=>o.current).map(o=>h`<p>已保存 ${o.code} 第 ${o.current.sequence} 版</p>`):null}
       <p>${d.review&&["offered","accepted"].includes(d.review.state)?d.review.owner+" 负责选稿跟进":d.seller?"由你跟进客户":"对客销售 · "+d.owner}</p>
       ${d.review&&["offered","accepted"].includes(d.review.state)?h`<p>系统检查 ${day(d.review.next_check)}${d.review.level?" · "+d.review.level:""}</p>`:null}</section>
+      ${d.seller&&d.state==="selected"&&!d.replied_at?h`<section><b>${d.overdue?"首次回复已到期":"待首次回复"} · ${d.owner}</b>
+        <p>核对草稿，按公司要求完成审批和对客联系。这里只能核对记录。</p></section>`:null}
     </div>
     <div class="decision-due">${icon("time",17)} <b>${d.replied_at?"客户回复已登记":"尚未回复客户"}</b>
-      <p>${d.due_at?day(d.due_at)+" 前"+(d.replied_at?"履行承诺":"首次回复"):"暂无待处理回复"} · 上海</p>
+      <p>${d.due_at?(d.overdue?"原定 ":"")+day(d.due_at)+" 前"+(d.replied_at?"履行承诺":"首次回复"):"暂无待处理回复"} · 上海</p>
       ${d.overdue?h`<p class="late">已到期 · ${d.owner} 立即跟进</p>`:null}
       ${d.next_check?h`<p>系统下次检查 ${day(d.next_check)}${d.reminder?" · "+d.reminder:""}</p>`:null}</div>
     <a class="standard-link" href="/inquiries/${d.inquiry}#compare">打开询价详情 ${icon("chevron",16)}</a>
@@ -345,7 +347,7 @@ function basisContent(s,o){
     ${o.verified?h`<p>每公斤 USD ${o.per_kg} × ${o.chargeable} kg + 每票安检 USD ${o.security}</p>
     <strong>合计 USD ${o.cost}</strong>　${s.item.checker} 已核
     <small>核价回执 ${o.receipt}</small>`:h`<p>${o.issues.join("，")||"本轮尚未核实"}</p>`}
-    ${o.previous?h`<p>上一版基于 ${+o.previous.gross_kg} kg，采购成本 ${o.previous.cost}，售价 ${o.previous.sale}，预计毛利 ${o.previous.profit} 美元。</p>`:null}
+    ${o.previous?h`<p>上一版基于 ${+o.previous.gross_kg} kg，采购成本 ${o.previous.cost}${s.item.seller?h`，售价 ${o.previous.sale}，预计毛利 ${o.previous.profit}`:null} 美元。</p>`:null}
     ${o.verified?documents(s,o.receipt):original(s,o.link)}</div>`;
 }
 
@@ -377,7 +379,8 @@ async function proofread(s){
     <p class="preview-purpose">仅供内部校对，请核对总价、服务范围与未定条件。此处不会发送，也不会登记客户已收到回复。</p>
     <pre class="wrap customer-copy">${draft.customer_text}</pre>
     <p>${data.item.owner} 负责${data.item.replied_at?"跟进已登记的回复":"跟进首次回复"}${data.item.due_at?" · "+(data.item.overdue?"原定 ":"截止 ")+day(data.item.due_at)+" 上海":""}。这里仅校对，不改变回复记录。</p>
-    <footer>${action("返回本票","cancel")}</footer></div>`);
+    <p>正式对客前还需核实审批、付款条件、具体航班和舱位。请按公司渠道联系客户，演练到内部选用为止。</p>
+    <footer>${replyLink(data.item)}${action("返回本票","cancel")}</footer></div>`);
 }
 
 function previewContent(s,impact){

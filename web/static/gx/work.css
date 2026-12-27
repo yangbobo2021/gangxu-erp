@@ -82,6 +82,7 @@
 .billing-note small,.decision-proof .billing-note small{display:block;color:#42615a;font-size:12px}
 .rate-risk,.rate-decision .change-reason{font-size:14px;line-height:1.6;color:#874211}
 .rate-risk{margin:15px 0}
+.rate-boundary{flex:1 0 100%;margin:0;font-size:14px;font-weight:650;line-height:1.55;color:#234841}
 .proof-choice{flex-basis:100%;min-width:0;padding:10px 12px;margin:8px 0;border-radius:9px;color:#71420e;background:#fff5e2;font-size:14px;line-height:1.6;overflow-wrap:anywhere}
 .proof-choice p{font-size:14px;color:#674117;margin:4px 0 8px}
 .proof-choice button{color:#623a0d;border-color:#dcc59e;font-size:14px}

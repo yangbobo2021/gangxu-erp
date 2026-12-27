@@ -91,9 +91,10 @@ function alternatives(d,r){
   return h`<details class="omitted" data-compare-rates><summary>看其他核价 · 仅供对照</summary>
     ${others.map(o=>h`<div><b>${o.label} · ${o.code}</b>　预计 ${o.days} 天 · ${o.transfer} · 成本 USD ${o.cost}
       ${action("查看依据","basis","text",o.link)}</div>`)}
-    <p>选择其他方案前须退回，由销售重新指定。</p></details>`;
+    <p>${d.seller?"如需改送其他方案，请先收回送选，再重新指定。":r.state==="offered"?"接手后只能判断指定稿。若需另选，请拒绝接手并给销售说明原因。":"如需另选，请退回补充，由销售重新指定。"}</p></details>`;
 }
 
+export const replyLink=d=>h`<a class="reply-link" href="/inquiries/${d.inquiry}#sources">核对客户回复记录 ${icon("chevron",16)}</a>`;
 export function handoff(s){
   const d=s.item,r=d.review,x=r.scope,o=match(d,r),name=edition(o,x),who=r.reviewer;
   const seller=d.seller,chose=d.state==="selected",outdated=d.state==="historical";
@@ -115,9 +116,9 @@ export function handoff(s){
     <div class="decision-kicker">${icon(finished||returned?"check":"time",16)} ${stampText}</div>
     <h1>${title}</h1><p>${note}</p></div>
     ${chose&&seller?h`<section class="after-choice">
-      <div><b>${d.overdue?"请立即跟进客户":"回复客户前，请先核对内容"}</b>
-      <p>${routeDuty(d,x)}　付款条件、航班和舱位仍需确认。</p></div>
-      ${action("校对客户版草稿","proofread","primary","","file")}</section>`:null}
+      <div><b>${d.overdue?"请立即跟进客户":d.replied_at?"回复记录已登记，请核对后续承诺":"还需首次回复客户"}</b>
+      <p>${routeDuty(d,x)}</p><p>正式审批、付款条件、航班和舱位仍需确认。</p></div>
+      <div class="next-contact">${action("校对客户版草稿","proofread","primary","","file")}${replyLink(d)}</div></section>`:null}
     ${returned?h`<div class="handoff-instruction"><b>${x.code} 第 ${x.sequence} 版 · ${r.actor} 的说明</b><p>${r.reason}</p></div>`:null}
     ${returned&&seller?saved(s,true):h`
       ${draftSummary(o,x,false,!stale&&!outdated)}
