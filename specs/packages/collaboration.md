@@ -215,6 +215,10 @@
 
 当双方核对送选范围时，页面应区分已核实的客户原话、送选人意见、本轮其他仍有效的核价及其时效、成本和路线差异 [[collaboration-73](#collaboration-73)]，不能把比较对象当作可一并选用的稿件。
 
+### collaboration-80
+
+当同事选稿或交回时，送选人即使展开只读对照仍须能获知办理结果 [[collaboration-78](#collaboration-78)]，切换到历史稿也应按所看版本的路线校对。
+
 ## 验证
 
 ### collaboration-12
@@ -323,4 +327,4 @@
 
 ### collaboration-79
 
-当收件迟到并需继续办理时，系统验收应核对个人提醒与旧清单同时出现、补件到达和恢复核对后的变化 [[collaboration-76](#collaboration-76)]，验证误选片段的纠正 [[collaboration-77](#collaboration-77)]，并在选用后核对同价不同稿的实际取用与对客状态 [[collaboration-78](#collaboration-78)]。
+当收件迟到并需继续办理时，系统验收应核对个人提醒与旧清单同时出现、补件到达和恢复核对后的变化 [[collaboration-76](#collaboration-76)]，验证误选片段的纠正 [[collaboration-77](#collaboration-77)]，并在选用后核对同价不同稿的实际取用 [[collaboration-78](#collaboration-78)]、交回反馈和对客状态 [[collaboration-80](#collaboration-80)]。
