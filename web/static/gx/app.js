@@ -343,6 +343,14 @@ async function commit(){
   staged=null;
   $("#sheet").close();
   const outcome=feedback(name,body.data,impact);
+  if(name==="draft.save"){
+    // Multiple versions may share a code. A save receipt belongs to the exact draft displayed.
+    const note=$(".draft-receipt"), saved=s.drafts?.find(d=>d.id===result.object);
+    if(saved&&note?.dataset.draftId===saved.id){
+      note.textContent=saved.code+" 第 "+saved.sequence+" 版 · "+outcome+" · 回执 "+result.receipt.slice(0,8);
+      return;
+    }
+  }
   notify(outcome,result.receipt);
 }
 const onClick={
@@ -364,7 +372,9 @@ const onClick={
     const expanded=document.createElement("textarea");
     expanded.name=input.name;expanded.required=input.required;
     expanded.value=input.value;expanded.rows=5;
-    input.replaceWith(expanded);button.remove();expanded.focus();
+    input.replaceWith(expanded);button.remove();
+    expanded.style.height=expanded.scrollHeight+2+"px";
+    expanded.setSelectionRange(0,0);expanded.focus();expanded.scrollTop=0;
   },
   "inspect-rate":link=>{
     s.rate=link;
@@ -414,7 +424,10 @@ document.addEventListener("submit",async e=>{
     else if(f.dataset.draft)await preview(f.dataset.draft,pricing.params(s,f),f);
     else if(f.dataset.help)await preview(...cooperation.params(s,f),f);
     else if(f.dataset.buy)await preview(f.dataset.buy,{id:s.q.id,version:s.q.version,link:f.dataset.link,reason:f.elements.reason.value},f);
-    else if(f.dataset.review)await preview(f.dataset.review,reviewData(s,f),f);
+    else if(f.dataset.review){
+      const data=reviewData(s,f);
+      if(data)await preview(f.dataset.review,data,f);
+    }
     else if(f.dataset.evidence) {
       const data=Object.fromEntries(new FormData(f));
       if(data.version) data.version=Number(data.version); else data.inquiry=s.q.id;

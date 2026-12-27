@@ -74,8 +74,19 @@ class WorkDecisions(Browser):
         card.get_by_role("button", name=re.compile("判断中转要求并核对")).click()
         expect(dialog.locator("[name=transfer_policy]")).to_be_in_viewport()
         expect(dialog.locator("[name=d_preference]")).to_have_value("")
-        self.shot("choose-condition")
+        sent = []
+        p.on("request", lambda req: sent.append(req.url))
+        self.button("预览变化")
+        error = dialog.locator(".transfer-choice [role=alert]")
+        expect(error).to_contain_text("请先")
+        expect(error).to_be_in_viewport(ratio=1.0)
+        expect(dialog.locator("[name=transfer_policy]")).to_be_in_viewport(ratio=1.0)
+        expect(dialog.locator("[name=transfer_policy]")).to_be_focused()
+        self.assertFalse(any("inquiry.verify/preview" in url for url in sent))
+        self.shot("unanswered-condition")
         dialog.get_by_label("中转条件", exact=True).select_option("prefer_direct")
+        expect(error).to_have_count(0)
+        self.shot("choose-condition")
         expect(dialog).to_contain_text("不代表客户同意中转")
         self.button("采信本组登记值")
         self.button("预览变化")
@@ -176,7 +187,15 @@ class WorkDecisions(Browser):
         self.shot("two-checked-after-filing")
         self.button("交回核价结果")
         self.button("展开编辑办理原因")
-        expect(p.locator("dialog textarea[name=reason]")).to_have_value(re.compile(".*C-03.*"))
+        note = p.locator("dialog textarea[name=reason]").input_value()
+        for term in ("毛重 125 kg", "计费重 217 kg", "12-28 18:00", "C-03", "缺安检费"):
+            self.assertIn(term, note)
+        self.assertLessEqual(len(note), 240)
+        self.assertTrue(
+            p.locator("dialog textarea[name=reason]").evaluate(
+                "e=>e.scrollTop===0 && e.scrollHeight<=e.clientHeight+1"
+            )
+        )
         self.shot("read-full-reason")
 
     def test_customer_and_help_deadlines_pass_separately_while_reading(self):
@@ -242,11 +261,17 @@ class WorkDecisions(Browser):
             expect(dialog).not_to_contain_text(internal)
         self.button("确认办理")
         expect(p.locator(".drafts .customer-copy")).to_contain_text("835.77")
+        receipt = p.locator(".draft-receipt")
+        for term in ("B-29", "内部稿已保存", "未发送", "回执"):
+            expect(receipt).to_contain_text(term)
+        expect(p.locator("#notice")).to_be_empty()
+        self.shot("versioned-save")
         p.locator('.draft-row[data-code="B-29"]').first.click()
         self.db(lambda: recovery.DecisionRecovery.deliver(self, 256, "12:11"))
         expect(p.locator(".hold")).to_contain_text("旧依据已暂停", timeout=10000)
         expect(p.locator(".archived-copy")).to_contain_text("不能沿用")
         expect(p.locator(".drafts .customer-copy")).to_contain_text("835.77")
+        expect(receipt).to_be_empty()
         self.shot("suspended-on-new-letter")
         self.assertEqual(self.db(lambda: row(self.people["lin"], self.uid))["gross_kg"], "245.000")
 

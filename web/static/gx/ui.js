@@ -83,7 +83,9 @@ export function notify(message,receipt="") {
   n.textContent=message;
   n.classList.add("show");
   clearTimeout(timeout);
-  timeout=setTimeout(clearNotice,4400);
+  // Inline receipts occupy space. Keep them until navigation or the next result so
+  // buttons do not move under a user's finger. Transient overlays never take up space.
+  if(!receipt)timeout=setTimeout(clearNotice,4400);
 }
 // A pending action disables its own button. Remember it before the browser drops focus.
 let lastButton=null;
@@ -131,19 +133,24 @@ document.addEventListener("invalid",e=>{
   if(!form||!field.closest("#sheet,#app"))return;
   e.preventDefault();
   if(form.querySelector("input:invalid,textarea:invalid,select:invalid")!==field)return;
+  const name=field.getAttribute("aria-label")||field.labels?.[0]?.firstChild?.textContent?.trim();
+  const message=field.type==="datetime-local"?"请补全可用的日期和时间，按上海时间填写。":
+    field.name==="reason"?"请写明依据或原因，接手的同事需要知道为什么这样处理。":
+    field.validity.valueMissing&&name?"请补全「"+name+"」。":"请检查这里的内容和格式。";
+  fieldIssue(field,message);
+},true);
+
+export function fieldIssue(field,message){
   clearFieldIssue(field);
   const note=document.createElement("small");
   note.className="field-error";
   field.dataset.issue=note.id="field-issue-"+(++issueSequence);
   note.setAttribute("role","alert");
-  const name=field.getAttribute("aria-label")||field.labels?.[0]?.firstChild?.textContent?.trim();
-  note.textContent=field.type==="datetime-local"?"请补全可用的日期和时间，按上海时间填写。":
-    field.name==="reason"?"请写明依据或原因，接手的同事需要知道为什么这样处理。":
-    field.validity.valueMissing&&name?"请补全「"+name+"」。":"请检查这里的内容和格式。";
+  note.textContent=message;
   field.setAttribute("aria-invalid","true");
   field.setAttribute("aria-errormessage",note.id);
   (field.closest("label")||field).after(note);
   field.focus();
   field.scrollIntoView({block:"center"});
-},true);
+}
 document.addEventListener("input",e=>clearFieldIssue(e.target));

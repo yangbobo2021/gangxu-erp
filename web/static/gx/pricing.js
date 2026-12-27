@@ -41,6 +41,7 @@ export function drafts(s){
   return h`<div class="split drafts">
     <section class="panel space">
       <div class="between"><h2>草稿与历史 · ${s.drafts.length}</h2><span class="rev">USD</span></div>
+      <div class="draft-receipt" role="status" data-draft-id="${chosen.id}"></div>
       ${s.drafts.map(d=>h`<button class="draft-row" aria-pressed="${String(d.id===chosen.id)}" data-act="draft" data-id="${d.id}" data-code="${d.code}">
         <span><b>${d.code} · 第 ${d.sequence} 版</b><small>计费重 ${d.chargeable} kg · ${stamp(d.created,true)}</small></span>
         <span><b>${d.sale}</b><small>预计毛利 ${d.profit}</small></span>

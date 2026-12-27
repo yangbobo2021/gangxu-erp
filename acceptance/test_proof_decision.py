@@ -15,11 +15,11 @@ from .test_resume_web import TwoDesks
 
 @override_settings(GX_MR_RATES=True)
 class ProofDecision(TwoDesks):
-    def prepare(self):
+    def prepare(self, linked="ABC"):
         def office():
             uid = returned(self.people)
             detach(self.people, uid)
-            for key in "ABC":
+            for key in linked:
                 associate(self.people["zhou"], uid, key)
             return uid
 
@@ -73,6 +73,42 @@ class ProofDecision(TwoDesks):
         expect(main).not_to_contain_text("MR-B-proof")
         self.shot("without-proof-sales")
 
+    def test_unlinked_exclusion_is_available_for_review_without_giving_mail_access(self):
+        self.prepare("AB")
+        p = self.review
+        self.both_checked()
+        self.button("交回核价结果", p)
+        reason = p.get_by_label("办理原因", exact=True).input_value()
+        self.assertLessEqual(len(reason), 240)
+        for term in (
+            "C-03",
+            "服务范围不同",
+            "缺安检费",
+            "632.50",
+            "706.00",
+            "计费重 245 kg",
+            "12-28 18:00",
+        ):
+            self.assertIn(term, reason)
+        self.button("预览变化", p)
+        confirm = p.locator("dialog")
+        expect(confirm).to_contain_text("核价人")
+        expect(confirm).to_contain_text(reason)
+        self.shot("excluded-paid-scope", p)
+        self.button("确认办理", p)
+        expect(p.locator(".help-row").first).to_contain_text("已交回")
+        sales = self.p
+        sales.goto(self.live_server_url + "/decisions/" + self.uid)
+        status = sales.locator(".decision-status")
+        status.get_by_text("核价人交回说明", exact=True).click()
+        expect(status).to_contain_text("缺安检费")
+        expect(status.get_by_text(reason, exact=True)).to_be_visible()
+        expect(sales.locator(".decision-main")).not_to_contain_text("C-03")
+        self.shot("excluded-in-handback", sales)
+        sales.goto(self.compare)
+        expect(sales.locator(".batch-rate")).to_have_count(0)
+        expect(sales.locator("body")).not_to_contain_text("MR-C.eml")
+
     def test_newly_available_optional_proof_invalidates_an_old_return_preview(self):
         self.prepare()
         self.both_checked()
@@ -107,6 +143,12 @@ class ProofDecision(TwoDesks):
         expect(p.locator(".supplement")).to_have_count(0)
         self.both_checked()
         expect(p.locator(".rate-coverage")).not_to_contain_text("有直飞补证待核")
+        handback = p.get_by_role("button", name="交回核价结果", exact=True)
+        old = handback.bounding_box()
+        # The old banner collapsed after 4.4s. Measure through that real boundary without input.
+        p.wait_for_timeout(5000)
+        self.assertAlmostEqual(handback.bounding_box()["y"], old["y"], delta=1)
+        self.shot("no-jump-after-return", p)
         self.button("交回核价结果", p)
         reason = p.get_by_label("办理原因", exact=True).input_value()
         for term in ("245 kg", "632.50", "706.00", "全程直飞有据", "预计 2 天", "舱位未确认"):

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
-import {h,$,button,field,api,modal,pick} from "./ui.js";
+import {h,$,button,field,api,modal,pick,fieldIssue} from "./ui.js";
 import {columns,transferLabel} from "./inquiry.js";
 
 const attributes=["route","service","cargo","boxes","gross_kg","volume_cbm","ready_at","preference"];
@@ -75,10 +75,15 @@ export function reviewData(s,f){
       patch[key]=key==="ready_at"?raw+":00+08:00":key==="boxes"?Number(raw):raw;
     }
   }
+  if(!accept.length&&!reject.length){
+    if(f.dataset.group==="true"&&f.elements.transfer_policy){
+      return fieldIssue(f.elements.transfer_policy,"请先选中转条件，或在下方核对登记值。不确定能否中转时，可选待客户澄清。");
+    }
+    return fieldIssue(f.querySelector(".verify-row select"),"请先选择要核实的资料，并说明是否采用登记值。");
+  }
   if(data.transfer_policy)common.transfer_policy=data.transfer_policy;
   if(f.dataset.group==="true"&&accept.includes("preference")&&!data.transfer_policy){
-    f.elements.transfer_policy.focus();
-    throw new Error("请先根据客户原话选择中转条件。如果还需向客户确认，请选待客户澄清。");
+    return fieldIssue(f.elements.transfer_policy,"请先根据客户原话选择中转条件。如果还需向客户确认，请选待客户澄清。");
   }
   if(data.resume_pricing)common.resume_pricing=true;
   return {...common,accept,reject,patch,resolution:data.resolution||null,suggestion:f.dataset.suggestion||null};
