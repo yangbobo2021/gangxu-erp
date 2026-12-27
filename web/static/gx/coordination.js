@@ -1,6 +1,10 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 import {api,h,button,field,reasonInput,pick,roles,stamp,modal,facts,suggestedTime} from "./ui.js";
 
+export function customerTiming(q,me){
+  const due=q.promise_due||q.due_at;
+  return {at:stamp(due,true),kind:q.replied_at?"承诺反馈":"首次回复",late:Date.parse(due)<=Date.parse(me.at)};
+}
 const steps={accept:"接手核价",decline:"退回请求",return:"交回核价结果",release:"说明原因并退回"};
 const states={accepted:"已接手",offered:"待接",returned:"已退回",done:"已交回"};
 const open=row=>["accepted","offered"].includes(row.state);
@@ -107,6 +111,7 @@ function assignment(s,r,actions){
   const ready=s.coverage?.complete;
   const late=Date.parse(r.due_at)<=Date.parse(s.me.at);
   const prior=s.help.find(h=>h.state==="done")?.scope.gross_kg;
+  const customer=customerTiming(q,s.me);
   const question=offered?(mine?"接手这次核价吗？":"等待"+r.pending+"接手核价"):
     !mine?"等待"+r.owner+"核对运价":ready?s.supplements.some(p=>p.matches)?"费用已核，还要核对直飞证明吗？":"成本都核实了吗，可以交回吗？":"哪些运价能用于这票货？";
   const note=!mine?"接手、核实、交回分别记录。交回后销售才能按本轮结果定价。":
@@ -122,7 +127,7 @@ function assignment(s,r,actions){
     ${mine&&!offered?s.candidates.some(c=>c.required)?button("定位待关联回价","rate-jump","text","link","chevron"):
       ready&&actions.includes("return")?button("定位交回按钮","rate-jump","text","return","chevron"):null:null}
     <p class="rate-deadlines"><b class="${late?"late":""}">${late?"核价已到期 · ":"核价交回 "}${stamp(r.due_at,true)}</b>
-      <span>${q.owner} 回复客户 ${stamp(q.promise_due||q.due_at,true)}</span></p>
+      <span class="${customer.late?"late":""}">${q.owner} · ${customer.kind}${customer.late?"已超时，原定 ":"截止 "}${customer.at}</span></p>
   </div>`;
 }
 

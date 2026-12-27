@@ -42,11 +42,12 @@ export function drafts(s){
     <section class="panel space">
       <div class="between"><h2>草稿与历史 · ${s.drafts.length}</h2><span class="rev">USD</span></div>
       ${s.drafts.map(d=>h`<button class="draft-row" aria-pressed="${String(d.id===chosen.id)}" data-act="draft" data-id="${d.id}" data-code="${d.code}">
-        <span><b>${d.code} · 第 ${d.sequence} 版</b><small>${d.chargeable} kg · ${stamp(d.created,true)}</small></span>
+        <span><b>${d.code} · 第 ${d.sequence} 版</b><small>计费重 ${d.chargeable} kg · ${stamp(d.created,true)}</small></span>
         <span><b>${d.sale}</b><small>预计毛利 ${d.profit}</small></span>
         <span class="flag ${d.current?"":"amber"}">${!d.current?"已失效":d.selected?"已选用":"内部草稿"}</span></button>`)}
-      <div class="between minor-title"><h2>客户版校对</h2><small>仅供内部使用</small></div>
+      <div class="between minor-title"><h2>${chosen.current?"客户版校对":"历史正文 · 已失效"}</h2><small>仅供内部使用</small></div>
       ${chosen.transfer_policy&&chosen.transfer?h`<p class="hint route-duty">${chosen.code} · 第 ${chosen.sequence} 版　${routeDuty({transfer_policy:chosen.transfer_policy,owner:s.q.owner},chosen)}</p>`:null}
+      ${!chosen.current?h`<p class="hint caution archived-copy"><b>已失效，不能沿用</b> · 当时毛重 ${Number(chosen.gross_kg)} kg · 计费重 ${chosen.chargeable} kg。以下保留当时的原文和拟定日期，不能用于当前报价。</p>`:null}
       <pre class="wrap customer-copy">${chosen.customer_text}</pre>
     </section>
     <aside class="panel space" data-draft="${chosen.id}" data-version="${chosen.version}" data-sequence="${chosen.sequence}">
@@ -59,7 +60,7 @@ export function drafts(s){
         ["负责人",chosen.owner],["待核实",chosen.pending.join("、")]])}
       ${chosen.delta.cost?h`<div class="diff"><h3>较上一版 · USD</h3>${facts([["成本变化",delta(chosen,"cost")],["毛利变化",delta(chosen,"profit")]])}</div>`:null}
       <div class="actions">
-        ${s.requires_review?reviewLink(s):chosen.current&&!chosen.selected&&s.me.actions.includes("buy.select")?button("选用此稿","choose","primary",chosen.id,"check"):null}
+        ${!chosen.current?button("按当前资料核对运价","tab","","compare"):s.requires_review?reviewLink(s):!chosen.selected&&s.me.actions.includes("buy.select")?button("选用此稿","choose","primary",chosen.id,"check"):null}
         ${source(s,"核对依据",chosen.link,chosen.link_version)}
         ${chosen.transfer_sources.map(ref=>source(s,"直飞补证",ref.link,ref.link_version))}
         ${button("查看回执","draft-trail","text",chosen.id)}

@@ -111,6 +111,8 @@ class WorkDecisions(Browser):
         expect(notice).to_contain_text("等周明接手")
         expect(p.locator(".case-step")).to_contain_text("12:41")
         expect(p.locator("main")).not_to_contain_text("派发待接")
+        expect(p.locator(".case-step")).to_contain_text("首次回复已超时")
+        expect(p.locator(".case-step")).not_to_contain_text("仍需在")
         self.shot("wait-for-buyer")
         self.button("退出登录")
         expect(p.locator("#login")).to_be_visible()
@@ -170,6 +172,49 @@ class WorkDecisions(Browser):
         self.button("展开编辑办理原因")
         expect(p.locator("dialog textarea[name=reason]")).to_have_value(re.compile(".*C-03.*"))
         self.shot("read-full-reason")
+
+    def test_customer_and_help_deadlines_pass_separately_while_reading(self):
+        def start():
+            intake.configure("SHA-A", enabled=True, model=False)
+            clock("10:56", advance=True)
+            uid = receive(self.people, pair())
+            finish_identity(self.people, uid)
+            return uid
+
+        uid = self.db(start)
+        self.login("lin")
+        p = self.p
+        p.goto(self.live_server_url + "/inquiries/" + uid)
+        self.button("请同事核价")
+        p.locator("select[name=to]").select_option(str(self.people["zhou"].id))
+        p.locator("input[name=due_at]").fill("2026-12-14T11:10")
+        self.confirm()
+        step = p.locator(".case-step")
+        expect(step).to_contain_text("等周明接手核价")
+        expect(step).to_contain_text("11:00")
+        expect(step).not_to_contain_text("已超时")
+        self.shot("before-reply-due")
+        self.db(lambda: clock("11:00", advance=True))
+        expect(step).to_contain_text("首次回复已超时", timeout=10000)
+        for term in ("林悦", "立即", "11:00", "核价交回", "11:10"):
+            expect(step).to_contain_text(term)
+        expect(step).not_to_contain_text("已到期")
+        self.shot("reply-overdue-only")
+        self.db(lambda: clock("11:10", advance=True))
+        expect(step).to_contain_text("核价已到期", timeout=10000)
+        expect(step).to_contain_text("首次回复已超时")
+        self.shot("two-separate-deadlines")
+        self.button("查看核价进度")
+        expect(p.locator(".rate-deadlines")).to_contain_text("首次回复已超时")
+        self.button("询价概览")
+        self.button("核对客户回复记录")
+        expect(p.locator(".doc-grid")).to_be_visible()
+        expect(p.locator(".reply-check")).to_contain_text("未登记首次回复")
+        live = self.db(lambda: row(self.people["lin"], uid))
+        self.assertFalse(live["replied_at"])
+        self.assertEqual(live["owner"], "林悦")
+        self.assertIn("11:00", live["due_at"])
+        self.shot("read-reply-evidence")
 
     def test_single_weight_edit_does_not_move_the_reuse_choice(self):
         self.uid = self.db(lambda: returned(self.people))

@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 import {h,icon,avatar,button,stamp,field,pick,facts,titleOf,roles} from "./ui.js";
-import {returnInfo,staleHelp} from "./coordination.js";
+import {returnInfo,staleHelp,customerTiming} from "./coordination.js";
 
 export const transferLabel=policy=>({clarify:"中转限制待客户澄清",prefer_direct:"直达优先，中转仅作备选",no_transfer:"全程禁止中转"})[policy]||"中转条件待核";
 export const columns = {
@@ -19,9 +19,9 @@ export const columns = {
 };
 const physical=q=>h`${q.boxes} 箱 · ${Number(q.gross_kg)} kg · ${Number(q.volume_cbm)} m³`;
 const route=q=>h`<span class="route">${q.route.slice(0,3)} ${icon("plane",15)} ${q.route.slice(-3)}</span>`;
-export const isLate=(q,me)=>new Date(q.promise_due||q.due_at)<=new Date(me.at);
+export const isLate=(q,me)=>customerTiming(q,me).late;
 const state=(q,me)=>me.role==="buy"?(q.pending?"待交接":"对客跟进"):(q.pending?"待接手":"跟进中");
-const deadline=(q,me)=>h`<span class="deadline ${isLate(q,me)?"late":""}">${icon("time",15)} ${stamp(q.promise_due||q.due_at,true)}</span>`;
+const deadline=(q,me)=>h`<span class="deadline ${isLate(q,me)?"late":""}">${icon("time",15)} ${stamp(q.promise_due||q.due_at,true)}${isLate(q,me)?" 已超时":""}</span>`;
 export function listing(s) {
   const {rows,me,term,scope}=s;
   const screens=[["all","全部",()=>true],["mine","我负责对客",q=>q.owner_id===me.id],
@@ -78,8 +78,13 @@ export function header(s,tabs) {
 function salesStep(s){
   const {q,me,party}=s;
   if(!s.intake_id||!party||q.owner_id!==me.id||q.pending||!me.actions.includes("buy.request"))return;
-  const lead=(title,note,actions)=>h`<section class="case-step" aria-label="本票下一步">
-    <div><span class="case-label">本票下一步</span><h2>${title}</h2><p>${note}</p></div><div class="actions">${actions}</div></section>`;
+  const customer=customerTiming(q,me);
+  const lead=(title,note,actions)=>h`<section class="case-step ${customer.late?"case-due":""}" aria-label="本票下一步">
+    ${customer.late?h`<div class="reply-alert" role="status">
+      <div><h2>${customer.kind}已超时 · ${q.owner}，请立即跟进</h2>
+      <p>原定 ${customer.at}（上海）。请先核对联系记录，内部办理不会延长客户期限。</p></div>
+      ${button("核对客户回复记录","tab","primary","sources","mail")}</div>`:null}
+    <div class="case-scope"><span class="case-label">${customer.late?"内部进度":"本票下一步"}</span><h2>${title}</h2><p>${note}</p></div><div class="actions">${actions}</div></section>`;
   if(q.holds.some(h=>h.intake))return lead("是否按客户的新来件变更这票询价？","先核对新旧内容。确认前，原值不变，受影响的核价和报价暂停。",
     h`<a class="review-link" href="/inbox/${s.intake_id}">核实这次来件</a>`);
   if(!party.confirmed){
@@ -112,7 +117,7 @@ function salesStep(s){
       "原委托已不能交回。退回后请按最新条件重新安排，你继续负责对客回复。",
       button("查看核价进度","tab","primary","compare"));
     return lead(task.pending?"等"+task.pending+"接手核价":task.owner+"正在核价",
-      (new Date(task.due_at)<=new Date(me.at)?"核价已到期，请跟进 · ":"核价交回 ")+stamp(task.due_at,true)+"。"+(task.pending?"对方接手前，请你跟进。":s.coverage?.total?"已核 "+s.coverage.done+"/"+s.coverage.total+"，尚未交回。":"")+"你仍需在 "+stamp(q.promise_due||q.due_at,true)+" 前回复客户。",button("查看核价进度","tab","primary","compare"));
+      (new Date(task.due_at)<=new Date(me.at)?"核价已到期，请跟进 · ":"核价交回 ")+stamp(task.due_at,true)+"。"+(task.pending?"对方接手前，请你跟进。":s.coverage?.total?"已核 "+s.coverage.done+"/"+s.coverage.total+"，尚未交回。":"")+(customer.late?"":"你仍需在 "+customer.at+" 前"+customer.kind+"。"),button("查看核价进度","tab",customer.late?"":"primary","compare"));
   }
   const returned=s.help[0];
   if(s.can_request&&returned?.state==="returned")return lead("核价已退回 · 请重新安排",

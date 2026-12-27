@@ -6,10 +6,15 @@
 .review-record summary{font-size:13px;color:var(--sea)}
 .preview-purpose{color:var(--ink);font-weight:550;line-height:1.75;margin:12px 0}
 .case-step{display:flex;align-items:center;flex-wrap:wrap;gap:12px 24px;padding:18px 21px;margin:0 0 16px;border:1px solid #b9dfcd;border-radius:var(--radius);background:#edf9f1}
-.case-step>div:first-child{flex:1 1 310px;min-width:0;overflow-wrap:anywhere}
+.case-step:not(.case-due)>div:first-child,.case-step>.case-scope{flex:1 1 310px;min-width:0;overflow-wrap:anywhere}
 .case-step h2{font-size:19px;color:var(--deep);margin-bottom:3px}
 .case-step p{font-size:14px;color:#3c5c55;line-height:1.7}
 .case-step .actions{flex-wrap:wrap;max-width:100%}
+.case-step.case-due{background:#fffaf1;border-color:#ead5ae}
+.case-due .reply-alert{flex:1 0 100%;display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:10px;border-bottom:1px solid #ead5ae;padding-bottom:12px}
+.case-due .reply-alert h2{color:#8a3d13}
+.case-due .case-scope h2{font-size:16px}
+.reply-check p{margin:4px 0}
 .case-step button{white-space:normal;max-width:100%}
 body,h1,h2,h3,p,dl,dd,ol{margin:0}
 body:has(dialog[open]){overflow:hidden}

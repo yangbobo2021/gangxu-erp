@@ -121,4 +121,12 @@ class ProofDecision(TwoDesks):
         drafts.locator('[data-code="A-71"]').last.click()
         expect(drafts.locator(".route-duty")).to_contain_text("需要中转")
         expect(drafts.locator(".route-duty")).not_to_contain_text("有直飞依据")
+        expect(drafts.locator(".archived-copy")).to_contain_text("已失效")
+        for v in ("当时毛重 125 kg", "计费重 217 kg", "不能沿用"):
+            expect(drafts.locator(".archived-copy")).to_contain_text(v)
+        expect(drafts.locator(".customer-copy")).to_contain_text("868.00")
+        expect(drafts.get_by_text("核对内部售价", exact=True)).to_have_count(0)
         self.shot("transit-route-history")
+        drafts.locator('[data-code="B-29"]').first.click()
+        expect(drafts.locator(".archived-copy")).to_have_count(0)
+        expect(drafts.locator(".customer-copy")).to_contain_text("832.12")

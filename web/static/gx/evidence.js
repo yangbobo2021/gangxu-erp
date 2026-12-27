@@ -26,6 +26,10 @@ export function evidence(s) {
   const current=isPending?pending:s.docs.find(d=>d.id===s.selectedDoc)||s.docs.at(-1)||pending;
   const canEdit=s.me.sources.some(slot=>slot.name===current?.filename);
   return h`<section class="panel space">
+    ${s.q.owner_id===s.me.id?h`<div class="hint reply-check">
+      <b>${s.q.replied_at?"已登记首次回复 · "+stamp(s.q.replied_at,true):"未登记首次回复"}</b>
+      <p>${s.q.replied_at?"请核对回复原件，并按承诺跟进。":"请先核对本票联系记录。收到客户来信不等于已回复。只有已有真实回复记录时，才能从相应的历史回复原件登记。"}</p>
+      <small>本次练习不对外发送，不要联系真实客户。</small></div>`:null}
     <div class="between"><h2>关联原件 · ${s.docs.length}</h2>
     ${freeSlots(s).length?button("关联来件","evidence-form","","mail.link","plus"):null}</div>
     ${current?h`<div class="doc-grid"><nav class="doc-nav">

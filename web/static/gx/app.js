@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 import {h,$,api,avatar,brand,button,facts,field,icon,modal,notify,clearNotice,roles,stamp,titleOf} from "./ui.js";
-import {transferLabel,columns,listing,header,overview,historyItems,form,decoded} from "./inquiry.js";
+import {isLate,transferLabel,columns,listing,header,overview,historyItems,form,decoded} from "./inquiry.js";
 
 import {evidence,evidenceForm} from "./evidence.js";
 
@@ -99,7 +99,8 @@ function render(){
 }
 
 function changes(data){
-  return JSON.stringify([data.q?.version,data.me.decisions,data.review_state,data.help?.[0],
+  const deadlines=data.q&&[isLate(data.q,data.me),data.help?.some(r=>["offered","accepted"].includes(r.state)&&Date.parse(r.due_at)<=Date.parse(data.me.at))];
+  return JSON.stringify([deadlines,data.q?.version,data.me.decisions,data.review_state,data.help?.[0],
     data.coverage,data.supplements?.map(c=>[c.sha,c.matches]),data.candidates?.map(c=>[c.sha,c.required]),data.q?.holds,data.rates?.map(r=>[r.link,r.checked,r.eligible,r.binding])]);
 }
 
@@ -118,7 +119,7 @@ async function watch(){
       s.tasks=data.tasks;
       root.innerHTML=invitations()||"";
     }
-    if(!s.q&&idle()&&JSON.stringify(data.rows)!==JSON.stringify(s.rows)){
+    if(!s.q&&idle()&&(JSON.stringify(data.rows)!==JSON.stringify(s.rows)||s.rows.some(q=>isLate(q,s.me)!==isLate(q,data.me)))){
       Object.assign(s,data);
       render();
       return;
@@ -127,7 +128,7 @@ async function watch(){
     const note=$("[data-live-note]");
     if(!changed){note.textContent="";return;}
     if(!idle()||!["summary","compare"].includes(s.tab)||s.viewChanged){
-      note.innerHTML=h`<span class="handoff-warning">本票进度已变化，保留当前页面。${button("核对最新进度","refresh","text")}</span>`;
+      note.innerHTML=h`<span class="handoff-warning">${isLate(data.q,data.me)?(data.q.replied_at?"承诺反馈":"首次回复")+"已超时，"+data.q.owner+" 请立即跟进。":""}本票进度已变化，保留当前页面。${button("核对最新进度","refresh","text")}</span>`;
       return;
     }
     clearNotice();
