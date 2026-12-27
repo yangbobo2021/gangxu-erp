@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
-import {api,h,button,field,pick,roles,stamp,modal,facts,suggestedTime} from "./ui.js";
+import {api,h,button,field,reasonInput,pick,roles,stamp,modal,facts,suggestedTime} from "./ui.js";
 
 const steps={accept:"接手核价",decline:"退回请求",return:"交回核价结果",release:"说明原因并退回"};
 const states={accepted:"已接手",offered:"待接",returned:"已退回",done:"已交回"};
@@ -32,7 +32,7 @@ function candidates(s){
     </div>`)}
     ${list.map(c=>h`<div class="batch-rate">
       <div><b>${c.supplier} · ${c.code}</b>
-        ${c.required?h`<p>${c.transfer_pending||c.transfer} · ${c.days?c.days+" 天":"时效待核"} · ${stamp(c.valid_before,true)} 前有效</p>
+        ${c.required?h`<p>${c.transfer_pending||c.transfer} · ${c.days?c.days+" 天":"时效待核"} · ${stamp(c.valid_before,true)} 前接受运价</p>
           <small>每计费公斤 USD ${c.per_kg}，安检费 USD ${c.security} / 票</small>`:
           h`<p class="late">未列入 · ${c.issues[0]||"适用范围待核"}</p>${c.issues.length>1?h`<details><summary>查看其余 ${c.issues.length-1} 项原因</summary><p>${c.issues.slice(1).join("、")}</p></details>`:null}`}
         <details><summary>核对供应商原件 · ${c.filename}</summary>
@@ -54,14 +54,14 @@ export function candidate(s,filename){
     <p>本票 ${s.q.boxes} 箱 · 毛重 ${Number(s.q.gross_kg)} kg · ${Number(s.q.volume_cbm)} m³ · ${stamp(s.q.ready_at,true)} 备齐</p>
     <div class="billing-note">
       ${proof?supplementScope(c):c.required?h`<b>运价原信 · ${c.transfer} · 预计 ${c.days} 天</b>
-        <p>每计费公斤 USD ${c.per_kg}，安检费每票 USD ${c.security}。有效至 ${stamp(c.valid_before,true)} 前。</p>
+        <p>每计费公斤 USD ${c.per_kg}，安检费每票 USD ${c.security}。需在上海时间 ${stamp(c.valid_before,true)} 前接受运价。</p>
         <small>时效是预计天数，不能据此认定直飞或已留舱。</small>`:h`<p>未列入 · ${c.issues.join("、")}</p>`}
     </div>
     <p>${c.subject} · ${c.sender}</p><pre class="wrap">${c.terms}</pre>
     <p class="hint">${proof?supplementText(c)+" 关联补证会重核适用范围，原核价可能失效。不新增费用。":
       c.required?"只将这封原信关联到本票，尚未核价。":"这份材料未列入核价。关联仅供对照，仍须按当前条件复查。"}</p>
     <input type="hidden" name="filename" value="${filename}">
-    ${field("关联原因","reason",proof?"核对补证与本票货量和运输要求的适用范围":c.required?"核实已有报价的来源及本票范围":"留存不适用依据供核对")}
+    ${reasonInput("关联原因",proof?"核对补证与本票货量和运输要求的适用范围":c.required?"核实已有报价的来源及本票范围":"留存不适用依据供核对")}
     <footer><button class="primary">预览变化</button></footer></form>`);
 }
 
@@ -75,9 +75,11 @@ function progress(s,row){
     c.missing.length?"待关联 "+c.missing.join("、"):c.pending.length?"待补证 "+c.pending.join("、"):
     waiting.length?"待核 "+waiting.map(r=>r.code).join("、"):"范围或依据有变化，请核实或退回。";
   return h`<div class="rate-coverage">
-    <b>${c.total?"已核 "+c.done+"/"+c.total:"范围待核"} · ${row.owner} 负责交回</b>
+    <b>${c.total?"费用已核 "+c.done+"/"+c.total:"范围待核"} · ${row.owner} 负责交回</b>
     <span>${mine?note:c.complete?"核齐待交回":"尚未交回"}</span>
     ${mine?proofNote(s):null}
+    ${s.rates.filter(r=>r.eligible&&r.transfer_sources?.length).map(r=>h`<small>
+       ${r.code} · ${r.transfer_sources.map(p=>p.verdict).join("、")}。${r.transfer==="全程直飞有据"?"航班和舱位未确认。":"仍可按原价核算，不能承诺直飞。"}</small>`)}
     ${mine&&c.complete&&s.supplements.some(p=>p.matches)?h`<p>若先交回，本次只使用已核实的依据，不能据此承诺直飞。</p>`:null}
     ${mine&&(c.missing.length||c.pending.length)?h`<span class="alt-source">也可另选已有原件 ${button("关联待核原件","evidence-form","text","mail.link","file")}</span>`:null}
     ${mine?waiting.map(r=>button("核对 "+r.code,"inspect-rate","",r.link,"chevron")):null}
@@ -117,6 +119,8 @@ function assignment(s,r,actions){
     <h2>${question}</h2><p>${q.reference} · ${q.cargo} · ${q.boxes} 箱 · ${Number(q.gross_kg)} kg · ${Number(q.volume_cbm)} m³ · ${q.preference}</p>
     ${prior&&Number(prior)!==Number(q.gross_kg)?h`<p class="change-reason">上次交回按毛重 ${Number(prior)} kg。现为 ${Number(q.gross_kg)} kg，${ready?"本轮费用已经重核，尚未交回。":"按当前重量核对费用和直飞依据。"}</p>`:null}
     <p>${note}</p>
+    ${mine&&!offered?s.candidates.some(c=>c.required)?button("定位待关联回价","rate-jump","text","link","chevron"):
+      ready&&actions.includes("return")?button("定位交回按钮","rate-jump","text","return","chevron"):null:null}
     <p class="rate-deadlines"><b class="${late?"late":""}">${late?"核价已到期 · ":"核价交回 "}${stamp(r.due_at,true)}</b>
       <span>${q.owner} 回复客户 ${stamp(q.promise_due||q.due_at,true)}</span></p>
   </div>`;
@@ -179,7 +183,7 @@ export function form(s,step){
       ${field("交回时间（上海时间）","due_at",due,"datetime-local")}<small>可调整。客户期限 ${stamp(deadline,true)} 不变，接手前仍由你负责。</small>`:
       h`<p>${row.requester} 提请 · ${stamp(row.due_at,true)} 之前交回</p>`}
     ${!reason?h`<small>请告诉 ${row.requester} 还缺什么，方便重新安排核价。</small>`:null}
-    ${field("办理原因","reason",reason)}<footer><button class="primary">预览变化</button></footer>
+    ${reasonInput("办理原因",reason)}<footer><button class="primary">预览变化</button></footer>
     </form>`);
 }
 export function params(s,f){

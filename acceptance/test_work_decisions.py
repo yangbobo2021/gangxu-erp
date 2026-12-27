@@ -1,6 +1,8 @@
 # SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 """Compare the feedback seen by two people with the job actually created."""
 
+import re
+
 from django.test import override_settings
 from playwright.sync_api import expect
 
@@ -134,6 +136,34 @@ class WorkDecisions(Browser):
         self.assertEqual(self.db(lambda: RateHelp.objects.get().job.state), "accepted")
         self.assertEqual(self.db(lambda: row(self.people["lin"], uid))["owner"], "林悦")
         self.shot("one-of-two")
+        p.set_viewport_size({"width": 390, "height": 764})
+        self.button("定位待关联回价")
+        expect(p.get_by_role("button", name="关联 B-29")).to_be_in_viewport()
+        self.button("关联 B-29")
+        self.confirm()
+        expect(notice).to_contain_text("已核 1/2")
+        self.button("核对 B-29 补证")
+        self.confirm()
+        expect(p.locator(".rate-coverage")).to_contain_text("补证件数、毛重或体积与本票不符")
+        self.button("核对 B-29")
+        self.button("确认核价")
+        prior = p.get_by_label("办理原因", exact=True).input_value()
+        self.button("展开编辑办理原因")
+        expect(p.locator("dialog textarea[name=reason]")).to_have_value(prior)
+        p.get_by_label("办理原因", exact=True).fill("核对安检和总价，直飞证明不符")
+        self.confirm()
+        expect(notice).to_contain_text("已核 2/2")
+        self.button("留档 C-03")
+        self.confirm()
+        expect(notice).to_contain_text("已核 2/2")
+        expect(notice).not_to_contain_text("尚未核价")
+        self.button("定位交回按钮")
+        expect(p.get_by_role("button", name="交回核价结果")).to_be_focused()
+        self.shot("two-checked-after-filing")
+        self.button("交回核价结果")
+        self.button("展开编辑办理原因")
+        expect(p.locator("dialog textarea[name=reason]")).to_have_value(re.compile(".*C-03.*"))
+        self.shot("read-full-reason")
 
     def test_single_weight_edit_does_not_move_the_reuse_choice(self):
         self.uid = self.db(lambda: returned(self.people))

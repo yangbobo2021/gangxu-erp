@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 // Registered read-only components share the same selected evidence ID.
-import {h,button,facts,icon,stamp,field} from "./ui.js";
+import {h,button,facts,icon,stamp,reasonInput} from "./ui.js";
 import {transferLabel} from "./inquiry.js";
 import {reviewLink,routeDuty} from "./handoff.js";
 import {proofNote} from "./coordination.js";
@@ -42,7 +42,7 @@ function offers(s,view,rows,r){
     <div class="between"><h2>${view.title}</h2>${view.temporary?button("还原标准比选","standard","text"):h`<span class="rev">USD</span>`}</div>
     <div class="condition between"><strong>${transferLabel(s.q.transfer_policy)}</strong>
       ${s.q.transfer_policy?button("核对客户要求","source-go","text",s.q.checks.preference.link,"file"):null}</div>
-    <p>${count} 份可核价 · 当前显示 ${rows.length} / ${s.rates.length} 份回价</p>
+    <p>${count} 份可核价（符合条件的总数） · 当前显示 ${rows.length} / ${s.rates.length} 份回价</p>
     <div class="filters">${Object.entries(groups).map(([key,name])=>button("按"+name,"sort",view.sort===key?"active":"",key))}</div>
     <div class="offer-grid" style="--count:${view.columns.length}">
     <div class="offer head">${view.columns.map(k=>h`<span data-key="${k}">${label(k)}</span>`)}</div>
@@ -125,5 +125,5 @@ export function buyForm(s,name){
   return h`<form data-buy="${name}" data-link="${r.link}"><p class="hint">${s.q.reference} · ${r.supplier} · ${r.code} · USD ${r.cost} / 票</p>
     ${name==="buy.check"?h`${weightNote(s.billing?.[r.link])}<p class="preview-purpose">这份运价适用于本票吗？按计费重量算运费，每票另加一次安检费。确认后只记录本方案成本，不代表已交回或预订舱位。</p>
       ${facts([["计费重",r.chargeable+" kg"],["运费",r.per_kg+" × "+r.chargeable+" = "+r.freight],["安检费",r.security+" / 票"],["中转核对",r.transfer],["供应商回价有效至",stamp(r.valid_before,true)+" 前（上海）"]])}`:null}
-    ${field("办理原因","reason",name==="buy.check"?"依据 "+r.code+" 原件，按本票计费重和每票安检费核价。":"")}<footer><button class="primary">预览变化</button></footer></form>`;
+    ${reasonInput("办理原因",name==="buy.check"?"依据 "+r.code+" 原件，按本票计费重和每票安检费核价。":"")}<footer><button class="primary">预览变化</button></footer></form>`;
 }

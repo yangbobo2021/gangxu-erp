@@ -54,6 +54,9 @@ export const stamp=(value,day=false)=>value ? value.slice(day?5:11,16).replace("
 export const button=(label,doIt,cls="",data="",symbol="")=>h`<button type="button" class="${cls}" data-act="${doIt}" data-id="${data}">${symbol?icon(symbol):""}${label}</button>`;
 export const avatar=(person)=>h`<span class="avatar" aria-hidden="true">${person?.slice(-1)}</span>`;
 export const field=(label,name,value="",type="text",extra="")=>h`<label>${label}<input name="${name}" type="${type}" value="${value}" required ${extra}></label>`;
+export function reasonInput(label,value){
+  return h`<div class="reason-input">${field(label,"reason",value)}${button("展开编辑"+label,"expand-reason","text")}</div>`;
+}
 export function pick(label,name,options,selected) {
   return h`<label>${label}<select aria-label="${label}" name="${name}">${options.map(([v,s])=>h`<option value="${v}" ${v==selected?"selected":""}>${s}</option>`)}</select></label>`;
 }

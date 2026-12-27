@@ -292,7 +292,11 @@ function feedback(name,data,impact){
     return "已退回核价请求，未交回结果";
   }
   if(name==="buy.check")return (impact.code||"本份")+" 已核实"+(count?" · "+count+(c.complete?"，待交回":"，尚未交齐"):"");
-  if(name==="mail.link")return "已关联原件"+(c?"，本次尚未核价":"，请核对适用范围");
+  if(name==="mail.link"){
+    if(!c)return "已关联原件，请核对适用范围";
+    if(!c.total)return "已关联原件，核价范围待核对";
+    return "已关联原件 · 费用"+count+(c.complete?"，待交回":c.done?"，请核对剩余项":"，尚未核价");
+  }
   if(name==="party.confirm")return "已核实身份与付款方，付款条件另核";
   if(name==="inquiry.verify")return "已记录本次核对"+(s.q?.missing.length?"，还需核对 "+s.q.missing.length+" 项":"");
   if(name==="draft.save")return "内部稿已保存，未发送";
@@ -323,6 +327,19 @@ const onClick={
   locate:i=>locate(s,i),extract:link=>requestExtraction(s,link,render),
   sort:key=>{s.compare={...s.compare,sort:key};s.viewChanged=true;render();},rate:id=>{s.rate=id;s.viewChanged=true;render();},
   candidate:filename=>cooperation.candidate(s,filename),
+  "rate-jump":key=>{
+    const target=$(key==="link"?'.batch .batch-rate:not(.supplement) button.primary':'.help-row [data-act="help"][data-id="return"]');
+    if(!target)return notify("当前进度已有变化，请重新核对。");
+    target.focus({preventScroll:true});
+    target.scrollIntoView({block:"center"});
+  },
+  "expand-reason":(_,button)=>{
+    const input=button.parentElement.querySelector('input[name="reason"]');
+    const expanded=document.createElement("textarea");
+    expanded.name=input.name;expanded.required=input.required;
+    expanded.value=input.value;expanded.rows=5;
+    input.replaceWith(expanded);button.remove();expanded.focus();
+  },
   "inspect-rate":link=>{
     s.rate=link;
     if(!shown(s,s.compare).some(r=>r.link===link))s.compare={...standard};
