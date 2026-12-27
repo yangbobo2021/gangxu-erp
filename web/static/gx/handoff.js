@@ -58,24 +58,37 @@ export function saved(s,again=false){
   const seen=new Set(d.review?[d.review.scope.draft,...d.review.previous.map(v=>v.draft)]:[]);
   return h`${again?h`<h3 class="again">重新安排</h3>`:h`<div class="decision-lead">
       <div class="decision-kicker">${icon("check",16)} <span>已保存，尚未送选</span></div>
-      <h1>核对内部稿</h1><p>${!hasSlot||!allowed?"已保留内部稿，暂时不能发起送选。":current.length>1?"比较时效、限制和预计毛利，指定一份交给同事判断。其余保留，不会一并选用。":"想交给同事判断这份稿能否选用吗？可先保留或继续调整，送选也不会发给客户。"}</p></div>`}
+      <h1>核对内部稿</h1><p>${!hasSlot||!allowed?"已保留内部稿，暂时不能发起送选。":current.length>1?"已存 "+current.length+" 份。请向下比较时效、限制和预计毛利，只送其中一份给同事判断。其余保留。":"想交给同事判断这份稿能否选用吗？可先保留或继续调整，送选也不会发给客户。"}</p></div>`}
     ${!hasSlot?h`<div class="handoff-warning"><b>没有可选的交回时间</b>
       <p>${d.owner} 仍负责客户跟进。${conflict?h`交回须早于 ${day(d.due_at)} 的${d.replied_at?"承诺反馈":"首次回复"}期限。
         请立即跟进，只有已有真实回复才可登记。<a href="/inquiries/${d.inquiry}#sources">核对客户回复依据</a>`:
         "内部稿即将失效，请核实采购有效期后调整稿件。"}</p></div>`:null}
     ${s.q.pending_id?h`<p class="handoff-warning">询价正在交接，请先核实对客主责。</p>`:!d.accepting?h`<p class="handoff-warning">维护期间暂停新送选。内部稿已保留，请继续跟进客户。</p>`:!allowed?h`<p class="handoff-warning">没有在岗且具备选用资格的同事，请先联系主管。客户仍由你跟进。</p>`:null}
-    ${current.map(o=>h`${draftSummary(o,o.current,allowed&&o.current.latest_due,true,again&&!seen.has(o.current.id))}
-      ${hasSlot&&!o.current.latest_due?h`<p class="handoff-warning">${o.code} 没有可选的交回时间，请复核有效期。</p>`:null}`)}
+    <div class="saved-drafts">${current.map(o=>h`${draftSummary(o,o.current,allowed&&o.current.latest_due,true,again&&!seen.has(o.current.id))}
+      ${hasSlot&&!o.current.latest_due?h`<p class="handoff-warning">${o.code} 没有可选的交回时间，请复核有效期。</p>`:null}`)}</div>
     ${unpriced.length?h`<section class="handoff-instruction"><b>还有 ${unpriced.length} 份已核回价没有本轮定价</b>
       <p>可继续存一份备选。已保存的内部稿都会保留，送选须另外确认。</p>
       ${unpriced.map(o=>action((o.previous?"调整 ":"填写 ")+o.code+" 售价","edit","choose-price",o.link,"chevron"))}</section>`:null}
     ${action("继续调整","compare","", "","back")}`;
 }
 
+// Only compare current, checked purchases. Another price is never submitted with this one.
+function comparison(d,x){
+  if(!d.options.some(o=>o.verified&&o.link===x.link))return null;
+  return d.options.filter(o=>o.verified&&o.eligible&&o.link!==x.link).map(o=>{
+    const cents=Math.round(Number(o.cost)*100)-Math.round(Number(x.cost)*100);
+    const days=Number(o.days)-Number(x.days);
+    if(!Number.isFinite(cents)||!Number.isFinite(days))return null;
+    const cost=cents===0?"相同":(cents>0?"多 ":"少 ")+usd(Math.abs(cents)/100)+" USD";
+    const time=days===0?"时效相同":(days>0?"慢 ":"快 ")+Math.abs(days)+" 天";
+    return h`<p class="route-cost">仅供对照 · ${o.code} · ${o.transfer}。比 ${x.code} 采购成本${cost}，预计${time}。</p>`;
+  });
+}
+
 function alternatives(d,r){
   const others=d.options.filter(o=>o.verified&&o.link!==r.scope.link);
   if(!others.length)return null;
-  return h`<details class="omitted"><summary>看其他核价 · 仅供对照</summary>
+  return h`<details class="omitted" data-compare-rates><summary>看其他核价 · 仅供对照</summary>
     ${others.map(o=>h`<div><b>${o.label} · ${o.code}</b>　预计 ${o.days} 天 · ${o.transfer} · 成本 USD ${o.cost}
       ${action("查看依据","basis","text",o.link)}</div>`)}
     <p>选择其他方案前须退回，由销售重新指定。</p></details>`;
@@ -110,7 +123,8 @@ export function handoff(s){
       ${draftSummary(o,x,false,!stale&&!outdated)}
       ${!finished&&!returned?h`<div class="handoff-instruction">
       <b>${r.requester} 的交办</b><p>${r.instruction}</p>
-      <span>客户要求 · ${d.preference}　${routeDuty(d,x)}</span></div>`:null}
+      <span>客户要求 · ${d.preference}　${routeDuty(d,x)}</span>
+      ${!stale?comparison(d,x):null}</div>`:null}
       <div class="decision-row handoff-buttons">
       ${finished?action("查看选用回执","history",chose&&seller?"":"primary","","file"):returned?action("查看交接记录","history"):
         seller?action("收回送选","recall"):
@@ -161,7 +175,7 @@ export function request(s,key,o,values={}){
   if(forward&&!(end>Date.parse(s.at)))throw Error("没有可选的交回时间，请刷新后核对期限。");
   const due=values.due_at||shanghai(Math.min(Date.parse(s.at)+45*60000,end));
   const text=forward?"送选":replyWords[key];
-  const prompt=forward?"只交这一稿，由接手人判断是否内部选用。其他稿不会一起送出，不发给客户。":"交还给 "+d.owner+" 跟进，保留原稿与客户回复期限。";
+  const prompt=forward?"名单只列有内部选用权限的同事。对客主责仍为"+d.owner+"。选用人能看本稿的售价、成本和毛利，可以选用或退回。只送这一稿，不发给客户。":"交还给 "+d.owner+" 跟进，保留原稿与客户回复期限。";
   const title=forward?"请同事选用"+edition(o,draft):text+"本次送选";
   modal(title,h`<form class="decision-form" id="handoff-form" data-step="${key}" data-link="${o?.link||""}">
     ${ticketLine(d,forward?draft:d.review.scope)}<p>${prompt}</p>
@@ -186,7 +200,8 @@ export function submitRequest(s,form){
     to:Number(v.to),due_at:v.due_at+":00+08:00",reason:v.reason.trim()};
   return ["draft.submit",data,"核对送选范围",i=>h`${ticketLine(d,i.scope)}${draftSummary(o,i.scope,false,false)}
     <p><b>${i.reviewer} · ${day(i.due_at)} 前交回</b></p>
-    <p>${data.reason}</p><p>只发送内部邀请。接手前由你跟进，对客主责仍为 ${i.contact_owner}。</p>
+    <p>客户原话 · ${d.preference}　${routeDuty(d,i.scope)}</p>${comparison(d,i.scope)}
+    <p>你的说明 · ${data.reason}</p><p>只发送内部邀请。接手前由你跟进，对客主责仍为 ${i.contact_owner}。</p>
     <footer>${back()}${confirm("确认送选")}</footer>`];
 }
 

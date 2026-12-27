@@ -147,7 +147,7 @@ function tile(s,o){
     <div class="cost-line"><div><small>每票采购成本 · USD</small><strong>${usd(o.cost)}</strong></div>
       <span class="routing">${o.transfer}</span></div>
     <p class="choice-conditions">${routeDuty(s.item,o)}</p>
-    <small>供应商回价 ${day(o.valid_before)} 前有效 · 货好 ${day(s.item.ready_at)}（上海）</small>
+    <small>供应商运价 ${day(o.valid_before)} 前有效，适用于 ${day(s.item.ready_at)} 备好的货（上海）</small>
     <div class="test-line"><span>${o.current?"本稿售价":draft?"若按旧售价试算":"尚未定价"}<b>${usd(draft?.sale)}</b></span>
       <span>预计毛利<b>${usd(trial?.profit)}</b></span></div>
     <p>${o.previous?h`上版毛利 ${usd(o.previous.profit)} · ${delta(trial.vs_prior)}`:"尚无历史售价"}</p>
@@ -547,7 +547,7 @@ async function reload(s,reveal=false){
 // Keep a waiting person informed. Never replace a form, a pending confirmation or an open source.
 function canWatch(s){
   return app===s&&!document.hidden&&!s.dirty&&!s.conflict&&
-    !$("#sheet[open]")&&!$(".decision-main details[open]");
+    !$("#sheet[open]")&&!$(".decision-main details[open]:not([data-compare-rates])");
 }
 function showRemote(s,data){
   const d=data.item,r=d.review;
@@ -599,8 +599,23 @@ async function watch(s){
     if(s.editor)showRemote(s,data);
     else if(changed){
       dismissNotice();
+      // A read-only price comparison must not freeze the other person's handoff.
+      const opened=$("[data-compare-rates][open]");
+      const focus=opened?.contains(document.activeElement);
+      const link=focus&&document.activeElement.dataset.value;
       if(!editable(data.item))s.comparing=false;
       install(s,data);
+      const same=opened&&$("[data-compare-rates]");
+      if(same){
+        same.open=true;
+        if(focus){
+          const target=link&&Array.from(same.querySelectorAll("button")).find(b=>b.dataset.value===link);
+          (target||$("summary",same)).focus({preventScroll:true});
+        }
+      }else if(focus){
+        const title=$(".decision-main h1");
+        if(title){title.tabIndex=-1;title.focus({preventScroll:true});}
+      }
     }
     s.at=data.at;
     const clock=$(".decision-bread>div:last-child span");

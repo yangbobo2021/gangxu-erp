@@ -2,7 +2,7 @@
 import {h,button,stamp,field,facts,modal} from "./ui.js";
 
 import {transferLabel} from "./inquiry.js";
-import {reviewLink} from "./handoff.js";
+import {reviewLink,routeDuty} from "./handoff.js";
 function source(s,label,id,version){
   if(s.docs.some(d=>d.id===id&&d.version===version))return button(label,"source-go","",id,"file");
   return h`<a href="/api/original/${id}/0" download>下载历史${label} · v${version}</a>`;
@@ -46,7 +46,7 @@ export function drafts(s){
         <span><b>${d.sale}</b><small>预计毛利 ${d.profit}</small></span>
         <span class="flag ${d.current?"":"amber"}">${!d.current?"已失效":d.selected?"已选用":"内部草稿"}</span></button>`)}
       <div class="between minor-title"><h2>客户版校对</h2><small>仅供内部使用</small></div>
-      ${chosen.transfer_policy==="prefer_direct"?h`<p class="hint">中转方案仅供内部比选。实际路径以客户确认记录为准。</p>`:null}
+      ${chosen.transfer_policy&&chosen.transfer?h`<p class="hint route-duty">${chosen.code} · 第 ${chosen.sequence} 版　${routeDuty({transfer_policy:chosen.transfer_policy,owner:s.q.owner},chosen)}</p>`:null}
       <pre class="wrap customer-copy">${chosen.customer_text}</pre>
     </section>
     <aside class="panel space" data-draft="${chosen.id}" data-version="${chosen.version}" data-sequence="${chosen.sequence}">
