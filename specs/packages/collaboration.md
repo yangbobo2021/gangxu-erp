@@ -203,6 +203,18 @@
 
 当交接退回时，原负责人应能从列表识别仍待本人处理的事项，在办理处看见退回方、原话、原有进度和未变的期限 [[collaboration-55](#collaboration-55)]。
 
+### collaboration-76
+
+当跟进时间到了而收件清单已过时或有缺件时，收件台与本人待办应就近说明最后可核对的范围 [[intake-3](intake.md#intake-3)]、可能遗漏的新信和核对办法，不能据此断定客户未回复。
+
+### collaboration-77
+
+当从邮件摘取原话登记时，经办人应能辨别文字是否已经用于另一字段、纠正选错的片段并主动决定哪些内容已核实，摘录本身不代表确认。
+
+### collaboration-78
+
+当双方核对送选范围时，页面应区分已核实的客户原话、送选人意见、本轮其他仍有效的核价及其时效、成本和路线差异 [[collaboration-73](#collaboration-73)]，不能把比较对象当作可一并选用的稿件。
+
 ## 验证
 
 ### collaboration-12
@@ -308,3 +320,7 @@
 ### collaboration-75
 
 当三岗核对退回、部分核价、补证取舍和内部选用时，集成验收应覆盖退回后本人续办 [[collaboration-74](#collaboration-74)]、未关联与正式采纳两条路径的依据和可见范围 [[collaboration-72](#collaboration-72)]、预览与回执中的未定责任 [[collaboration-73](#collaboration-73)]，并核对成功提示出现时下一项操作仍可辨认和办理。
+
+### collaboration-79
+
+当收件迟到并需继续办理时，系统验收应核对个人提醒与旧清单同时出现、补件到达和恢复核对后的变化 [[collaboration-76](#collaboration-76)]，验证误选片段的纠正 [[collaboration-77](#collaboration-77)]，并在选用后核对同价不同稿的实际取用与对客状态 [[collaboration-78](#collaboration-78)]。
