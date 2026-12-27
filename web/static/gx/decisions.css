@@ -201,7 +201,7 @@
 .status-steps summary{cursor:pointer;margin:6px 0;color:var(--sea);font-size:13px}
 .loss-note{color:#883819;padding:9px;background:#fff2dc;border-radius:8px}
 .price-editor [data-estimate],.choice-tile .test-line{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
-.decision-proof .customer-copy{font:inherit;white-space:pre-wrap;line-height:1.8;overflow-wrap:anywhere}
+.decision-proof .customer-copy{font:inherit;white-space:pre-wrap;line-height:1.8;overflow-wrap:anywhere;background:#f6f8fb;border-left:3px solid #87a6bd;padding:12px 16px;margin:16px 0}
 .decision-form [name=reason],.decision-form select{font-size:16px}
 .decision-main .decision-note{align-items:flex-start}
 @media(max-width:540px){

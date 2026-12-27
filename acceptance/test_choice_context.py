@@ -70,3 +70,42 @@ class ChoiceContext(TwoDesks):
         expect(dialog).to_contain_text("实际交回")
         expect(dialog).to_contain_text("原定")
         self.shot("picked-at", buyer)
+
+    def test_reprice_one_while_the_other_is_saved_then_choose_a_transfer(self):
+        self.uid = self.db(lambda: returned(self.people))
+        self.start()
+        p = self.p
+        self.save("B-29", "乙", "883.80")
+        self.button("继续调整")
+        self.button("调整 A-71 售价")
+        p.get_by_label("内部售价（USD）").fill("856.74")
+        p.get_by_label("保存理由").fill("仅内部比价，采用前要落实中转是否可接受")
+        progress = p.locator(".decision-status")
+        expect(progress).to_contain_text("A-71 编辑中")
+        expect(progress).to_contain_text("已保存 B-29 第 2 版")
+        self.shot("edit-not-saved")
+        self.button("预览保存")
+        preview = p.locator("dialog")
+        for detail in (
+            "毛重 245 kg",
+            "计费 245 kg",
+            "每票售价",
+            "868.00",
+            "856.74",
+            "减少 11.26",
+            "供应商运价",
+            "货好时间",
+            "内部选用不代表客户同意",
+        ):
+            expect(preview).to_contain_text(detail)
+        self.shot("price-change")
+        self.button("确认保存甲稿")
+        self.send("甲")
+        self.accept()
+        self.select("甲")
+        expect(p.locator(".after-choice")).to_contain_text("内部选用不代表客户同意")
+        self.button("校对客户版草稿")
+        expect(preview).to_contain_text("林悦")
+        expect(preview).to_contain_text("跟进首次回复")
+        expect(preview.locator(".customer-copy")).not_to_contain_text("跟进首次回复")
+        self.assertIsNone(self.db(lambda: Inquiry.objects.get(pk=self.uid).replied_at))

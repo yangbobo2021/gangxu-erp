@@ -48,7 +48,7 @@ function offers(s,view,rows,r){
     <div class="offer head">${view.columns.map(k=>h`<span data-key="${k}">${label(k)}</span>`)}</div>
     ${rows.map(rate=>h`<button type="button" class="offer" aria-pressed="${String(r?.link===rate.link)}"
       data-marked="${s.marked?.includes(rate.link)?"yes":"no"}" data-act="rate" data-id="${rate.link}" data-code="${rate.code}">
-      ${view.columns.map(k=>h`<span data-field="${k}"><small>${label(k)}</small>${cell(k,rate)}</span>`)}
+      ${view.columns.map((k,i)=>h`<span data-field="${k}"><small>${label(k)}</small>${i===0&&r?.link===rate.link?h`<small class="current-rate">正在查看</small>`:null}${cell(k,rate)}</span>`)}
     </button>`)}
     </div>
     <p>非同一范围、过期或缺少依据的回价不参加排名。</p>

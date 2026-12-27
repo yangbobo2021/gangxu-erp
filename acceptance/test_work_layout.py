@@ -50,4 +50,7 @@ class WorkLayout(Browser):
         self.phones("decisions", "采购")
         self.p.goto(self.live_server_url + "/inquiries/" + uid + "#compare")
         expect(self.p.locator(".tabs")).to_be_visible()
+        selected = self.p.locator(".offer[aria-pressed=true]")
+        expect(selected).to_have_count(1)
+        expect(selected.get_by_text("正在查看", exact=True)).to_be_visible()
         self.phones("rates", "采购")

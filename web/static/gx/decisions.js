@@ -116,6 +116,7 @@ function priorInput(s){
 function receipt(s){
   const d=s.item,good=d.options.filter(o=>o.verified);
   const reason=d.delivery.reason;
+  const editing=!activeRate(d)&&s.editor&&good.find(o=>o.link===s.editor.link);
   return h`<aside class="decision-status">
     <h3>办理进度</h3>
     <div class="status-steps">
@@ -125,7 +126,8 @@ function receipt(s){
       <p>${day(d.checked_at)}　${good.length} 份当前有效</p>
       ${reason&&reason.length>60?h`<details><summary>核价人交回说明</summary><p>${reason}</p></details>`:reason?h`<p>核价人交回说明 · ${reason}</p>`:null}
       ${action("查看核价回执","evidence","text","","file")}</section>
-      <section class="${d.state==="selected"&&!activeRate(d)?"ok":""}"><b>${activeRate(d)?rateTitle(s):d.rate_work?.state==="returned"&&!d.seller?"本轮核价已退回":stateText[d.state]}</b>
+      <section class="${d.state==="selected"&&!activeRate(d)?"ok":""}"><b>${activeRate(d)?rateTitle(s):d.rate_work?.state==="returned"&&!d.seller?"本轮核价已退回":editing?editing.code+" 编辑中 · 未保存为新稿":stateText[d.state]}</b>
+      ${editing?good.filter(o=>o.current).map(o=>h`<p>已保存 ${o.code} 第 ${o.current.sequence} 版</p>`):null}
       <p>${d.review&&["offered","accepted"].includes(d.review.state)?d.review.owner+" 负责选稿跟进":d.seller?"由你跟进客户":"对客销售 · "+d.owner}</p>
       ${d.review&&["offered","accepted"].includes(d.review.state)?h`<p>系统检查 ${day(d.review.next_check)}${d.review.level?" · "+d.review.level:""}</p>`:null}</section>
     </div>
@@ -374,12 +376,17 @@ async function proofread(s){
   modal("校对客户版草稿",h`<div class="decision-proof">${ticketLine(data.item,x)}
     <p class="preview-purpose">仅供内部校对，请核对总价、服务范围与未定条件。此处不会发送，也不会登记客户已收到回复。</p>
     <pre class="wrap customer-copy">${draft.customer_text}</pre>
+    <p>${data.item.owner} 负责${data.item.replied_at?"跟进已登记的回复":"跟进首次回复"}${data.item.due_at?" · "+(data.item.overdue?"原定 ":"截止 ")+day(data.item.due_at)+" 上海":""}。这里仅校对，不改变回复记录。</p>
     <footer>${action("返回本票","cancel")}</footer></div>`);
 }
 
 function previewContent(s,impact){
   const o=s.item.options.find(x=>x.link===s.editor.link);
-  return h`${ticketLine(s.item,impact)}${draftSummary(o,impact,false,false)}${impact.notice?h`<p class="handoff-warning">${impact.notice}</p>`:null}<p>仅保存这一稿，不会交办、选用或对外发送。</p>
+  return h`${ticketLine(s.item,impact)}${draftSummary(o,impact,false,false)}
+    ${impact.prior_sale!=null?h`<p>与上版相比 · 每票售价 USD ${usd(impact.prior_sale)} → ${usd(impact.sale)}，${delta(impact.delta.sale)}。预计毛利${delta(impact.delta.profit)}。</p>`:null}
+    <p>供应商运价 ${day(impact.rate_until)} 前有效 · 货好时间 ${day(s.item.ready_at)}（上海）</p>
+    <p>${routeDuty(s.item,impact)}</p>
+    ${impact.notice?h`<p class="handoff-warning">${impact.notice}</p>`:null}<p>仅保存这一稿，不会交办、选用或对外发送。</p>
     <p>保存理由　${s.editor.reason}</p><small>送选后，这条理由随正式稿提供给指定同事。</small><footer>${action("返回修改","cancel")}
       ${action("确认保存"+o.label+"稿","commit","primary","","check")}</footer>`;
 }
@@ -714,7 +721,12 @@ export async function open(me,fail){
     if(!b||b.disabled)return;
     dismissNotice();
     b.disabled=true;
-    try{await choose(s,b.dataset.choice,b.dataset.value);}catch(e){error(s,e);}finally{b.disabled=false;}
+    const caption=b.dataset.choice==="proofread"?[...b.childNodes]:null;
+    if(caption)b.textContent="正在核对选用版本…";
+    try{await choose(s,b.dataset.choice,b.dataset.value);}catch(e){error(s,e);}finally{
+      if(caption)b.replaceChildren(...caption);
+      b.disabled=false;
+    }
   },opts);
   window.addEventListener("beforeunload",e=>{if(s.dirty){e.preventDefault();e.returnValue="";}},opts);
   document.addEventListener("visibilitychange",()=>{if(!document.hidden)watch(s);},opts);

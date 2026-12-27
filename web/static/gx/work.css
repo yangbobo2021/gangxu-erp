@@ -85,3 +85,4 @@
 .proof-choice{flex-basis:100%;min-width:0;padding:10px 12px;margin:8px 0;border-radius:9px;color:#71420e;background:#fff5e2;font-size:14px;line-height:1.6;overflow-wrap:anywhere}
 .proof-choice p{font-size:14px;color:#674117;margin:4px 0 8px}
 .proof-choice button{color:#623a0d;border-color:#dcc59e;font-size:14px}
+.offer .current-rate{display:block;font-size:12px;font-weight:650;color:var(--deep);margin-bottom:3px}
