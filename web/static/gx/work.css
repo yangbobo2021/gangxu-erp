@@ -70,3 +70,20 @@
   .work-multi{max-height:76px}
   .handoff{padding:12px}
 }
+.rate-deadlines{display:flex;gap:4px 18px;flex-wrap:wrap}
+.rate-deadlines span{color:#4c655e}
+.rate-deadlines .late{color:#934115}
+.rate-coverage .alt-source{color:#4c655e;font-size:12px}
+.rate-coverage details{width:100%;font-size:13px;color:#7d4a16}
+.rate-coverage summary{cursor:pointer}
+.rate-coverage small{color:#405f59}
+.billing-note{padding:12px 14px;margin:12px 0;background:#eef6f3;border-radius:10px;color:var(--deep);font-size:14px;line-height:1.55;overflow-wrap:anywhere}
+.billing-note p,.decision-proof .billing-note p{color:#2b524b;font-size:14px;margin:4px 0;line-height:1.65}
+.billing-note small,.decision-proof .billing-note small{display:block;color:#42615a;font-size:12px}
+.rate-risk,.rate-decision .change-reason{font-size:14px;line-height:1.6;color:#874211}
+.rate-risk{margin:15px 0}
+.rate-boundary{flex:1 0 100%;margin:0;font-size:14px;font-weight:650;line-height:1.55;color:#234841}
+.proof-choice{flex-basis:100%;min-width:0;padding:10px 12px;margin:8px 0;border-radius:9px;color:#71420e;background:#fff5e2;font-size:14px;line-height:1.6;overflow-wrap:anywhere}
+.proof-choice p{font-size:14px;color:#674117;margin:4px 0 8px}
+.proof-choice button{color:#623a0d;border-color:#dcc59e;font-size:14px}
+.offer .current-rate{display:block;font-size:12px;font-weight:650;color:var(--deep);margin-bottom:3px}

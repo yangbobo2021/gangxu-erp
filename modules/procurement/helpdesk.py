@@ -177,6 +177,7 @@ def ask(a, p, q, offers):
     scope = dict(
         requires_review=True,
         reference=q["reference"],
+        gross_kg=q["gross_kg"],
         service=q["service"],
         route=q["route"],
         requirement="核对本票现有可用运价并交回有效核价回执，不得联系供应商",
@@ -208,7 +209,7 @@ def ask(a, p, q, offers):
     )
 
 
-def respond(a, p, h, q, rates, missing):
+def respond(a, p, h, q, rates, missing, supplements):
     task = h.job
     require(task.version == p.version and task.state in ("accepted", "offered"))
     before = snapshot(h)
@@ -227,6 +228,11 @@ def respond(a, p, h, q, rates, missing):
         require(not missing, "还有本票适用的回价未关联，请核对获准原件。")
         require(progress["complete"], "缺少当前有效方案、本人核价或补证，请重新核实或说明原因退回。")
         checks = progress["checks"]
+    # Only the current buyer can see this in the signed preview. No unlinked originals in handoff.
+    included = {c["link"] for c in checks}
+    deferred = sorted(
+        [s["code"], s["sha"]] for s in supplements if s["matches"] and s["parent_link"] in included
+    )
     held, progress_at_return = [], None
     if p.decision == "release":
         # Retain the gap, not a deliverable. Unlinked material stays outside the sales scope.
@@ -274,6 +280,7 @@ def respond(a, p, h, q, rates, missing):
             checks=checks,
             held=held,
             progress=progress_at_return,
+            deferred_proofs=deferred,
             contact_owner=q["owner"],
             version=q["version"],
             effect=action,

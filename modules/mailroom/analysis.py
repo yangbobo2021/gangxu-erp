@@ -51,7 +51,7 @@ def end(r, state, detail, result=None, usage=None):
 def expired(a):
     deadline = timezone.now() - timedelta(minutes=3)
     return [
-        end(r, "unknown", "执行中断，可能已计费。未重试，请手办。")
+        end(r, "unknown", "执行中断，可能已计费。未重试，请人工核对原件。")
         for r in pool(a).filter(state__in=("running", "stopping"), started__lt=deadline)
     ]
 
@@ -74,12 +74,12 @@ def lease(a, r, scope):
     if scope.get("filed"):
         return end(r, "manual", "旧附件仅留档，未发起重复分析。"), None
     if not b.enabled or not b.model or r.grant != b.version:
-        return end(r, "off", "渠道停用或企业许可已变化，未外调，请从原件手办。"), None
+        return end(r, "off", "渠道停用或企业许可已变化，未发送给模型，请人工核对原件。"), None
     if not scope["authorised"]:
         detail = (
             "涉及不同主责，不能合并委托。" if len(scope["owners"]) > 1 else "本人委托或发件权限不足。"
         )
-        return end(r, "off", detail + "未外调，请从原件手办。"), None
+        return end(r, "off", detail + "未发送给模型，请人工核对原件。"), None
     if r.document.category != "client" or not intact(r):
         return end(r, "manual", "需复核原件和可用范围。"), None
     active = [x for x in r.locations if x["part"] not in scope.get("historical_parts", ())]

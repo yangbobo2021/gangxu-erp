@@ -179,6 +179,62 @@
 
 当值班人、销售或采购预览本票办理时，页面应把本次影响判断的业务内容与确认后果 [[collaboration-62](#collaboration-62)] 放在前面，原件指纹、内部关联标识和校验版本按需展开，完整保留补证是否适用的结论 [[procurement-9](procurement.md#procurement-9)]。
 
+### collaboration-67
+
+当经办人安排来件跟进时，系统应保留本人所定时刻与原回复期限 [[collaboration-3](#collaboration-3)]，到点后持续突出人的未办事项，改期或新进展后显示新安排或待办，后台续查 [[collaboration-4](#collaboration-4)] 只作为系统检查记录，不得视为人工处理或对外联系。
+
+### collaboration-68
+
+当经办人查看本次操作结果时，页面应按本人和操作对象区分整票责任、协助责任及各自的完成范围 [[collaboration-62](#collaboration-62)]，换人、换票或依据改变后不得将旧提示作为当前结果。
+
+### collaboration-69
+
+当有权人核对采购或拟选稿时，界面应按本次原件列明计费重的取值依据 [[procurement-4](procurement.md#procurement-4)]、币种与计价单位、补证适用范围和未定风险，区分影响估算 [[collaboration-53](#collaboration-53)] 与本轮实际核价，同一份回价不得重复分类为已估和未估。
+
+### collaboration-72
+
+当采购准备交回时，页面应区分本轮费用核对与本票直飞证据的范围 [[procurement-18](procurement.md#procurement-18)]，在对应回价和交回前向接手人提示相符但未关联的证明，按客户限制说明能否先交回，未采用时仅传递有权共享的结论，不得据此承诺直飞。
+
+### collaboration-73
+
+当经办人准备、复核或查阅内部稿时，系统应分别说明客户原话、本次路线依据和对客主责仍需取得的确认 [[collaboration-68](#collaboration-68)]，区分货好时间、回价期限与内部稿期限，内部选用不构成客户同意。
+
+### collaboration-74
+
+当交接退回时，原负责人应能从列表识别仍待本人处理的事项，在办理处看见退回方、原话、原有进度和未变的期限 [[collaboration-55](#collaboration-55)]。
+
+### collaboration-76
+
+当跟进时间到了而收件清单已过时或有缺件时，收件台与本人待办应就近说明最后可核对的范围 [[intake-3](intake.md#intake-3)]、可能遗漏的新信和核对办法，不能据此断定客户未回复。
+
+### collaboration-77
+
+当从邮件摘取原话登记时，经办人应能辨别文字是否已经用于另一字段、纠正选错的片段并主动决定哪些内容已核实，摘录本身不代表确认。
+
+### collaboration-78
+
+当双方核对送选范围时，页面应区分已核实的客户原话、送选人意见、本轮其他仍有效的核价及其时效、成本和路线差异 [[collaboration-73](#collaboration-73)]，不能把比较对象当作可一并选用的稿件。
+
+### collaboration-80
+
+当同事选稿或交回时，送选人即使展开只读对照仍须能获知办理结果 [[collaboration-78](#collaboration-78)]，切换到历史稿也应按所看版本的路线校对。
+
+### collaboration-81
+
+当首次回复或承诺反馈已到期时，办理处应明确提醒对客负责人立即核对跟进 [[collaboration-74](#collaboration-74)]，原时限与核价交回时间分别显示，不能把等同事当作回复客户。
+
+### collaboration-82
+
+当查看已失效的稿件时，界面应在历史正文附近标明不能沿用、当时的毛重和计费重 [[collaboration-80](#collaboration-80)]，保留原文而不把旧条件当作当前可执行的方案。
+
+### collaboration-84
+
+当核价人交回结果时，核价人和有权接收的销售应能分别核对每份核价回执所据的费用、时效与路线限制和个人说明，修改说明不得改变、代替或截去回执事实或扩大未关联资料的可见范围。
+
+### collaboration-85
+
+当已完成本次内部选用练习时，双方应能区分练习终点与对客人仍应核对的期限、回复记录和联系情况，不能凭未登记就认定从未联系或要求代办人回复客户 [[collaboration-81](#collaboration-81)]。
+
 ## 验证
 
 ### collaboration-12
@@ -272,3 +328,27 @@
 ### collaboration-66
 
 当按来信核对付款人和客户原话并逐份核价时，系统验收应分别对照预览中可直接阅读的业务内容、可展开的来源信息 [[collaboration-65](#collaboration-65)] 和实际办理结果。
+
+### collaboration-70
+
+当关闭页面经历多次计时、改期、换人和收到新信时，系统验收应按角色比对工作列表、收件详情、系统记录和未变的客户期限 [[collaboration-67](#collaboration-67)]，另验同一浏览器切换身份与协助未交齐时的实际提示 [[collaboration-68](#collaboration-68)]。
+
+### collaboration-71
+
+当对原件改重前后两轮核价及指定稿选用进行复演时，集成验收应独立复算重量、单票金额和差额，逐项核对原件、补证、预览、未纳入集合及实际选择 [[collaboration-69](#collaboration-69)]。
+
+### collaboration-75
+
+当三岗核对退回、部分核价、补证取舍和内部选用时，集成验收应覆盖退回后本人续办 [[collaboration-74](#collaboration-74)]、未关联与正式采纳两条路径的依据和可见范围 [[collaboration-72](#collaboration-72)]、预览与回执中的未定责任 [[collaboration-73](#collaboration-73)]，并核对成功提示出现时下一项操作仍可辨认和办理。
+
+### collaboration-79
+
+当收件迟到并需继续办理时，系统验收应核对个人提醒与旧清单同时出现、补件到达和恢复核对后的变化 [[collaboration-76](#collaboration-76)]，验证误选片段的纠正 [[collaboration-77](#collaboration-77)]，并在选用后核对同价不同稿的实际取用 [[collaboration-78](#collaboration-78)]、交回反馈和对客状态 [[collaboration-80](#collaboration-80)]。
+
+### collaboration-83
+
+当核价未交回而客户期限已至时，集成验收应分别核对跨过截止时刻的提示与未变的责任 [[collaboration-81](#collaboration-81)]，改重后还应核对失效历史与当前可办范围 [[collaboration-82](#collaboration-82)]。
+
+### collaboration-86
+
+当改写交回说明、采用或放弃补证、改重重核及选定一份稿件时，集成验收应对比交回前后回执与个人说明 [[collaboration-84](#collaboration-84)]，核对销售和选用人能从结果页判断哪一步已完成、原有回复状态和仍在谁名下的责任 [[collaboration-85](#collaboration-85)]。

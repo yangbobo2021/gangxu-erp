@@ -4,9 +4,10 @@
 from functools import cache
 from uuid import UUID
 
+from core import access
 from core.contracts import COST, Input, PROCURE, READ, SELL, iso
 from modules.mailroom.api import mailbox
-from modules.procurement.api import helpdesk, reviews
+from modules.procurement.api import billing, helpdesk, reviews
 from . import assistance, buying, cowork, operations, inbox, decisions, tracking
 
 
@@ -87,6 +88,9 @@ def page(a, body):
         if "party.confirm" in me["actions"]:
             response["party"] = operations.query(a, {"topic": "party", "object": uid})["rows"][0]
         if a.role in COST:
+            response["billing"] = {
+                r["link"]: billing(current, r) for r in response["rates"] if r["eligible"]
+            }
             h = helpdesk.active(a).filter(inquiry=uid).first()
             response["can_request"] = bool(
                 not h
@@ -126,7 +130,17 @@ def intake(a, body):
         if item["kind"] in ("demand", "inquiry")
     }
 
+    transfers = access.last_handoffs(
+        a, "demand", [r["id"] for r in records if r["owner_id"] == a.id and not r["pending_id"]]
+    )
     for record in records:
+        change = transfers.get(record["id"])
+        if (
+            change
+            and change[0] == record["version"]
+            and change[1] in ("inquiry.decline", "intake.transfer")
+        ):
+            record["returned_by"] = change[2]
         if duty := schedule.get(record["inquiry"] or record["id"]):
             record["schedule"] = duty
 
@@ -134,9 +148,15 @@ def intake(a, body):
         mine = record["owner_id"] == a.id
         invited = record["pending_id"] == a.id
         waiting = record["state"] == "waiting"
-        actionable = invited or (mine and record["pending_count"] and not waiting)
+        actionable = (
+            invited or record.get("returned_by") or (mine and record["pending_count"] and not waiting)
+        )
         pending = mine and (record["pending_id"] or record["pending_count"])
         when = record.get("schedule", record)
+        if mine and when.get("late"):
+            return -2, when["due_at"]
+        if mine and when.get("follow_due"):
+            return -1, when["follow_at"]
         group = 0 if actionable else 1 if pending else 2
         return group, min(when["due_at"], when["next_check"])
 
@@ -169,14 +189,21 @@ def intake(a, body):
             count=len(r["materials"]),
             due_at=r.get("schedule", r)["due_at"],
             next_check=r.get("schedule", r)["next_check"],
+            follow_at=r.get("schedule", {}).get("follow_at"),
+            follow_due=r.get("schedule", {}).get("follow_due", False),
+            late=r.get("schedule", {}).get("late", False),
             customer=r["party"].get("customer", ""),
             attention=bool(r["issues"]),
+            returned_by=r.get("returned_by"),
             activity=[(m["reading"].get("version"), len(m.get("arrivals", []))) for m in r["materials"]],
             inquiry_version=r["current"]["version"] if r["current"] else None,
         )
         for r in records
     ]
-    return dict(me=me, records=cards, coverage=coverage, item=current, events=events)
+    checks = []
+    if current and current.get("schedule"):
+        checks = access.review_notes(a, "demand:" + current["id"])
+    return dict(me=me, records=cards, coverage=coverage, item=current, events=events, checks=checks)
 
 
 def board(a, body):

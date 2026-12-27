@@ -2,7 +2,7 @@
 // Only this window can acknowledge its own rendered original. Saved history never auto-plays.
 import {api,h,$,icon,roles,stamp,usageText} from "./ui.js";
 import * as incoming from "./intake.js";
-import {cmd} from "./intake-view.js";
+import {cmd,mailWarning} from "./intake-view.js";
 
 export const windowID=crypto.randomUUID();
 const busy=r=>["queued","running","stopping"].includes(r.state);
@@ -32,22 +32,28 @@ function duties(d){
     ${cmd("delegate",m.active?"调整期限":"限时委托","","in-small")}
     ${m.active?cmd("delegate","撤销委托","revoke","in-small"):null}</div>`:null;
   return h`<div class="between"><h3>在办 · ${d.rows.length} 项</h3>${nav("重新核对","refresh")}</div>
+    ${d.inbox?h`<div data-mail-warning>${mailWarning(d.inbox.coverage)}</div>`:null}
     ${d.rows.map(r=>{
       const path=r.kind==="draft_review"?"/decisions/"+r.inquiry:r.kind==="demand"?"/inbox/"+r.id:r.inquiry?"/inquiries/"+r.inquiry+(r.kind==="help"?"#compare":""):"/inbox/";
       return h`<section class="duty-item">
         <a href="${path}">${r.reference} ${r.purpose} ${icon("chevron",14)}</a>
         <p>${r.owner} 负责${r.pending?" · "+r.pending+" 待接":""} ${r.state==="exception"?"· 需主管安排":""}</p>
-        <small class="${r.late?"late":""}">${r.late?"已超时":"期限"} ${stamp(r.due_at,true)} · 复查 ${stamp(r.next_check,true)}</small>
-        ${r.last_check?h`<small>已查 ${stamp(r.last_check,true)} · ${r.receipt?.slice(0,8)}</small>`:null}
+        ${r.follow_at?h`<p class="${r.follow_due?"late":""}"><b>${r.follow_due?"现在跟进 · 原定":"需跟进"} ${stamp(r.follow_at,true)}</b></p>`:null}
+        <small class="${r.late?"late":""}">${r.late?"已超时 · ":""}${r.kind==="help"?"核价交回":r.kind==="draft_review"?"选稿交回":r.kind==="demand"&&r.purpose==="来件待核"?"回复客户":"期限"} ${stamp(r.due_at,true)}</small>
+        <small>系统检查进度 · ${r.last_check?"上次 "+stamp(r.last_check,true)+" · ":""}下次 ${stamp(r.next_check,true)}，不代人联系</small>
       </section>`;
     })}
-    ${!d.rows.length?h`<p>目前没有分到你的在办事项。邮箱覆盖请另看清点结果。</p>`:null}
+    ${!d.rows.length?h`<p>目前没有分到你的在办事项。请另核对邮箱有没有新信。</p>`:null}
     ${grant}
-    ${d.readings.length?h`<h3>本人来件的读取记录</h3>${d.readings.map(r=>h`<section class="duty-item">
-      <a href="/inbox/${r.subject}">${r.reference||"待核来件"}</a><p>${r.detail}</p>
-      ${usage(r.invocation)}
-      ${busy(r)&&r.state!=="stopping"?cmd("takeover","接管读信",r.id+"/"+r.version,"in-small"):null}
-    </section>`)}`:null}`;
+    ${d.readings.length?h`<details class="reading-log" ${d.readings.some(busy)?"open":""}>
+      <summary>查看邮件读取记录 · ${d.readings.length} 份</summary>
+      <small>这里只记录系统如何读信。当前还需处理的事项列在上方。</small>
+      ${d.readings.map(r=>h`<section class="trail-section">
+        <a href="/inbox/${r.subject}">${r.reference||"待核来件"}</a><p>${r.detail}</p>
+        ${usage(r.invocation)}
+        ${busy(r)&&r.state!=="stopping"?cmd("takeover","接管读信",r.id+"/"+r.version,"in-small"):null}
+      </section>`)}
+    </details>`:null}`;
 }
 function usage(u){
   return u?.model?h`<small>${u.model==="fixture"?"受控替身":u.model} · ${usageText(u)}</small>`:null;
@@ -67,7 +73,7 @@ function turn(r){
     ${r.question?h`<div class="question">${r.question}</div>`:null}
     <small>${stamp(r.created,true)} · ${r.id.slice(0,8)} </small>${usage(r.invocation)}
     <p class="stage" role="status">${r.detail}</p>
-    ${busy(r)&&r.state!=="stopping"?nav("停止并手办","stop",r.id):null}
+    ${busy(r)&&r.state!=="stopping"?nav("停止，改由我处理","stop",r.id):null}
     ${r.inquiry?h`<a href="/inquiries/${r.inquiry}">回到询价</a>`:null}
     ${result?h`<div class="cards">
       ${grouped(result.cards).map(c=>h`<section data-kind="${c.kind}"><b>${c.part}</b>${c.lines.map(l=>h`<p>${l}</p>`)}</section>`)}
@@ -81,8 +87,9 @@ function turn(r){
 function paint(d){
   if(current!==d)return;
   const slot=$("#work-results");
-  const top=slot.scrollTop;
+  const top=slot.scrollTop, wasOpen=$(".reading-log",slot)?.open;
   slot.innerHTML=d.tab==="todo"?duties(d):h`${d.records.length?d.records.map(turn):h`<p>还没有本人的协作记录。</p>`}`;
+  if(wasOpen&&$(".reading-log",slot))$(".reading-log",slot).open=true;
   slot.scrollTop=top;
   for(const b of tray().querySelectorAll('[data-w="tab"]'))b.setAttribute("aria-pressed",String(b.dataset.key===d.tab));
 }

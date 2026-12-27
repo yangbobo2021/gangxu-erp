@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 from collections import Counter
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 import hashlib
 import json
 from uuid import UUID
@@ -8,7 +8,7 @@ from uuid import UUID
 from core.contracts import COST, Change, Column, Edit, Plan, Topic, Version, allowed, require
 from . import helpdesk as helpdesk
 from . import reviews as reviews
-from .domain import assess, calculate
+from .domain import assess, calculate, weight_basis
 from .transfer import assess_transfer, group, pending_supplements
 from .models import RateCheck, Selection, Supplier
 
@@ -169,6 +169,26 @@ def compare(a, q, party, docs):
     return rows
 
 
+def billing(q, offer):
+    """Explain only a price computed on this same authorized snapshot."""
+    if not offer["eligible"]:
+        return None
+    gross, volume, factor = q["gross_kg"], q["volume_cbm"], offer["factor"]
+    volume_kg, charged = weight_basis(gross, volume, factor)
+    require(charged == offer["chargeable"], "计费依据已变，请重新核价。")
+    return dict(
+        gross=gross,
+        volume=volume,
+        factor=factor,
+        volume_kg=str(volume_kg.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
+        by_volume=volume_kg > Decimal(gross),
+        charged=charged,
+        per_kg=offer["per_kg"],
+        lower=offer["lower"],
+        upper=offer["upper"],
+    )
+
+
 def weight_impacts(a, q, party, docs, checks, prior, weight):
     """Read only. Expose amounts, never new bindings, usable checks or approvals."""
     old = q | {"basis": prior, "holds": []}
@@ -237,6 +257,7 @@ def _plan(a, p, q, offer, model, identifier, kind, title, *, replace_checker=Fal
 
     if kind == "rate_check":
         data["checked_by"] = a.name
+        data["billing"] = billing(q, offer)
     if kind == "selection" and p.draft:
         data["draft"] = str(p.draft)
 

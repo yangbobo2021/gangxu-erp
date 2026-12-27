@@ -87,9 +87,14 @@ def assess(q, d, vendor, at):
     )
 
 
-def cost(gross, volume, factor, price, security):
+def weight_basis(gross, volume, factor):
     volume_kg = Decimal(volume) * 1_000_000 / Decimal(factor)
     weight = int(max(Decimal(gross), volume_kg).to_integral_value(rounding=ROUND_CEILING))
+    return volume_kg, weight
+
+
+def cost(gross, volume, factor, price, security):
+    _, weight = weight_basis(gross, volume, factor)
     freight = (Decimal(price) * weight).quantize(Decimal("0.01"), ROUND_HALF_UP)
     return weight, freight, freight + Decimal(security)
 

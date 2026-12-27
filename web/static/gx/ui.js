@@ -40,7 +40,7 @@ const icons={
 };
 export const usageText=u=>Number.isInteger(u?.tokens)?u.tokens+" tokens":"用量待核";
 export const icon=(name,size=18)=>h`<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round"><path d="${icons[name]}"/></svg>`;
-export const brand=()=>h`<span class="brand"><img src="/assets/gx/mark.svg" width="36" height="36" alt="">港序 <span>GANGXU</span></span>`;
+export const brand=()=>h`<span class="brand"><img src="/assets/gx/mark.svg" width="36" height="36" alt=""><b>港序<small>演练</small></b> <span>GANGXU</span></span>`;
 // Business timestamps are supplied in Shanghai time, independent of the device zone.
 export function shanghai(ms){
   return new Date(ms+8*3600000).toISOString().slice(0,16);
@@ -54,6 +54,40 @@ export const stamp=(value,day=false)=>value ? value.slice(day?5:11,16).replace("
 export const button=(label,doIt,cls="",data="",symbol="")=>h`<button type="button" class="${cls}" data-act="${doIt}" data-id="${data}">${symbol?icon(symbol):""}${label}</button>`;
 export const avatar=(person)=>h`<span class="avatar" aria-hidden="true">${person?.slice(-1)}</span>`;
 export const field=(label,name,value="",type="text",extra="")=>h`<label>${label}<input name="${name}" type="${type}" value="${value}" required ${extra}></label>`;
+// Match Text in core.contracts. Do not truncate a pasted condition or count a surrogate pair twice.
+const reasonSize=text=>Array.from(text.trim()).length;
+const limitText=n=>n+" / 240 字";
+export function reasonInput(label,value,handback=false){
+  return h`<div class="reason-input">${field(label,"reason",value,"text",h`aria-describedby="reason-count"`)}
+    ${handback?h`<p class="reason-preview" aria-hidden="true" hidden>说明全文 · <span class="reason-full">${value}</span></p>`:null}
+    <small id="reason-count">${limitText(reasonSize(value))}</small>
+    ${button("展开编辑"+label,"expand-reason","text")}</div>`;
+}
+document.addEventListener("input",e=>{
+  const counter=e.target.closest(".reason-input")?.querySelector("#reason-count");
+  if(counter){
+    const n=reasonSize(e.target.value);
+    counter.textContent=limitText(n);
+    counter.classList.toggle("late",n>240);
+    showOverflowReason();
+  }
+});
+function showOverflowReason(){
+  const box=$("#sheet .reason-preview");
+  if(!box)return;
+  const field=box.parentElement.querySelector("[name=reason]");
+  box.querySelector(".reason-full").textContent=field.value;
+  box.hidden=field.tagName!=="INPUT"||field.scrollWidth<=field.clientWidth+1;
+}
+window.addEventListener("resize",showOverflowReason);
+export function checkReason(form){
+  const entry=form.querySelector(".reason-input [name=reason]");
+  if(!entry)return true;
+  const n=reasonSize(entry.value);
+  if(n&&n<=240)return true;
+  fieldIssue(entry,n?"超过 "+(n-240)+" 个字，请精简后再预览。":"请填写办理依据或原因。");
+  return false;
+}
 export function pick(label,name,options,selected) {
   return h`<label>${label}<select aria-label="${label}" name="${name}">${options.map(([v,s])=>h`<option value="${v}" ${v==selected?"selected":""}>${s}</option>`)}</select></label>`;
 }
@@ -67,18 +101,88 @@ export async function api(path,body={}) {
   return payload;
 }
 let timeout;
-export function notify(message) {
+export function clearNotice(){
+  clearTimeout(timeout);
   const n=$("#notice");
+  n.classList.remove("show","result");
+  n.textContent="";
+}
+export function notify(message,receipt="") {
+  const n=$("#notice");
+  n.classList.toggle("result",Boolean(receipt));
+  if(receipt)message+=" · 回执 "+receipt.slice(0,8);
   n.textContent=message;
   n.classList.add("show");
   clearTimeout(timeout);
-  timeout=setTimeout(()=>n.classList.remove("show"),4400);
+  // Inline receipts occupy space. Keep them until navigation or the next result so
+  // buttons do not move under a user's finger. Transient overlays never take up space.
+  if(!receipt)timeout=setTimeout(clearNotice,4400);
 }
+// A pending action disables its own button. Remember it before the browser drops focus.
+let lastButton=null;
+document.addEventListener("click",event=>{
+  if(!$("#sheet").open)lastButton=event.target.closest("button");
+},true);
+function scrollHint(){
+  const dialog=$("#sheet"),hint=$(".sheet-more",dialog);
+  if(!dialog.open||!hint)return;
+  hint.hidden=dialog.scrollHeight<=dialog.clientHeight+1;
+  hint.style.visibility=dialog.scrollTop+dialog.clientHeight>=dialog.scrollHeight-2?"hidden":"visible";
+}
+const sheetSize=new ResizeObserver(scrollHint);
+$("#sheet").addEventListener("scroll",scrollHint);
+$("#sheet").addEventListener("close",()=>{
+  if($("#sheet").open)return;
+  sheetSize.disconnect();
+  if(lastButton?.isConnected&&document.activeElement===document.body)lastButton.focus();
+  lastButton=null;
+});
 export function modal(title,inner) {
   const dialog=$("#sheet");
-  dialog.innerHTML=h`<header><h2 id="title">${title}</h2>${button("","close","icon-button","","close")}</header>
+  dialog.innerHTML=h`<header><h2 id="title">${title}</h2><small class="sheet-more" hidden>向下查看 ↓</small>${button("","close","icon-button","","close")}</header>
     <div class="inner">${inner}<div class="error" role="alert"></div></div>`;
   $("[data-act=close]",dialog).setAttribute("aria-label","关闭");
   if (!dialog.open) dialog.showModal();
+  showOverflowReason();
   dialog.scrollTop=0;
+  sheetSize.disconnect();
+  sheetSize.observe(dialog);
+  sheetSize.observe($(".inner",dialog));
+  scrollHint();
 }
+
+// Keep native validation rules, but explain the first problem at its field in the desk language.
+function clearFieldIssue(field){
+  if(!field.dataset?.issue)return;
+  document.getElementById(field.dataset.issue)?.remove();
+  field.removeAttribute("aria-invalid");
+  field.removeAttribute("aria-errormessage");
+  delete field.dataset.issue;
+}
+let issueSequence=0;
+document.addEventListener("invalid",e=>{
+  const field=e.target, form=field.form;
+  if(!form||!field.closest("#sheet,#app"))return;
+  e.preventDefault();
+  if(form.querySelector("input:invalid,textarea:invalid,select:invalid")!==field)return;
+  const name=field.getAttribute("aria-label")||field.labels?.[0]?.firstChild?.textContent?.trim();
+  const message=field.type==="datetime-local"?"请补全可用的日期和时间，按上海时间填写。":
+    field.name==="reason"?"请写明依据或原因，接手的同事需要知道为什么这样处理。":
+    field.validity.valueMissing&&name?"请补全「"+name+"」。":"请检查这里的内容和格式。";
+  fieldIssue(field,message);
+},true);
+
+export function fieldIssue(field,message){
+  clearFieldIssue(field);
+  const note=document.createElement("small");
+  note.className="field-error";
+  field.dataset.issue=note.id="field-issue-"+(++issueSequence);
+  note.setAttribute("role","alert");
+  note.textContent=message;
+  field.setAttribute("aria-invalid","true");
+  field.setAttribute("aria-errormessage",note.id);
+  (field.closest("label")||field).after(note);
+  field.focus();
+  field.scrollIntoView({block:"center"});
+}
+document.addEventListener("input",e=>clearFieldIssue(e.target));

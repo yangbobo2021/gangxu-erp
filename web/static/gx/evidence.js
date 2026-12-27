@@ -20,19 +20,59 @@ function pendingArticle(s,doc){
   </article>`;
 }
 
+function replyCheck(s){
+  const q=s.q;
+  if(q.owner_id!==s.me.id)return;
+  const sent=s.docs.filter(d=>d.category==="reply");
+  const due=q.promise_due||q.due_at;
+  const selected=s.drafts?.some(x=>x.current&&x.selected);
+  return h`<div class="hint reply-check">
+    <b>${q.replied_at?"已登记首次回复 · "+stamp(q.replied_at,true):"未登记首次回复"}</b>
+    <span> · ${q.owner} · ${q.replied_at?"承诺反馈":"首次回复"} ${Date.parse(due)<=Date.parse(s.me.at)?"已超时，原定 ":"截止 "}${stamp(due,true)}（上海）</span>
+    <p>${q.replied_at?"请核对回复原件，并按承诺跟进。":sent.length?
+      "我方历史回复 "+sent.length+" 份。请核对原件后再登记，客户来信不算我方回复。":
+      "本票可见原件中未找到历史回复。客户来信不算我方回复。"+(selected?"内部选用已完成，演练到此结束。请保留未登记。":"没有凭据请保留未登记，回本票继续内部办理。")}</p>
+    <small>仅供演练，不要联系真实客户。</small>
+    <div class="actions">${!q.replied_at&&sent.length&&s.selectedDoc!==sent[0].id?
+      button("查看我方历史回复","select-doc","primary",sent[0].id):null}
+      ${button("回到本票概览","tab","text","summary")}</div></div>`;
+}
+
+// A newly linked rate must not displace the customer's correction on initial entry.
+function initialLetter(docs){
+  const last=docs.at(-1);
+  if(last?.category!=="supplier")return last;
+  return docs.filter(d=>d.category==="client").sort((a,b)=>Date.parse(b.received_at)-Date.parse(a.received_at))[0]||last;
+}
+
+function documentLabel(m){
+  if(!m.sha||m.filename!==m.sha.slice(0,12)+".eml")return m.filename;
+  return m.subject||"无主题邮件";
+}
+
+export function revealLetter(){
+  const nav=document.querySelector("#work .doc-nav"),chosen=nav?.querySelector(".chosen");
+  if(!chosen)return;
+  // Move the file strip only. Keep the page and the letter at the reader's position.
+  const strip=nav.getBoundingClientRect(),item=chosen.getBoundingClientRect();
+  if(item.left<strip.left||item.right>strip.right)nav.scrollLeft+=item.left-strip.left+(item.width-strip.width)/2;
+  if(item.top<strip.top||item.bottom>strip.bottom)nav.scrollTop+=item.top-strip.top+(item.height-strip.height)/2;
+}
+
 export function evidence(s) {
   const pending=s.pendingSource;
   const isPending=pending&&s.selectedDoc===pending.id;
-  const current=isPending?pending:s.docs.find(d=>d.id===s.selectedDoc)||s.docs.at(-1)||pending;
+  const current=isPending?pending:s.docs.find(d=>d.id===s.selectedDoc)||initialLetter(s.docs)||pending;
   const canEdit=s.me.sources.some(slot=>slot.name===current?.filename);
   return h`<section class="panel space">
+    ${replyCheck(s)}
     <div class="between"><h2>关联原件 · ${s.docs.length}</h2>
     ${freeSlots(s).length?button("关联来件","evidence-form","","mail.link","plus"):null}</div>
-    ${current?h`<div class="doc-grid"><nav class="doc-nav">
-      ${pending?h`<button class="${current.id===pending.id?"chosen":""}" data-act="select-doc" data-id="${pending.id}">
+    ${current?h`<div class="doc-grid"><nav class="doc-nav" aria-label="选择本票原件">
+      ${pending?h`<button class="${current.id===pending.id?"chosen":""}" aria-current="${current.id===pending.id?"true":"false"}" data-act="select-doc" data-id="${pending.id}">
         <span>待核补件 · ${stamp(pending.received_at,true)}</span><b>${pending.subject}</b></button>`:null}
-      ${s.docs.map(m=>h`<button class="${current.id===m.id?"chosen":""}" data-act="select-doc" data-id="${m.id}">
-        <span>${categories[m.category]} · ${stamp(m.received_at,true)}</span><b>${m.filename}</b>${m.thread_notice?h`<small class="late">关联待核</small>`:null}</button>`)}
+      ${s.docs.map(m=>h`<button class="${current.id===m.id?"chosen":""}" aria-current="${current.id===m.id?"true":"false"}" data-act="select-doc" data-id="${m.id}">
+        <span>${categories[m.category]} · ${stamp(m.received_at,true)}</span><b>${documentLabel(m)}</b>${m.thread_notice?h`<small class="late">关联待核</small>`:null}</button>`)}
       </nav>${current===pending?pendingArticle(s,pending):h`<article class="original" data-origin="${current.id}">
         <h3>${current.subject}</h3><p>${current.sender} · ${stamp(current.received_at,true)} 上海</p>
         ${current.thread_notice?h`<p class="hint caution">关联待核 · ${current.thread_notice}</p>`:null}
@@ -45,7 +85,7 @@ export function evidence(s) {
           ${link(current.id,part.number,"下载附件")}<p>SHA-256　${part.sha}</p>
         </details>`)}
         ${extraction(s,current)}
-        <details><summary>核对消息与指纹</summary><p>消息标识　${current.message_id}</p>
+        <details><summary>核对消息与指纹</summary><p>文件名　${current.filename}</p><p>消息标识　${current.message_id}</p>
           <p>根消息　${current.root}</p><p>SHA-256　${current.sha}</p></details>
         ${canEdit?button("纠正关联","evidence-form","text","mail.unlink"):null}
       </article>`}</div>`:h`<div class="empty">${icon("file",36)}<h3>当前没有可见原件</h3><p>只显示当前机构、角色与演练时点可见的来件。</p></div>`}

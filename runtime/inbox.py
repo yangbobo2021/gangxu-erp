@@ -240,11 +240,15 @@ def wait(a, p):
     d, _, guard = _review(a, p)
     require(
         d.job.state not in {"linked", "resolved"} and p.next_check > a.at,
-        "请对未完事项指定未来复查时间。",
+        "请选择晚于当前上海时间的跟进时间，已办结的事项不能再设提醒。",
     )
     return Plan(
-        "保留待核并约定复查",
-        guard | {"next_check": iso(p.next_check)},
+        "设置跟进提醒",
+        guard
+        | {
+            "next_check": iso(p.next_check),
+            "previous_follow": iso(d.job.next_check) if d.job.state == "waiting" else None,
+        },
         lambda: demands.update(a, d, p.reason, next_check=p.next_check),
     )
 
@@ -386,7 +390,9 @@ ACTIONS = (
     Action(
         "intake.transfer", "办理交接", FOLLOW, adoption.Transfer, dispatch, "接手前仍由原经办人负责。"
     ),
-    Action("intake.wait", "约定复查", ROLES, adoption.Wait, wait, "保留未决、主责和原始回复期限。"),
+    Action(
+        "intake.wait", "设置跟进提醒", ROLES, adoption.Wait, wait, "仅在工作台提醒，负责人和原期限不变。"
+    ),
 )
 
 

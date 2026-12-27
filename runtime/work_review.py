@@ -131,7 +131,9 @@ def _read(a, r):
                 else ("demand" if target == "demand" else "inquiry", item["id"])
             )
             if check := checks.get(key):
-                item.update(due_at=check["due_at"], next_check=check["next_check"], late=check["late"])
+                item.update(
+                    {k: check[k] for k in ("due_at", "next_check", "late", "follow_at", "follow_due")}
+                )
             elif item.get("next_check"):
                 item["next_check"] = None
             items.append(item)
@@ -229,7 +231,10 @@ def _answer(task, item):
     due = tracking.reply_deadline(item)
     timing = f"期限 {due}" if due else "首次已回复，无待履行的答复期限"
     if check := item.get("next_check"):
-        timing += f" · 下次复查 {check}"
+        timing += f" · 系统下次复查 {check}"
+    if follow := item.get("follow_at"):
+        state = "请现在跟进" if item["follow_due"] else "待跟进"
+        timing += f" · {item['owner']} {follow} {state}，系统检查不代表已联系"
     if task == "date":
         return [f"{label} · {timing}"]
     if task in {"evidence", "changes", "open"}:
@@ -346,7 +351,10 @@ def formulate(a, job, plan):
         if coverage:
             summary = f"邮箱已收 {coverage['received']} / {coverage['total'] if coverage['total'] is not None else '未知'}"
             summary += " · 仍有缺口" if coverage["gaps"] else ""
-            summary += " · 覆盖待核" if not coverage["current"] else " · 当前清单"
+            if coverage["gaps"] or not coverage["current"]:
+                summary += " · 收件可能不全，请核对原邮箱，不能判断客户是否已回复"
+            else:
+                summary += " · 当前清单"
         else:
             summary = "本人未获授权核对邮箱覆盖。"
         parts = [g.part for g in parsed.goals if "coverage" in g.tasks]

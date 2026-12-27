@@ -67,7 +67,7 @@ def coverage(a):
         current=fresh,
         observed_at=iso(b.observed_at),
         last_complete=iso(b.complete_at),
-        problem=b.problem or ("" if fresh else "清单已过期，覆盖待核"),
+        problem=b.problem or ("" if fresh else "上次清点已过期，请核对最新来信。"),
     )
 
 
@@ -141,7 +141,7 @@ def _queue(a, b, doc, parsed):
     if parsed["limits"] or doc.category != "client":
         return "manual", "材料不完整或转发归属待核，请手工核对。"
     if not b.model:
-        return "off", "企业模型已关闭，请从原件手办。"
+        return "off", "这封信没有启用 AI 读取，请对照原信和附件核实。"
     return "queued", "已收件，等待后台分析。"
 
 

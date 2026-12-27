@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
-import {h,$,api,avatar,brand,button,facts,field,icon,modal,notify,roles,stamp,titleOf} from "./ui.js";
-import {transferLabel,columns,listing,header,overview,historyItems,form,decoded} from "./inquiry.js";
+import {h,$,api,avatar,brand,button,facts,field,icon,modal,notify,clearNotice,roles,stamp,titleOf,checkReason} from "./ui.js";
+import {isLate,transferLabel,columns,listing,header,overview,historyItems,form,decoded} from "./inquiry.js";
 
-import {evidence,evidenceForm} from "./evidence.js";
+import {evidence,evidenceForm,revealLetter} from "./evidence.js";
 
 import {locate,requestExtraction} from "./extract.js";
 import {reviewForm,reviewData,markAll} from "./verify.js";
-import {compare,standard,shown,buyForm} from "./comparison.js";
+import {compare,standard,shown,buyForm,weightNote} from "./comparison.js";
 import * as desk from "./desk.js";
 import * as cooperation from "./coordination.js";
 import * as pricing from "./pricing.js";
@@ -29,6 +29,7 @@ function loading(active){
   }
 }
 function signIn() {
+  clearNotice();
   clearTimeout(follow);
   decisions.stop();
   work.close();
@@ -39,6 +40,7 @@ function signIn() {
   Object.assign(s,initial());desk.tray(s);
   staged=null;
   $("#sheet").close();
+  $("#sheet").replaceChildren();
   $("#app").innerHTML=h`<div class="login"><section class="intro">${brand()}
     <div><div class="tag">上海 · 空运出口</div><h1>从客户的第一封询价，<br>到有据可查的报价草稿。</h1>
       <svg aria-hidden="true" viewBox="0 0 460 118" fill="none">
@@ -74,7 +76,7 @@ function page(){
       <p>请从本票当前可查的记录中重新核对。</p>
       ${button(source?"查看可用原件":"查看可用稿件","tab","primary",s.tab)}</section>`;
   }
-  const content=s.tab==="drafts"?pricing.drafts(s):s.tab==="compare"?h`${cooperation.handoff(s)}${compare(s,s.compare)}`:s.tab==="sources"?evidence(s):s.tab==="history"?h`${reviewHistory(s)}<section class="panel space"><h2>变更记录</h2>${historyItems(s.events)}</section>`:overview(s);
+  const content=s.tab==="drafts"?pricing.drafts(s):s.tab==="compare"?h`${cooperation.handoff(s)}${compare(s,s.compare)}`:s.tab==="sources"?evidence(s):s.tab==="history"?h`${reviewHistory(s)}<section class="panel space"><h2>变更记录</h2>${historyItems(s.events,true,s.docs)}</section>`:overview(s);
   return h`${header(s,sections())}${desk.writing(s)}${content}`;
 }
 function render(){
@@ -84,7 +86,7 @@ function render(){
   $("#app").innerHTML=h`<div class="workspace"><aside class="rail">${brand()}
      <div class="rail-menu"><small>业务协同</small>${me.decisions?h`<a class="in-nav" href="/decisions/">${icon("stack")} 我的工作</a>`:null}${me.inbox?h`<a class="in-nav" href="/inbox/">${icon("stack")} 主动收件</a>`:null}${button("客户询价","list","selected","","mail")}
      ${me.actions.includes("team.suspend")?button("离岗与替补","op","","team.suspend","people"):null}</div>
-     <div class="profile">${avatar(me.name)}<div><b>${me.name}</b><small>${roles[me.role]} · ${me.team}</small></div>
+     <div class="profile">${avatar(me.name)}<div><b>${me.name}</b><small>${roles[me.role]}<span class="profile-team"> · ${me.team}</span></small></div>
      <button type="button" class="icon-button" data-act="logout" title="退出登录" aria-label="退出登录">${icon("exit")}</button></div>
     </aside>
     <div class="surface"><div class="top"><div><span>${me.team==="SHA-A"?"澄原货运":"旁观组"}</span><span class="dot">/</span>${q?q.reference:"客户询价"}</div>
@@ -92,13 +94,17 @@ function render(){
     ${work.launcher(s)}${desk.launcher(s)}<button class="icon-button" type="button" data-act="refresh" aria-label="刷新">${icon("sync")}</button></div></div>
     <main id="work" data-inquiry="${q?.id}" data-version="${q?.version}">${me.inbox?h`<a class="in-link" href="/inbox/${q&&s.intake_id?s.intake_id:""}">${icon("back",15)} ${q&&s.intake_id?"查看收件与人工核对":"返回主动收件"}</a>`:null}<div data-live-tasks aria-live="polite">${invitations()}</div><span data-live-note role="status"></span>${page()}</main></div></div>`;
   desk.tray(s);
+  if(s.tab==="sources")revealLetter();
   clearTimeout(follow);
-  if(s.tasks)follow=setTimeout(watch,3200);
+  if(s.tasks||(me.role==="duty"&&q&&s.intake_id))follow=setTimeout(watch,3200);
 }
 
+window.addEventListener("resize",()=>{if(s.tab==="sources")revealLetter();});
+
 function changes(data){
-  return JSON.stringify([data.q?.version,data.me.decisions,data.review_state,data.help?.[0],
-    data.coverage,data.supplements?.map(c=>[c.sha,c.matches]),data.candidates?.map(c=>[c.sha,c.required]),data.q?.holds,data.rates?.map(r=>[r.link,r.checked,r.eligible,r.binding])]);
+  const deadlines=data.q&&[isLate(data.q,data.me),data.help?.some(r=>["offered","accepted"].includes(r.state)&&Date.parse(r.due_at)<=Date.parse(data.me.at))];
+  return JSON.stringify([deadlines,data.q?.version,data.me.decisions,data.review_state,data.help?.[0],
+    data.drafts?.map(d=>[d.id,d.current,d.selected]),data.coverage,data.supplements?.map(c=>[c.sha,c.matches]),data.candidates?.map(c=>[c.sha,c.required]),data.q?.holds,data.rates?.map(r=>[r.link,r.checked,r.eligible,r.binding])]);
 }
 
 // Background reads never submit, navigate or restore a workspace over the user's input.
@@ -111,12 +117,12 @@ async function watch(){
     if(!active()||document.hidden)return;
     const data=await api("page",s.q?{inquiry:s.q.id}:{});
     if(!active())return;
-    if(data.me.id!==s.me.id||data.me.role!==s.me.role||!data.tasks||s.q&&!data.q)return window.location.reload();
+    if(data.me.id!==s.me.id||data.me.role!==s.me.role||Boolean(data.tasks)!==Boolean(s.tasks)||s.q&&!data.q)return window.location.reload();
     if(JSON.stringify(s.tasks)!==JSON.stringify(data.tasks)){
       s.tasks=data.tasks;
       root.innerHTML=invitations()||"";
     }
-    if(!s.q&&idle()&&JSON.stringify(data.rows)!==JSON.stringify(s.rows)){
+    if(!s.q&&idle()&&(JSON.stringify(data.rows)!==JSON.stringify(s.rows)||s.rows.some(q=>isLate(q,s.me)!==isLate(q,data.me)))){
       Object.assign(s,data);
       render();
       return;
@@ -124,13 +130,20 @@ async function watch(){
     const changed=s.q&&changes(data)!==changes(s);
     const note=$("[data-live-note]");
     if(!changed){note.textContent="";return;}
-    if(!idle()||!["summary","compare"].includes(s.tab)||s.viewChanged){
-      note.innerHTML=h`<span class="handoff-warning">本票进度已变化，保留当前页面。${button("核对最新进度","refresh","text")}</span>`;
+    // A new customer letter or expiry may invalidate the selected draft while it is open.
+    const readingDraft=s.tab==="drafts";
+    if(!idle()||(!readingDraft&&(!["summary","compare"].includes(s.tab)||s.viewChanged))){
+      note.innerHTML=h`<span class="handoff-warning">${isLate(data.q,data.me)?(data.q.replied_at?"承诺反馈":"首次回复")+"已超时，"+data.q.owner+" 请立即跟进。":""}本票进度已变化，保留当前页面。${button("核对最新进度","refresh","text")}</span>`;
       return;
     }
-    // Keep the selected rate and current tab. Only replace an idle page.
+    clearNotice();
+    // Keep the selected rate, displayed version and current tab. Only replace an idle page.
+    const was=readingDraft&&(s.drafts.find(d=>d.id===s.draft)||s.drafts[0]);
+    const focused=readingDraft&&document.activeElement?.closest(".draft-row")?.dataset.id;
     Object.assign(s,data);
+    if(was&&data.drafts.some(d=>d.id===was.id))s.draft=was.id;
     render();
+    if(focused)Array.from(document.querySelectorAll(".draft-row")).find(b=>b.dataset.id===focused)?.focus({preventScroll:true});
   }catch(e){
     if(!active())return;
     if([401,403].includes(e.status))return fail(e);
@@ -163,6 +176,7 @@ function reference(tab,id){
     item.sha||item.fragment?.sha,item.sequence]);
 }
 async function refresh(target){
+  clearNotice();
   decisions.stop();
   if(location.pathname==="/"||location.pathname.startsWith("/inbox")||location.pathname.startsWith("/decisions")){
     const me=await api("me");
@@ -234,7 +248,7 @@ function readable(value){
 const lookupKeys=new Set(["id","inquiry","sha","binding","document","link","requirement",
   "help","version","agreement","reply_revision","prior_version","message_id"]);
 const purposes={
-  "party.confirm":"只确认联系人权限和付款方，付款条件另核。不会收款或回复客户。",
+  "party.confirm":"请对照发件邮箱、联系人授权和有效付款依据。只确认联系人权限和付款方，付款条件另核。不会收款或回复客户。",
   "inquiry.verify":"按本次勾选更新运输要求。未核实的内容不能用于核价。",
   "mail.link":"把这份原件关联到本票。请核对关联对象和影响，确认后仍需核实实际内容。",
   "buy.check":"核对本方案的适用条件和采购成本。确认后只记录这份核价，尚未选用。",
@@ -245,8 +259,28 @@ function impactDetails(name,impact){
   if(same&&!impact.reference)main.push(["客户参考",s.q.reference]);
   const doc=same&&impact.sha&&s.docs.find(x=>x.sha===impact.sha&&x.filename===impact.filename);
   for(const [key,value] of Object.entries(impact)){
-    if(key.endsWith("_id"))continue;
-    const title=columns[key]||key;
+    if(key.endsWith("_id")||key==="billing"&&name==="buy.check")continue;
+    if(key==="issues"&&Array.isArray(value)&&!value.length)continue;
+    if(name==="draft.save"){
+      if(key==="valid_before"){main.push(["本稿拟有效至（上海）",readable(value)+" 前"]);continue;}
+      if(key==="pending"){main.push(["待核实",readable(value)]);continue;}
+      if(key==="prior_sale"&&value==null)continue;
+      if(key==="delta"){
+        if(Object.keys(value||{}).length)main.push(["较上版变化",pricing.changes(value)]);
+        continue;
+      }
+      if(key==="customer_text")continue;
+    }
+    if(name==="inquiry.verify"){
+      if(key==="adopted"||key==="accept"&&impact.adopted||key==="excerpt"&&impact.adopted?.preference===value)continue;
+      if(["reject","accept","patch","before","missing","resolution","transfer_policy"].includes(key)&&
+        (!value||typeof value==="object"&&!Object.keys(value).length))continue;
+      if(key==="excerpt"){main.push(["客户原话",value]);continue;}
+    }
+    if(name==="party.confirm"&&key==="agreement"&&value){
+      main.push(["付款约定","第 "+value+" 版"]);continue;
+    }
+    const title=name==="party.confirm"&&key==="basis"?"付款依据":columns[key]||key;
     if(key==="transfer_sources"&&Array.isArray(value)){
       for(const proof of value)main.push(["补证结论",proof.verdict]);
       if(value.length)records.push([title,readable(value)]);
@@ -257,33 +291,75 @@ function impactDetails(name,impact){
       records.push([title,readable(value)]);
       continue;
     }
-    if(key==="customer"&&same&&value===s.q.customer_code)main.push([title,s.q.customer+" · "+value]);
+    if(["customer","payer"].includes(key)&&same&&value===s.q.customer_code)main.push([title,s.q.customer+" · "+value]);
     else main.push([title,readable(value)]);
   }
   return h`${purposes[name]?h`<p class="preview-purpose">${purposes[name]}</p>`:null}
+    ${name==="buy.check"?weightNote(impact.billing):null}
+    ${name==="inquiry.verify"&&impact.adopted?h`<section class="adopted"><b>核实并采用 · ${doc?.subject||impact.filename}</b>
+      ${facts(Object.entries(impact.adopted).map(([k,v])=>[columns[k],readable(v)]))}</section>`:null}
     ${facts(main)}
+    ${name==="draft.save"&&impact.customer_text?h`<b>客户版校对 · 这里只存内部稿，不发给客户</b>
+      <pre class="wrap quotation-preview">${impact.customer_text}</pre>`:null}
     ${records.length?h`<details class="review-record"><summary>查看原件标识与版本</summary>${facts(records)}</details>`:null}`;
 }
 async function preview(name,data,back=null){
   const p=await api("actions/"+name+"/preview",{data});
-  staged={name,body:{key:crypto.randomUUID(),data,ticket:p.ticket},back};
+  staged={name,body:{key:crypto.randomUUID(),data,ticket:p.ticket},impact:p.impact,back};
   modal("核对 · "+p.title,h`<p class="hint">${p.rule}</p>
-    ${["buy.request","buy.respond"].includes(name)?cooperation.preview(p):impactDetails(name,p.impact)}
+    ${name==="mail.link"?cooperation.proofPreview(s,data.filename):null}
+    ${["buy.request","buy.respond"].includes(name)?cooperation.preview(p,s):impactDetails(name,p.impact)}
     ${data.reason?h`<p>办理原因 · ${data.reason}</p>`:null}
     <footer>${button("返回修改","amend")}${button("确认办理","commit","primary","","check")}</footer>`);
 }
+// State comes from the refreshed record. A successful request is only one step.
+function feedback(name,data,impact){
+  if(data.transfer_policy==="clarify")return "已记录原话，待客户澄清";
+  const task=s.help?.[0], c=s.coverage;
+  const count=c?.total?"已核 "+c.done+"/"+c.total:"";
+  if(name==="buy.request"){
+    return task?.state==="offered"&&task.pending===impact.to?"已邀请，等"+task.pending+"接手核价":"已提交核价邀请，请看最新进度";
+  }
+  if(name==="buy.respond"){
+    if(data.decision==="accept")return "已接手核价"+(count?"，"+count:"")+"，尚未交回";
+    if(data.decision==="return")return "已交回核价结果，由"+impact.contact_owner+"跟进";
+    return "已退回核价请求，未交回结果";
+  }
+  if(name==="buy.check")return (impact.code||"本份")+" 已核实"+(count?" · "+count+(c.complete?"，待交回":"，尚未交齐"):"");
+  if(name==="mail.link"){
+    if(!c)return "已关联原件，请核对适用范围";
+    if(!c.total)return "已关联原件，核价范围待核对";
+    return "已关联原件 · 费用"+count+(c.complete?"，待交回":c.done?"，请核对剩余项":"，尚未核价");
+  }
+  if(name==="party.confirm")return "已核实身份与付款方，付款条件另核";
+  if(name==="inquiry.verify")return "已记录本次核对"+(s.q?.missing.length?"，还需核对 "+s.q.missing.length+" 项":"");
+  if(name==="draft.save")return "内部稿已保存，未发送";
+  if(name==="buy.select")return "已内部选用，未对客报价或订舱";
+  return "已记录"+(titleOf[name]||"本次办理");
+}
 async function commit(){
-  const {name,body}=staged;
+  const {name,body,impact}=staged;
+  const actor=s.me.id, current=staged;
   const result=await api("actions/"+name+"/commit",body);
+  if(staged!==current||s.me?.id!==actor)return;
   if(name==="draft.save"){s.working=null;s.dirty=false;}
   if(result.kind==="link") s.selectedDoc=result.object;
   const uid=result.kind==="inquiry"&&name!=="team.suspend"?result.object:idFromPath();
   if(name==="draft.save")s.draft=result.object;
   await go(uid,name==="draft.save"?"drafts":uid===s.q?.id?s.tab:"summary",true);
+  if(staged!==current||s.me?.id!==actor)return;
   staged=null;
   $("#sheet").close();
-  const outcome=body.data.transfer_policy==="clarify"?"已记录原话，待客户澄清":(titleOf[name]||"操作")+"已完成";
-  notify(outcome+" · 回执 "+result.receipt.slice(0,8));
+  const outcome=feedback(name,body.data,impact);
+  if(name==="draft.save"){
+    // Multiple versions may share a code. A save receipt belongs to the exact draft displayed.
+    const note=$(".draft-receipt"), saved=s.drafts?.find(d=>d.id===result.object);
+    if(saved&&note?.dataset.draftId===saved.id){
+      note.textContent=saved.code+" 第 "+saved.sequence+" 版 · "+outcome+" · 回执 "+result.receipt.slice(0,8);
+      return;
+    }
+  }
+  notify(outcome,result.receipt);
 }
 const onClick={
   ...desk.handlers(s,render,go,fail,snapshot),
@@ -293,6 +369,23 @@ const onClick={
   locate:i=>locate(s,i),extract:link=>requestExtraction(s,link,render),
   sort:key=>{s.compare={...s.compare,sort:key};s.viewChanged=true;render();},rate:id=>{s.rate=id;s.viewChanged=true;render();},
   candidate:filename=>cooperation.candidate(s,filename),
+  "rate-jump":key=>{
+    const target=$(key==="link"?'.batch .batch-rate:not(.supplement) button.primary':'.help-row [data-act="help"][data-id="return"]');
+    if(!target)return notify("当前进度已有变化，请重新核对。");
+    target.focus({preventScroll:true});
+    target.scrollIntoView({block:"center"});
+  },
+  "expand-reason":(_,button)=>{
+    const input=button.parentElement.querySelector('input[name="reason"]');
+    const expanded=document.createElement("textarea");
+    expanded.name=input.name;expanded.required=input.required;
+    expanded.setAttribute("aria-describedby",input.getAttribute("aria-describedby"));
+    expanded.value=input.value;expanded.rows=5;
+    button.parentElement.querySelector(".reason-preview")?.remove();
+    input.replaceWith(expanded);button.remove();
+    expanded.style.height=expanded.scrollHeight+2+"px";
+    expanded.setSelectionRange(0,0);expanded.focus();expanded.scrollTop=0;
+  },
   "inspect-rate":link=>{
     s.rate=link;
     if(!shown(s,s.compare).some(r=>r.link===link))s.compare={...standard};
@@ -312,7 +405,7 @@ const onClick={
   "party-confirm":()=>preview("party.confirm",{inquiry:s.q.id,link:s.party.link,reason:"核对客户来件、联系人权限与本次付款依据"}),
   "evidence-form":op=>modal(titleOf[op],evidenceForm(s,op)),
   "source-go":id=>go(s.q.id,"sources",false,id),
-  "select-doc":id=>{s.selectedDoc=id;s.viewChanged=true;render();},
+  "select-doc":id=>{s.selectedDoc=id;s.viewChanged=true;render();$(".doc-nav .chosen")?.focus({preventScroll:true});},
   op:key=>modal(titleOf[key],form(s,key)),commit,
   amend:()=>{const {name,back}=staged;staged=null;if(back){modal(titleOf[name],h`<div id="restore"></div>`);$("#restore").replaceWith(back);}else $("#sheet").close();}
 };
@@ -330,6 +423,7 @@ document.addEventListener("click",async e=>{
 document.addEventListener("submit",async e=>{
   e.preventDefault();
   const f=e.target;
+  if(!checkReason(f))return;
   const submit=f.querySelector("button:not([type=button])");
   if(submit?.disabled)return;
   if(submit)submit.disabled=true;
@@ -341,7 +435,10 @@ document.addEventListener("submit",async e=>{
     else if(f.dataset.draft)await preview(f.dataset.draft,pricing.params(s,f),f);
     else if(f.dataset.help)await preview(...cooperation.params(s,f),f);
     else if(f.dataset.buy)await preview(f.dataset.buy,{id:s.q.id,version:s.q.version,link:f.dataset.link,reason:f.elements.reason.value},f);
-    else if(f.dataset.review)await preview(f.dataset.review,reviewData(s,f),f);
+    else if(f.dataset.review){
+      const data=reviewData(s,f);
+      if(data)await preview(f.dataset.review,data,f);
+    }
     else if(f.dataset.evidence) {
       const data=Object.fromEntries(new FormData(f));
       if(data.version) data.version=Number(data.version); else data.inquiry=s.q.id;
