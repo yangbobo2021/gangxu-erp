@@ -179,6 +179,18 @@
 
 当值班人、销售或采购预览本票办理时，页面应把本次影响判断的业务内容与确认后果 [[collaboration-62](#collaboration-62)] 放在前面，原件指纹、内部关联标识和校验版本按需展开，完整保留补证是否适用的结论 [[procurement-9](procurement.md#procurement-9)]。
 
+### collaboration-67
+
+当经办人安排来件跟进时，系统应保留本人所定时刻与原回复期限 [[collaboration-3](#collaboration-3)]，到点后持续突出人的未办事项，改期或新进展后显示新安排或待办，后台续查 [[collaboration-4](#collaboration-4)] 只作为系统检查记录，不得视为人工处理或对外联系。
+
+### collaboration-68
+
+当经办人查看本次操作结果时，页面应按本人和操作对象区分整票责任、协助责任及各自的完成范围 [[collaboration-62](#collaboration-62)]，换人、换票或依据改变后不得将旧提示作为当前结果。
+
+### collaboration-69
+
+当有权人核对采购或拟选稿时，界面应按本次原件列明计费重的取值依据 [[procurement-4](procurement.md#procurement-4)]、币种与计价单位、补证适用范围和未定风险，区分影响估算 [[collaboration-53](#collaboration-53)] 与本轮实际核价，同一份回价不得重复分类为已估和未估。
+
 ## 验证
 
 ### collaboration-12
@@ -272,3 +284,11 @@
 ### collaboration-66
 
 当按来信核对付款人和客户原话并逐份核价时，系统验收应分别对照预览中可直接阅读的业务内容、可展开的来源信息 [[collaboration-65](#collaboration-65)] 和实际办理结果。
+
+### collaboration-70
+
+当关闭页面经历多次计时、改期、换人和收到新信时，系统验收应按角色比对工作列表、收件详情、系统记录和未变的客户期限 [[collaboration-67](#collaboration-67)]，另验同一浏览器切换身份与协助未交齐时的实际提示 [[collaboration-68](#collaboration-68)]。
+
+### collaboration-71
+
+当对原件改重前后两轮核价及指定稿选用进行复演时，集成验收应独立复算重量、单票金额和差额，逐项核对原件、补证、预览、未纳入集合及实际选择 [[collaboration-69](#collaboration-69)]。

@@ -36,6 +36,7 @@ def _task(kind, uid, reference, purpose, row, related=None):
         next_check=row["next_check"],
         state=row["state"],
         opened=row["received_at"],
+        follow_at=row["next_check"] if row["state"] == "waiting" else None,
     )
 
 
@@ -76,6 +77,8 @@ def _current(a):
             state="pending" if q["pending_id"] else "open",
         )
         task = _task("inquiry", q["id"], q["reference"], label, r, q["id"])
+        if extra and extra["state"] == "waiting":
+            task["follow_at"] = extra["next_check"]
         if q["id"] in sources and not q["replied_at"]:
             task["origin"] = "demand:" + sources[q["id"]]
         yield task
@@ -147,7 +150,10 @@ def _schedule(a, last):
         )
         if not current and a.at >= due:
             check = min(a.at, check)
+        # Rolling a system check forward cannot erase a person's chosen follow-up.
+        follow = item["follow_at"]
         item.update(
+            follow_due=bool(follow and datetime.fromisoformat(follow) <= a.at),
             next_check=iso(check),
             late=a.at >= due,
             level=prior.get("level", "") if current else "",
@@ -238,11 +244,11 @@ def rows(a, pk=None, *, schedule=None):
         if item["kind"] in ("help", "draft_review") and a.role not in {LEAD, BUY, "sales"}:
             continue
         items.append(item)
-    return sorted(items, key=lambda t: (t["due_at"], t["id"]))
+    return sorted(items, key=lambda t: (not t["late"], not t["follow_due"], t["due_at"], t["id"]))
 
 
-NAMES = "kind id reference purpose inquiry version owner_id owner pending_id pending due_at next_check state opened late level escalation last_check receipt"
-LABELS = "类别 标识 客户参考 事项 关联询价 版本 主责编号 主责 待接人编号 待接人 期限 复查时间 状态 起点 已到期 提醒 主管编号 上次检查 回执"
+NAMES = "kind id reference purpose inquiry version owner_id owner pending_id pending due_at next_check state opened late level escalation last_check receipt follow_at follow_due"
+LABELS = "类别 标识 客户参考 事项 关联询价 版本 主责编号 主责 待接人编号 待接人 期限 系统复查时间 状态 起点 已到期 提醒 主管编号 上次系统检查 回执 人工跟进时间 跟进已到时"
 TOPIC = Topic(
     "work",
     "我的待办",

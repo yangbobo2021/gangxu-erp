@@ -4,6 +4,7 @@
 from functools import cache
 from uuid import UUID
 
+from core import access
 from core.contracts import COST, Input, PROCURE, READ, SELL, iso
 from modules.mailroom.api import mailbox
 from modules.procurement.api import helpdesk, reviews
@@ -137,6 +138,10 @@ def intake(a, body):
         actionable = invited or (mine and record["pending_count"] and not waiting)
         pending = mine and (record["pending_id"] or record["pending_count"])
         when = record.get("schedule", record)
+        if mine and when.get("late"):
+            return -2, when["due_at"]
+        if mine and when.get("follow_due"):
+            return -1, when["follow_at"]
         group = 0 if actionable else 1 if pending else 2
         return group, min(when["due_at"], when["next_check"])
 
@@ -169,6 +174,9 @@ def intake(a, body):
             count=len(r["materials"]),
             due_at=r.get("schedule", r)["due_at"],
             next_check=r.get("schedule", r)["next_check"],
+            follow_at=r.get("schedule", {}).get("follow_at"),
+            follow_due=r.get("schedule", {}).get("follow_due", False),
+            late=r.get("schedule", {}).get("late", False),
             customer=r["party"].get("customer", ""),
             attention=bool(r["issues"]),
             activity=[(m["reading"].get("version"), len(m.get("arrivals", []))) for m in r["materials"]],
@@ -176,7 +184,10 @@ def intake(a, body):
         )
         for r in records
     ]
-    return dict(me=me, records=cards, coverage=coverage, item=current, events=events)
+    checks = []
+    if current and current.get("schedule"):
+        checks = access.review_notes(a, "demand:" + current["id"])
+    return dict(me=me, records=cards, coverage=coverage, item=current, events=events, checks=checks)
 
 
 def board(a, body):

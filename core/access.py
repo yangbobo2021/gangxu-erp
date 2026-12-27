@@ -237,6 +237,23 @@ def last_reviews(a):
     }
 
 
+def review_notes(a, key):
+    """Only the caller's own reminders. Never expose another worker's review payload."""
+    entries = Event.objects.filter(
+        team_id=a.team, kind="review", object=key, after__owner_id=a.id
+    ).order_by("-version")
+    return [
+        dict(
+            at=iso(e.effective_at),
+            level=e.after["level"],
+            receipt=str(e.receipt_id),
+            next_check=e.after["next_check"],
+        )
+        for e in entries
+        if e.after.get("checkpoint")
+    ]
+
+
 def completion_order(a, kind, objects):
     """Committed event order within a locked office also covers equal effective timestamps."""
     return dict(

@@ -215,9 +215,13 @@ def receive(a, source, party, duty, pause):
             d = existing
             prior = snapshot(d)
             if not record:
+                # A previous wait is history. Its time must not reappear on a later correction.
+                checkpoint = min(instant + timedelta(minutes=30), d.job.due_at)
+                if d.job.state == "open":
+                    checkpoint = min(checkpoint, d.job.next_check)
                 d.job.state = "open"
                 d.job.outcome = ""
-                d.job.next_check = min(d.job.next_check, instant + timedelta(minutes=30))
+                d.job.next_check = checkpoint
             if instant < d.job.opened_at and not d.inquiry_id:
                 d.job.opened_at = instant
                 d.job.due_at = min(d.job.due_at, instant + timedelta(hours=2))
