@@ -56,7 +56,7 @@ def _value(d):
         "transfer": None,
         "requirement": None,
         "transfer_sources": [],
-        **d.snapshot,
+        **{k: v for k, v in d.snapshot.items() if k != "owner_id"},
     }
 
 
@@ -71,6 +71,7 @@ def current(d, q, offer, at):
         and offer["checked"]
         and d.snapshot["binding"] == offer["binding"]
         and d.snapshot["check_version"] == offer["check_version"]
+        and q["owner_id"] == d.snapshot.get("owner_id")
         and q["owner"] == d.snapshot["owner"]
         and at < datetime.fromisoformat(d.snapshot["valid_before"])
     )
@@ -101,6 +102,8 @@ def save(a, p, q, party, offer):
     prior = _set(a, p.id).filter(link=p.link).order_by("-sequence").first()
     version = prior.sequence + 1 if prior else 1
     data = snapshot(a, q, party, offer, p, prior.snapshot if prior else None)
+
+    data["owner_id"] = q["owner_id"]
 
     def apply():
         draft = Draft.objects.create(

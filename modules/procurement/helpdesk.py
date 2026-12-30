@@ -2,6 +2,9 @@
 """One bounded procurement hand-off, verified against the existing decision receipts."""
 
 from typing import Literal
+from uuid import UUID
+from core.work import Bounds
+from django.conf import settings
 from django.db.models import Q
 
 from core import access, jobs
@@ -24,6 +27,7 @@ from .models import RateHelp
 class Ask(Edit):
     to: Version
     due_at: When
+    targets: list[UUID] | None = None
 
 
 class Respond(Edit):
@@ -82,7 +86,8 @@ def snapshot(h):
         requester=h.requester.name,
         inquiry=str(h.inquiry),
         basis=h.basis,
-        scope={k: v for k, v in h.scope.items() if k != "expected"},
+        requester_id=h.requester_id,
+        scope={k: v for k, v in h.scope.items() if k not in ("expected", "boundary")},
         checks=h.checks,
     )
 
@@ -143,11 +148,31 @@ def confirmed(a, h, rate):
     )
 
 
+def bounded(h, rows):
+    return [r for r in rows if not h.scope.get("fixed") or r["link"] in h.scope["links"]]
+
+
+def assert_grant(a, h, offer):
+    require(h.scope.get("worker_version") == a.authority, "接手资格已变，请退回重新安排。")
+    require(h.scope.get("boundary") and h.job.due_at > a.at, "本次范围或时限需重新确认，请退回。")
+    grant = Bounds.all("check", h.scope.get("expected", []))
+    require(grant.permits("check", offer["sha"]), "本次未委托这一份回价，请原主责重新安排。")
+    if h.scope.get("fixed"):
+        require(
+            h.scope["fixed"].get(offer["link"]) == offer["link_version"], "原件关联或委托范围已变化。"
+        )
+
+
 def coverage(a, h, rates, missing):
-    """The invitation is a floor. Accepting pins the authorized set even before linking."""
+    """The receipt set is exact, including the authorized but not yet linked originals."""
+    rates = bounded(h, rates)
+    if h.scope.get("fixed"):
+        missing = []
     pending = [r for r in rates if r["transfer_pending"]]
     eligible = sorted((r for r in rates if r["eligible"]), key=lambda r: r["link"])
-    expected = set(h.scope.get("expected", ())) | {r["sha"] for r in eligible + pending + missing}
+    expected = set(h.scope.get("expected", ()))
+    scope = Bounds.all("check", expected)
+    actual = {r["sha"] for r in eligible + pending + missing}
     checked = [c for r in eligible if (c := confirmed(a, h, r))]
     ready = {c["link"] for c in checked}
     return dict(
@@ -156,17 +181,20 @@ def coverage(a, h, rates, missing):
         missing=[r["code"] for r in missing],
         pending=[r["code"] for r in pending],
         recheck=[r["link"] for r in eligible if r["checked"] and r["link"] not in ready],
+        permitted=[r["link"] for r in eligible if r["sha"] in expected and a.at < h.job.due_at],
         checks=checked,
         complete=bool(checked)
         and not missing
         and not pending
         and set(h.scope["links"]) <= ready
-        and {r["sha"] for r in eligible if r["link"] in ready} == expected,
+        and actual == expected
+        and scope.complete(r["sha"] for r in eligible if r["link"] in ready),
     )
 
 
-def ask(a, p, q, offers):
+def ask(a, p, q, offers, boundary):
     allowed(q["owner_id"] == a.id)
+    require(not settings.GX_WORK_PAUSED, "维护期间暂停新委托，已有委托仍可办理。")
     require(p.version == q["version"] and p.due_at > a.at, "请核实询价版本和未来的交回时间。")
     require(not active(a).filter(inquiry=p.id).exists(), "已有人跟进核价，请查看原协助。")
     target = access.colleague(a, p.to, PROCURE)
@@ -174,13 +202,26 @@ def ask(a, p, q, offers):
     require(not q["holds"], "客户补件待核，请先处理。")
     require(needs_help(a, q, offers), "当前没有需要核价的可用方案。")
     who = access.colleague(a, a.id)
+    fixed = {}
+    requirement = "核对本票现有可用运价并交回有效核价回执，不得联系供应商"
+    if p.targets is not None:
+        ids = {str(pk) for pk in p.targets}
+        offers = [r for r in offers if r["link"] in ids and (r["eligible"] or r["transfer_pending"])]
+        require(offers and len(ids) == len(p.targets) == len(offers), "请逐份指定本票当前可核回价。")
+        fixed = {r["link"]: r["link_version"] for r in offers}
+        requirement = (
+            "只核对 " + "、".join(sorted(r["code"] for r in offers)) + "，逐份交回，不联系供应商"
+        )
     scope = dict(
+        worker_version=target.version,
+        fixed=fixed,
+        boundary=boundary,
         requires_review=True,
         reference=q["reference"],
         gross_kg=q["gross_kg"],
         service=q["service"],
         route=q["route"],
-        requirement="核对本票现有可用运价并交回有效核价回执，不得联系供应商",
+        requirement=requirement,
         links=sorted(r["link"] for r in offers if r["eligible"] or r["transfer_pending"]),
         prior={
             r["link"]: access.proof(a, "rate_check", r["link"], r["check_version"])["receipt"]
@@ -219,7 +260,14 @@ def respond(a, p, h, q, rates, missing, supplements):
     else:
         allowed(task.state == "accepted" and task.owner_id == a.id)
     if p.decision in {"accept", "return"}:
+        require(h.scope.get("worker_version") == a.authority, "接手资格已变，请退回重新安排。")
         require(h.basis == q["basis"] and not q["holds"], "依据已变，请明确退回，由本票主责重新核定。")
+        require(h.scope.get("boundary"), "旧委托范围不明确，请退回重核。")
+        if h.scope.get("fixed"):
+            rates, missing = bounded(h, rates), []
+            require(
+                h.scope["fixed"] == {r["link"]: r["link_version"] for r in rates}, "指定原件已变化。"
+            )
     expected = sorted(
         {r["sha"] for r in rates if r["eligible"] or r["transfer_pending"]} | {r["sha"] for r in missing}
     )
@@ -236,6 +284,7 @@ def respond(a, p, h, q, rates, missing, supplements):
     held, progress_at_return = [], None
     if p.decision == "release":
         # Retain the gap, not a deliverable. Unlinked material stays outside the sales scope.
+        rates = bounded(h, rates)
         count = coverage(a, h, rates, [])
         held = count["checks"]
         checked = {c["link"] for c in held}
@@ -256,20 +305,22 @@ def respond(a, p, h, q, rates, missing, supplements):
         "release": "说明原因并退回",
     }[p.decision]
 
+    step = jobs.transition(
+        a, task, "finish" if p.decision == "return" else p.decision, q["owner_id"], proven=bool(checks)
+    )
+
     def apply():
+        jobs.set_assignment(task, step)
         if p.decision == "accept":
-            task.owner = task.pending
-            task.state = "accepted"
             h.scope = h.scope | {"expected": expected, "total": len(expected)}
         else:
-            task.state = "done" if checks else "returned"
+            h.scope = h.scope | dict(recipient_id=q["owner_id"], recipient=q["owner"])
             task.outcome = action
             if checks:
                 h.scope = h.scope | {"links": [c["link"] for c in checks], "total": len(checks)}
             elif p.decision == "release":
                 # An explicit return is not a delivery. Keep its progress on the original event.
                 h.scope = h.scope | {"checked_count": len(held), "progress": progress_at_return}
-        task.pending = None
         h.checks = checks
         return [_change(h, before, p.reason)]
 
@@ -282,10 +333,35 @@ def respond(a, p, h, q, rates, missing, supplements):
             progress=progress_at_return,
             deferred_proofs=deferred,
             contact_owner=q["owner"],
+            contact_id=q["owner_id"],
             version=q["version"],
             effect=action,
             expected=expected if p.decision == "accept" else [],
             missing=[r["code"] for r in missing],
+        ),
+        apply,
+    )
+
+
+def recall(a, p, h, q):
+    allowed(a.id == q["owner_id"])
+    require(p.version == h.job.version)
+    step = jobs.transition(a, h.job, "recall", q["owner_id"])
+    before = snapshot(h)
+
+    def apply():
+        jobs.set_assignment(h.job, step)
+        h.job.outcome = "主责收回，未交齐"
+        return [_change(h, before, p.reason)]
+
+    return Plan(
+        "收回本次核价",
+        dict(
+            before=before,
+            version=q["version"],
+            contact_owner=q["owner"],
+            contact_id=a.id,
+            effect="已有核价记录保留，未正式交齐",
         ),
         apply,
     )
@@ -318,6 +394,8 @@ def substitute(a, person, replacement, reason):
                 h.job.owner = access.colleague(
                     a, replacement, PROCURE if h.job.state == "accepted" else FOLLOW
                 )
+                if h.job.state == "accepted":
+                    h.scope = h.scope | {"worker_version": h.job.owner.version}
                 if h.job.pending_id == replacement:
                     h.job.pending = None
                     h.job.state, h.job.outcome = "returned", "替补可直接核价"

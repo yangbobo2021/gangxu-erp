@@ -65,7 +65,7 @@ export function weightNote(v){
 
 function costs(s,r){
   const job=s.help.find(h=>["accepted","offered"].includes(h.state));
-  const mine=!job||(job.state==="accepted"&&job.owner_id===s.me.id&&job.basis===s.q.basis);
+  const mine=!job||(job.state==="accepted"&&job.owner_id===s.me.id&&job.basis===s.q.basis&&s.coverage?.permitted.includes(r.link));
   const recheck=s.coverage?.recheck.includes(r.link);
   const mayCheck=r.eligible&&mine&&s.me.actions.includes("buy.check")&&(!r.checked||recheck);
   return h`<section data-panel="costs" data-code="${r.code}" class="panel space">

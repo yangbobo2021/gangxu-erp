@@ -54,7 +54,8 @@ SESSION_COOKIE_SAMESITE = CSRF_COOKIE_SAMESITE = "Strict"
 
 GX_SOURCE_DIR = ROOT / "acceptance" / "fixtures"
 GX_BATCH_TEAM = "SHA-A"
-GX_DRAFT_REVIEW_PAUSED = os.environ.get("GX_DRAFT_REVIEW_PAUSED") == "1"
+GX_WORK_PAUSED = os.environ.get("GX_WORK_PAUSED") == "1"
+GX_DRAFT_REVIEW_PAUSED = GX_WORK_PAUSED or os.environ.get("GX_DRAFT_REVIEW_PAUSED") == "1"
 GX_INBOX_CONFIGURED = bool(os.environ.get("GX_INBOX"))
 GX_HISTORICAL_REPLIES = frozenset()
 # Separately approved, synthetic archived supplier rates only. No buyer mailbox connection.

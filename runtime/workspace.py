@@ -105,6 +105,11 @@ def page(a, body):
                     q, party, _ = buying.evaluate(a, uid)
                     candidates, pending, supplements = buying.batch(a, q, party, rates, response["docs"])
                     if h.basis == q["basis"] and not q["holds"]:
+                        if h.scope.get("fixed"):
+                            candidates = []
+                            supplements = [
+                                r for r in supplements if r["parent_link"] in h.scope["fixed"]
+                            ]
                         response["candidates"] = candidates
                         response["supplements"] = supplements
                 response["coverage"] = helpdesk.coverage(a, h, rates, pending)

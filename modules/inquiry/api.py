@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 from django.db.models import Q
 from pydantic import Field, StrictInt
 
+from core import jobs
 from core.access import colleague
 from core.contracts import (
     Action,
@@ -201,7 +202,8 @@ def assign(a, p):
 def handover(a, p, take):
     q = _edited(a, p)
     allowed(q.pending_id == a.id)
-    owner = q.pending if take else q.owner
+    step = jobs.transition(a, q, "accept" if take else "decline", q.owner_id)
+    owner = colleague(a, step.owner)
     return Plan(
         "接手确认" if take else "退回待接",
         _basis(q) | {"next_owner": owner.name},

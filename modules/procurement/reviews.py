@@ -9,6 +9,7 @@ from django.conf import settings
 from django.db.models import Q
 
 from core import access, jobs
+from core.work import Bounds
 from core.contracts import (
     Change,
     Edit,
@@ -270,12 +271,13 @@ def respond(a, p, r, q, drafts, h):
         p.decision
     ]
     before = snapshot(r)
+    step = jobs.transition(a, task, "release" if p.decision == "return" else p.decision, q["owner_id"])
     owner = access.colleague(a, q["owner_id"], FOLLOW)
 
     def apply():
         if p.decision != "accept":
             return [_return(r, owner, title, p.reason)]
-        task.owner, task.pending, task.state = r.reviewer, None, "accepted"
+        jobs.set_assignment(task, step)
         return [_change(r, before, p.reason)]
 
     return Plan(
@@ -294,17 +296,19 @@ def finish(a, p, q, drafts, h):
         r.job.state == "accepted" and r.job.version == p.review_version and r.inquiry == p.id,
         "请先核对当前送选与接手记录。",
     )
+    scope = Bounds.all("select", [f"{r.scope['draft']}/{r.scope['draft_version']}/{r.scope['link']}"])
     require(
-        (r.scope["draft"], r.scope["draft_version"], r.scope["link"])
-        == (str(p.draft), p.draft_version, str(p.link)),
+        scope.permits("select", f"{p.draft}/{p.draft_version}/{p.link}"),
         "只能选用本次交办的指定稿。",
     )
     issue = invalidity(a, r, q, drafts, h)
     require(not issue, issue)
     before = snapshot(r)
+    step = jobs.transition(a, r.job, "finish", q["owner_id"], proven=True)
 
     def apply():
-        r.job.state, r.job.outcome = "done", "已内部选用"
+        jobs.set_assignment(r.job, step)
+        r.job.outcome = "已内部选用"
         return [_change(r, before, p.reason)]
 
     return Plan("确认内部选用指定稿", {"review": before}, apply)

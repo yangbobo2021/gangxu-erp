@@ -290,6 +290,7 @@ def check(a, p, q, offer):
             h.job.state == "accepted" and h.job.owner_id == a.id and h.basis == q["basis"],
             "请当前协助人接手后核价。依据已变时须明确退回。",
         )
+        helpdesk.assert_grant(a, h, offer)
     replace = bool(h and offer["checked"] and not helpdesk.confirmed(a, h, offer))
     plan = _plan(
         a,

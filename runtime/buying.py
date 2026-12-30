@@ -4,7 +4,7 @@
 from datetime import datetime
 from decimal import Decimal
 from core import queue
-from core.contracts import Action, COST, Plan, PROCURE, SELL, SHANGHAI, found, require
+from core.contracts import Action, COST, Edit, Plan, PROCURE, SELL, SHANGHAI, found, require
 from modules.pricing import api as pricing
 from modules.inquiry import api as inquiry
 from modules.mailroom import api as mail
@@ -73,6 +73,9 @@ def target(a, p, facts=None):
 
 def check(a, p):
     q, _, offer = target(a, p)
+    h = procurement.helpdesk.active(a).filter(inquiry=p.id).first()
+    if h:
+        require(h.scope.get("boundary") == mail.approval_revision(a), "批准范围变化，请退回并重新确认。")
     return procurement.check(a, p, q, offer)
 
 
@@ -202,7 +205,7 @@ ACTIONS = (
 
 def request(a, p):
     q, _, offers = evaluate(a, p.id)
-    return procurement.helpdesk.ask(a, p, q, offers)
+    return procurement.helpdesk.ask(a, p, q, offers, mail.approval_revision(a))
 
 
 def batch(a, q, party, offers, linked):
@@ -219,6 +222,8 @@ def respond(a, p):
     h = procurement.helpdesk.one(a, p.id)
     q, docs, party, offers = _estimate(a, h.inquiry)
     pending, supplements = [], []
+    if p.decision in ("accept", "return"):
+        require(h.scope.get("boundary") == mail.approval_revision(a), "批准范围变化，请退回并重新确认。")
     if p.decision == "return":
         # Recheck the buyer's approved originals in the same read used for the action.
         _, pending, supplements = batch(a, q, party, offers, docs)
@@ -227,7 +232,13 @@ def respond(a, p):
     return procurement.helpdesk.respond(a, p, h, q, offers, pending, supplements)
 
 
+def recall(a, p):
+    h = procurement.helpdesk.one(a, p.id)
+    return procurement.helpdesk.recall(a, p, h, inquiry.read(a, h.inquiry))
+
+
 ASSIST = (
+    Action("buy.recall", "收回核价", SELL, Edit, recall, "对客主责可收回在途委托，已办不冒充交齐。"),
     Action(
         "buy.request",
         "请同事核价",

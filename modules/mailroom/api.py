@@ -81,6 +81,19 @@ def available(a):
     ]
 
 
+def approval_revision(a):
+    """Opaque office policy version. Never disclose filenames or unlinked supplier data."""
+    import json
+
+    active = mailbox.configured(a)
+    grants = sorted(
+        (name, sha)
+        for name, sha in settings.GX_MAIL_BATCH.items()
+        if name not in settings.GX_HIDDEN and (name in settings.GX_RATE_FILES) == active
+    )
+    return digest(json.dumps([a.team, active, settings.GX_MR_RATES, grants]).encode())
+
+
 def unlinked_rates(a, linked):
     """Only procurement may compare unassigned originals from its current approved batch."""
     allowed(a.role in PROCURE)

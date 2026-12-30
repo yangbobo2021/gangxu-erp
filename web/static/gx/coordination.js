@@ -95,9 +95,9 @@ function progress(s,row){
   const c=s.coverage;
   if(!c)return null;
   const mine=row.owner_id===s.me.id;
-  const waiting=s.rates.filter(r=>r.eligible&&(!r.checked||c.recheck.includes(r.link)));
+  const waiting=s.rates.filter(r=>c.permitted.includes(r.link)&&(!r.checked||c.recheck.includes(r.link)));
   const excluded=s.rates.filter(r=>!r.eligible&&!r.transfer_pending);
-  const note=c.complete?"费用已核齐，仍须交回给"+row.requester+"。":!c.total?"尚无可交回的有效方案。请补充原件或说明原因退回。":
+  const note=c.complete?"费用已核齐，仍须交回给"+s.q.owner+"。":!c.total?"尚无可交回的有效方案。请补充原件或说明原因退回。":
     c.missing.length?"待关联 "+c.missing.join("、"):c.pending.length?"待补证 "+c.pending.join("、"):
     waiting.length?"待核 "+waiting.map(r=>r.code).join("、"):"范围或依据有变化，请核实或退回。";
   return h`<div class="rate-coverage">
@@ -138,8 +138,8 @@ function assignment(s,r,actions){
   const question=offered?(mine?"接手这次核价吗？":"等待"+r.pending+"接手核价"):
     !mine?"等待"+r.owner+"核对运价":ready?s.supplements.some(p=>p.matches)?"费用已核，还要核对直飞证明吗？":"成本都核实了吗，可以交回吗？":"哪些运价能用于这票货？";
   const note=!mine?"接手、核实、交回分别记录。交回后销售才能按本轮结果定价。":
-    offered?"接手后逐份核对已有运价、费用和时效，再交回给"+r.requester+"。不联系供应商，也不接管客户。":
-    ready?"请核对每份成本和排除原因。交回后由"+r.requester+"决定售价。":
+    offered?"接手后逐份核对已有运价、费用和时效，再交回给"+q.owner+"。不联系供应商，也不接管客户。":
+    ready?"请核对每份成本和排除原因。交回后由"+q.owner+"决定售价。":
     s.coverage?.missing.length?"用下方“关联”把已有报价原件放入本票，再核对每份成本。":
     s.coverage?.pending.length?"先核实直飞依据，还不能证明时请退回说明缺口。":
     "逐份核对适用条件和成本。缺少依据时，说明原因退回。";
@@ -257,10 +257,10 @@ export function form(s,step){
     </div>`:null}
     ${request?h`${pick("请谁核价","to",choices)}
       ${field("交回时间（上海时间）","due_at",due,"datetime-local")}<small>可调整。客户期限 ${stamp(deadline,true)} 不变，接手前仍由你负责。</small>`:
-      h`<p>${row.requester} 提请 · ${stamp(row.due_at,true)} 之前交回</p>`}
-    ${!reason?h`<small>请告诉 ${row.requester} 还缺什么，方便重新安排核价。</small>`:null}
+      h`<p>${row.requester} 最初提请 · ${stamp(row.due_at,true)} 之前交回给${s.q.owner}</p>`}
+    ${!reason?h`<small>请告诉 ${s.q.owner} 还缺什么，方便重新安排核价。</small>`:null}
     ${step==="return"?h`${handbackInfo(s,excluded)}
-      <p>给${row.requester}的补充说明 · 请确认要分享的排除理由。未关联的原邮件不会随说明转交。</p>`:null}
+      <p>给${s.q.owner}的补充说明 · 请确认要分享的排除理由。未关联的原邮件不会随说明转交。</p>`:null}
     ${reasonInput("办理原因",reason,step==="return")}<footer><button class="primary">预览变化</button></footer>
     </form>`);
 }

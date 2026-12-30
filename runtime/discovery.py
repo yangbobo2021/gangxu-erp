@@ -57,6 +57,10 @@ def fields(a, t):
 
 
 def available_to(a, op):
+    from django.conf import settings
+
+    if op.name == "buy.request" and settings.GX_WORK_PAUSED:
+        return False
     if op.name == "draft.submit" and not procurement.reviews.accepting():
         return False
     return a.role in op.roles and (not op.name.startswith("intake.") or mail.mailbox.configured(a))
