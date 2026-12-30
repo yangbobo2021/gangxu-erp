@@ -189,7 +189,7 @@ export function request(s,key,o,values={}){
   if(forward&&!(end>Date.parse(s.at)))throw Error("没有可选的交回时间，请刷新后核对期限。");
   const due=values.due_at||shanghai(Math.min(Date.parse(s.at)+45*60000,end));
   const text=forward?"送选":replyWords[key];
-  const prompt=forward?"名单只列有内部选用权限的同事。对客主责仍为"+d.owner+"。选用人能看本稿的售价、成本和毛利，可以选用或退回。只送这一稿，不发给客户。":"交还给 "+d.owner+" 跟进，保留原稿与客户回复期限。";
+  const prompt=forward?"只送这一稿，不发给客户。对客主责仍为"+d.owner+"。选用人能看本稿售价、成本和毛利，可以选用或退回。说明只需写判断重点，金额和仍有效的方案对照不用重抄。":"交还给 "+d.owner+" 跟进，保留原稿与客户回复期限。";
   const title=forward?"请同事选用"+edition(o,draft):text+"本次送选";
   modal(title,h`<form class="decision-form" id="handoff-form" data-step="${key}" data-link="${o?.link||""}">
     ${ticketLine(d,forward?draft:d.review.scope)}<p>${prompt}</p>

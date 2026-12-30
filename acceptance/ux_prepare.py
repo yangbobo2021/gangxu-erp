@@ -30,7 +30,7 @@ class WorkAgent(Browser):
         )
         return uid
 
-    def test_adopt_verified_difference_or_write_personally_and_check_receipt(self):
+    def preview_ready(self):
         def start():
             uid = self.setup_desk()
             seller = self.people["lin"]
@@ -61,7 +61,10 @@ class WorkAgent(Browser):
             )
             return uid, first
 
-        uid, first = self.db(start)
+        return self.db(start)
+
+    def test_adopt_verified_difference_or_write_personally_and_check_receipt(self):
+        uid, first = self.preview_ready()
         self.login("lin")
         p = self.p
         expect(p.locator("[data-prepared]")).to_contain_text("73.50")
@@ -123,6 +126,33 @@ class WorkAgent(Browser):
         expect(pending).to_contain_text("等待周明接手")
         expect(pending).to_contain_text("本事项由林悦负责")
         expect(pending).not_to_contain_text("周明 办理中")
+
+    def test_human_rewrite_does_not_look_like_a_failed_submission(self):
+        self.preview_ready()
+        self.login("lin")
+        p = self.p
+        expect(p.locator("[data-prepared]")).to_contain_text("73.50")
+        p.locator('button[data-choice="send"]').click()
+        self.button("填入助理说明")
+        text = "请按客户直达偏好复核，可用性待确认。"
+        note = p.get_by_label("给选用人的说明")
+        expect(note).to_have_value(re.compile(".*73.50.*"))
+        note.fill(text)
+        self.button("预览送选")
+        self.button("确认送选")
+        expect(p.locator("dialog")).not_to_be_visible()
+        for reopen in (False, True):
+            if reopen:
+                p.reload()
+            expect(p.locator(".decision-main")).to_contain_text(text)
+            expect(p.locator("[data-prepared]")).to_contain_text("已提交送选，等待周明接手")
+            expect(p.locator("[data-prepared]")).not_to_contain_text("未办理")
+            p.locator("[data-prepared] summary").click()
+            expect(p.get_by_text("当时仅生成建议", exact=False)).to_be_visible()
+        self.assertEqual(self.db(lambda: Receipt.objects.filter(action="draft.submit").count()), 1)
+        self.assertFalse(
+            self.db(lambda: Run.objects.filter(intent="prepare", landing__isnull=False).exists())
+        )
 
     def test_named_investigation_does_not_default_to_all_quotes(self):
         uid = self.db(lambda: self.setup_desk(changed=True))

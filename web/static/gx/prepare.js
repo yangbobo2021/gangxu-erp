@@ -37,10 +37,17 @@ function result(s,r){
   const recipient=proposal?.person;
   const canReturn=s.coverage?.complete&&s.help?.[0].owner_id===s.me.id&&s.help[0].state==="accepted";
   const useText=proposal?.kind==="evidence"&&proposal.text.length<=240;
-  const stage=waiting?r.steps?.length>1?"已查到依据，正在整理":"正在核对本票和你的委托":r.landing?"已确认":"未办理";
+  const stage=waiting?r.steps?.length>1?"已查到依据，正在整理":"正在核对本票和你的委托":r.landing?"已确认":
+      r.state==="stale"?"旧建议已停用":"助理准备已停止";
+  const handoff=s.item?.seller&&s.item.state==="offered"&&s.item.review;
+  const detail=r.state!=="stale"?r.detail:handoff?
+    `已提交送选，等待${handoff.reviewer}接手。请核对下方交接记录，无需重复送选。`:
+    "此前建议不再适用。请按当前业务进度和办理回执继续。";
+  const history=(t,i)=>t.state==="ready"&&i===r.steps.length-1&&(r.state==="stale"||r.landing)?
+    "当时仅生成建议，助理没有代你提交。":t.detail;
   return h`<div class="prep-result" data-state="${r.state}">
     ${proposal?h`<p><b>${material}${recipient?" · 拟交给"+recipient:""}</b>　${proposal.text}</p>`:
-       h`<p><b>${stage}</b>　${r.detail} ${r.landing?"回执 "+r.landing.receipt.slice(0,8):""}</p>`}
+       h`<p><b>${stage}</b>　${detail} ${r.landing?"回执 "+r.landing.receipt.slice(0,8):""}</p>`}
     ${r.checked?h`<p>助理未能给出可靠结论。以下仅供你手工核对。</p>${facts.map(f=>h`<p>${f.summary}</p>`)}`:null}
     <div class="prep-links">
       ${waiting&&r.state!=="stopping"?button("停止并接管","stop"):null}
@@ -54,7 +61,7 @@ function result(s,r){
         ${r.question?h`<p>${r.question}</p>`:null}
         ${facts.map(f=>h`<p><b>${f.title}</b>　${f.summary}</p>`)}
         ${facts.some(f=>f.origins.length)?button("核对本次引用的原件","sources"):null}
-        ${(r.steps||[]).map((t,i)=>h`<p>${i+1}. ${t.detail} ${t.usage?h`<small>${t.usage.model||"已请求"} · ${usageText(t.usage)}</small>`:null}</p>`)}
+        ${(r.steps||[]).map((t,i)=>h`<p>${i+1}. ${history(t,i)} ${t.usage?h`<small>${t.usage.model||"已请求"} · ${usageText(t.usage)}</small>`:null}</p>`)}
         <small>本次准备 ${r.id.slice(0,8)} · 各步已返回用量共 ${r.tokens||0} Token</small>
       </details>
     </div>
