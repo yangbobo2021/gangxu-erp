@@ -45,8 +45,19 @@ function changedItem(before,now){
 function pausePreview(reason=""){
   const box=$("#sheet[open] .in-preview");
   if(!box||!staged||(!reason&&(staged.sent||!["intake.confirm","intake.decide","intake.wait","intake.unchanged"].includes(staged.name))))return;
+  // A reply may arrive while the pointer is already over Confirm. Keep the outcome
+  // available after reopening the letter, even when no request reached the server.
+  const reminder=staged.name==="intake.wait";
+  if(reminder)s.reminderResult=stamp(staged.data.next_check,true)+" · "+(reason||"本次未设置提醒。");
   staged=null;
   $(".in-final",box)?.remove();
+  if(reminder){
+    $("footer",box).remove();
+    $(".preview-purpose",box).innerHTML=h`<strong role="alert" tabindex="-1">${reason?"":"本票有新资料，原确认已暂停。"}${s.reminderResult}</strong><br>
+      ${cmd("recheck","核对新资料","","primary")}`;
+    $("[role=alert]",box).focus();
+    return;
+  }
   $("footer",box).innerHTML=h`<strong role="alert">${reason||"本票有新资料，原确认已暂停。请对照原输入重新核对。"}</strong>
     ${cmd("recheck","核对新资料","","primary")}`;
   $("[data-in=recheck]",box).focus();
@@ -175,6 +186,7 @@ function apply(data,reset){
   s.recheck=false;
   s.signature=snapshot(data);
   const previous=s.item?.id, newLetter=(s.item?.materials.length||0)<(data.item?.materials.length||0);
+  if(s.receipt||previous!==data.item?.id||data.item?.owner_id!==data.me.id)s.reminderResult=null;
   Object.assign(s,data);
   s.dirty=false;
   if(reset||newLetter||previous!==data.item?.id){

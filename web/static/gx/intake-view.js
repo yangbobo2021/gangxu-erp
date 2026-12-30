@@ -257,6 +257,7 @@ function detail(s){
       </div>
     </header>
     <div class="in-scroll" tabindex="-1">
+    ${s.reminderResult?h`<div class="in-warning" role="status"><b>刚才的提醒预览 · ${s.reminderResult}</b> 请先核对最新来件。</div>`:null}
     <div class="${stage?"in-stage":""}">
     ${direction(s,stage)}
     <div id="in-receipt" role="status">${s.receipt?h`<div class="in-done">${icon("check")} ${s.receipt.title} · 回执 ${s.receipt.id.slice(0,8)} ${cmd("history","查看记录","","in-small")}</div>`:null}</div>
