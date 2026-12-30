@@ -17,8 +17,12 @@ from .test_work_preparation import Fixed
 
 @override_settings(GX_MR_RATES=True)
 class WorkAgent(Browser):
-    def setup_desk(self):
+    def setup_desk(self, *, changed=False):
         uid = returned(self.people)
+        if changed:
+            from .test_work_evidence import revised_weight
+
+            revised_weight(self.people, uid)
         intake.configure("SHA-A", enabled=True, model=True, reason="隔离办公室，虚构内部业务")
         lin = self.people["lin"]
         act(
@@ -103,6 +107,44 @@ class WorkAgent(Browser):
         )
         expect(p.locator("[data-prepared]")).to_contain_text(landing["receipt"][:8])
         self.shot("bound-handoff")
+
+    def test_named_investigation_does_not_default_to_all_quotes(self):
+        uid = self.db(lambda: self.setup_desk(changed=True))
+        self.login("lin")
+        p = self.p
+        p.goto(self.live_server_url + f"/inquiries/{uid}#compare")
+        p.get_by_label("让助理帮我准备").fill("这次只核乙")
+        self.button("开始准备")
+        expect(p.locator("[data-prepared]")).to_contain_text("接管")
+
+        def propose():
+            port = Fixed(
+                [
+                    dict(intent="inspect", codes=["B-29"], sources=["rate.linked", "rate.conditions"]),
+                    dict(conclusion="gap", citations=["rate.linked", "rate.conditions"], focus="B-29"),
+                ]
+            )
+            assistance.work_once(port)
+            assistance.work_once(port)
+
+        self.db(propose)
+        self.button("核对这次委托")
+        scope = p.locator("dialog .target-rates")
+        expect(scope.locator("input:checked")).to_have_count(1)
+        expect(scope.locator("label").filter(has_text="B-29").locator("input")).to_be_checked()
+        expect(p.get_by_label("办理原因", exact=True)).not_to_have_value(re.compile(".*A-71.*"))
+        p.get_by_label("请谁核价").select_option(label="周明 · 采购")
+        scope.locator("input:checked").uncheck()
+        self.button("预览变化")
+        expect(p.locator("dialog .error")).to_contain_text("核价范围")
+        scope.locator("label").filter(has_text="B-29").locator("input").check()
+        self.button("预览变化")
+        expect(p.locator("dialog")).to_contain_text("只核对 B-29")
+        expect(p.locator("dialog")).not_to_contain_text("A-71")
+        self.shot("named-investigation")
+        self.button("确认办理")
+        expect(p.locator(".handoff")).to_contain_text("只核对 B-29")
+        self.assertEqual(self.db(lambda: Receipt.objects.filter(action="buy.request").count()), 3)
 
     def test_inquiry_page_filters_stops_and_revokes_without_sharing(self):
         uid = self.db(self.setup_desk)

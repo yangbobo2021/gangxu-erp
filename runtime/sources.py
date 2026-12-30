@@ -22,7 +22,8 @@ def catalog(a):
 
 
 class Evidence:
-    def __init__(self, a, uid):
+    def __init__(self, a, uid, targets=None):
+        self.targets = tuple(map(str, targets or ()))
         self.actor = a
         self.uid = str(uid)
 
@@ -49,15 +50,21 @@ class Evidence:
             return h
         return None
 
-    @property
+    @cached_property
     def rates(self):
+        rows = self.basis[3]
         if self.limited:
-            return procurement.helpdesk.bounded(self.limited, self.basis[3])
-        return self.basis[3]
+            rows = procurement.helpdesk.bounded(self.limited, rows)
+        if self.targets:
+            rows = [r for r in rows if r["link"] in self.targets]
+            require(
+                len(rows) == len(set(self.targets)) == len(self.targets), "请核对本次可见的回价范围。"
+            )
+        return rows
 
     @cached_property
     def inventory(self):
-        return None if self.limited else mail.inventory(self.actor, self.uid)
+        return None if self.limited or self.targets else mail.inventory(self.actor, self.uid)
 
     @cached_property
     def revision(self):
@@ -67,18 +74,21 @@ class Evidence:
     def supplements(self):
         q, docs, party, rates = self.basis
         rows = buying.batch(self.actor, q, party, rates, docs)[2]
-        if self.limited:
-            return [s for s in rows if s["parent_link"] in self.limited.scope["links"]]
+        if self.limited or self.targets:
+            links = {r["link"] for r in self.rates}
+            return [s for s in rows if s["parent_link"] in links]
         return rows
 
 
-def rows(a, pk, only=None):
+def rows(a, pk, only=None, *, targets=None):
     require(pk, "请指定业务对象。")
     sources = visible(a)
     if only is not None:
         allowed(only in sources)
         sources = {only: sources[only]}
-    context = Evidence(a, pk)
+    context = Evidence(a, pk, targets)
+    if targets:
+        require(context.rates)
     return [entry.inspect(context) for entry in sources.values()]
 
 

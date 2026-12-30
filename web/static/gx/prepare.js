@@ -174,9 +174,12 @@ export function insertOption(s,code){
 export function binding(s,action,data,form){
   const r=ready(s);
   if(!r||!s.run.id||form?.dataset.preparedBy!==s.run.id)return {};
-  if(action==="buy.request"&&r.kind==="request"){
-    if(r.to&&r.to!==data.to||JSON.stringify([...(r.targets||[])].sort())!==JSON.stringify([...(data.targets||[])].sort()))return {};
-  }else if(r.kind!=="evidence"||data.reason!==r.text||(action==="buy.request"&&r.to&&r.to!==data.to))return {};
+  if(action==="buy.request"){
+    const changed=r.to&&r.to!==data.to||JSON.stringify([...(r.targets||[])].sort())!==JSON.stringify([...(data.targets||[])].sort());
+    if(changed&&data.reason===r.text)throw Error("核价范围或接收人已改，请按新的安排修改办理原因。");
+    if(changed)return {};
+  }
+  if(data.reason!==r.text)return {};
   return {preparation:s.run.id};
 }
 

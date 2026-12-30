@@ -121,6 +121,7 @@ class Lookup(Input):
     object: UUID | None = None
     fields: list[str] | None = None
     where: dict[str, Any] = {}
+    targets: list[UUID] | None = Field(default=None, min_length=1, max_length=12)
     group: str | None = None
     limit: int | None = Field(default=None, strict=True, ge=1, le=200)
 
@@ -155,10 +156,12 @@ def _query(a, request, source=None):
     if request.group is not None:
         keys.add(request.group)
     allowed(keys <= set(permitted))
+    if request.targets is not None:
+        require(t.name == "evidence" and "source" in request.where, "请指定本次核对使用的判断来源。")
     if source is None and t.name == "evidence" and "source" in request.where:
         key = request.where["source"]
         require(isinstance(key, str) and key)
-        source = sources.rows(a, request.object, key)
+        source = sources.rows(a, request.object, key, targets=request.targets)
     rows = t.rows(a, request.object) if source is None else source
     result = []
     groups = {}

@@ -165,7 +165,8 @@ def inspect(a, job):
         allowed(authorized(a)["person"]["automatic"])
     message = dict(question=job.request["question"], **view)
     if job.scope["step"]:
-        readings = fetch(a, q["id"], job.scope["sources"])
+        require("offers" in job.scope, "旧准备没有可核对的取证范围，请重新准备。")
+        readings = fetch(a, q["id"], job.scope["sources"], job.scope["offers"])
         require(digest(readings) == job.scope["proof"], "原依据已变化。")
         message.pop("sources")
         message["findings"] = [{k: v for k, v in f.items() if k != "origins"} for f in readings]
@@ -178,18 +179,28 @@ def check(a, job):
     return prep_tools.skill(job.scope["step"]), inspect(a, job)[0]
 
 
-def fetch(a, uid, keys):
+def fetch(a, uid, keys, targets):
     require(0 < len(keys) <= 2 and len(set(keys)) == len(keys))
     return [
-        discovery.query(a, dict(topic="evidence", object=uid, where={"source": key}))["rows"][0]
+        discovery.query(
+            a, dict(topic="evidence", object=uid, where={"source": key}, targets=targets or None)
+        )["rows"][0]
         for key in keys
     ]
 
 
-def next_step(a, job, direction, q):
-    readings = fetch(a, q["id"], direction.sources)
+def next_step(a, job, direction, q, named):
+    # A named subset remains a subset even when the model chooses investigation before delegation.
+    targets = [r["link"] for r in named]
+    readings = fetch(a, q["id"], direction.sources, targets)
     proof = digest(readings)
-    second = job.scope | dict(step=1, sources=direction.sources, proof=proof, codes=direction.codes)
+    second = job.scope | dict(
+        step=1,
+        sources=direction.sources,
+        proof=proof,
+        offers=targets,
+        codes=[r["code"] for r in named] or direction.codes,
+    )
     second["person"] = direction.person
     require(len(group(a, job)) == 1 and not job.scope["step"])
     queue.enqueue(a, job.request | dict(key="proof-" + job.scope["round"]), digest(second), second)
@@ -197,7 +208,7 @@ def next_step(a, job, direction, q):
 
 
 def conclude(a, job, decision, q, rates, method):
-    results = fetch(a, q["id"], job.scope["sources"])
+    results = fetch(a, q["id"], job.scope["sources"], job.scope["offers"])
     by_key = {f["source"]: f for f in results}
     require(sorted(decision.citations) == sorted(by_key))
     state = max((f["state"] for f in results), key=("verified", "gap", "unknown").index)
@@ -213,11 +224,16 @@ def conclude(a, job, decision, q, rates, method):
     require(focus or not decision.alternative)
     if focus:
         text = facts.explain(focus, decision.alternative, ordered) + text
+    targets = job.scope["offers"]
+    if targets:
+        require(not decision.alternative or decision.alternative in job.scope["codes"])
+        text = "本次只核对 " + "、".join(job.scope["codes"]) + "。" + text
     addressee = job.scope.get("person")
     person = [x for x in (method or {}).get("people", []) if x["name"] == addressee]
     recipient = person[0] if len(person) == 1 and addressee in job.request["question"] else {}
     return dict(
         kind="evidence",
+        targets=targets,
         to=recipient.get("id"),
         person=recipient.get("name"),
         state=state,
@@ -238,9 +254,9 @@ def direction(a, job, p, q, method, rates):
         mentioned = {r["code"] for r in presentation.named_rates(job.request["question"], rates)}
         require(mentioned == set(p.codes), "请核对本次指定的回价。")
     if p.intent == "inspect":
-        named = {r["code"] for r in presentation.named_rates(job.request["question"], rates)}
-        require(not named or not p.codes or set(p.codes) <= named)
-        next_step(a, job, p, q)
+        named = presentation.named_rates(job.request["question"], rates)
+        require(not named or set(p.codes) <= {r["code"] for r in named})
+        next_step(a, job, p, q, named)
         return None
     require(not p.sources)
     if p.intent == "filter":
@@ -339,7 +355,7 @@ def progress(a, body):
         if tail.scope["step"] and tail.state in {"failed", "unknown"}:
             try:
                 _, q, *_ = inspect(a, tail)
-                result["checked"] = fetch(a, q["id"], tail.scope["sources"])
+                result["checked"] = fetch(a, q["id"], tail.scope["sources"], tail.scope["offers"])
             except Problem:
                 pass
         return result
@@ -390,9 +406,17 @@ def for_action(a, pk, name, payload):
         require(payload.reason == result["text"], "说明已经修改，请按本人编辑的内容单独预览。")
         if name == "buy.request":
             require(payload.id == job.inquiry and (not result["to"] or payload.to == result["to"]))
+            require(
+                sorted(map(str, payload.targets or [])) == sorted(result["targets"]),
+                "请核对原委托范围。",
+            )
         elif name == "buy.respond":
             h = helpdesk.one(a, payload.id)
             require(h.inquiry == job.inquiry and payload.decision == "return")
+            if result["targets"]:
+                require(
+                    set(h.scope["links"]) == set(result["targets"]), "局部说明不能代表本次整份交回。"
+                )
         else:
             require(
                 payload.id == job.inquiry and result.get("focus") and result.get("state") == "verified"

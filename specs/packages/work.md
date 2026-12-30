@@ -37,7 +37,7 @@
 
 ### work-8
 
-当个人助理分步准备时，应用应按当前身份、授权和版本分别核每步取证及提议，显示实际进展与出处，累计用量且不代为确认 [[collaboration-2](collaboration.md#collaboration-2)]。
+当个人助理分步准备时，应用应按当前身份、授权、明确指定的对象和版本分别核每步取证及提议，显示实际进展与出处，累计用量且不代为确认 [[collaboration-2](collaboration.md#collaboration-2)]。
 
 ### work-9
 

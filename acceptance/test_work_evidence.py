@@ -14,6 +14,33 @@ from runtime import operations
 from modules.procurement.models import RateCheck
 
 
+def revised_weight(p, uid):
+    at = clock("12:10", 24)
+    seller = p["lin"]
+    act(
+        p["su"],
+        "intake.import",
+        dict(
+            message=letter("Re: LC-184", "LC-184 毛重改为 256 kg。", at),
+            received_at=at,
+            reason="核实本次改重",
+        ),
+    )
+    i = next(r for r in read(seller, "intake") if r["inquiry"] == uid)
+    doc = i["available"][-1]
+    return act(
+        seller,
+        "intake.confirm",
+        edit(
+            i,
+            "采用最新重量",
+            documents=[doc],
+            for_pricing=["gross_kg"],
+            choices=[dict(field="gross_kg", value="256", source="body", mode="manual", document=doc)],
+        ),
+    )
+
+
 @override_settings(GX_MR_RATES=True)
 class Evidence(TestCase):
     @classmethod
@@ -94,6 +121,64 @@ class Evidence(TestCase):
                 preparation.react(a, previous)
         self.assertEqual(Run.objects.count(), 1)
         self.assertEqual(row(self.lin, self.uid)["gross_kg"], "345.000")
+
+    def test_investigation_and_delegation_share_the_explicit_scope(self):
+        from runtime import intake, assistance, preparation
+        from modules.procurement.models import RateHelp
+        from runtime.operations import execute
+        from .test_work_preparation import Fixed
+
+        intake.configure("SHA-A", enabled=True, model=True, reason="仅虚构资料")
+        revised_weight(self.p, self.uid)
+        links = {r["code"]: r["link"] for r in read(self.lin, "compare", object=self.uid)}
+        before = RateHelp.objects.count()
+        act(
+            self.lin,
+            "work.delegate",
+            dict(until=clock("13:40", 24), automatic=False, reason="仅限内部准备"),
+        )
+        with principal(self.lin.user) as a:
+            first = preparation.start(
+                a, dict(inquiry=self.uid, question="这次只核乙", key="inspect-one")
+            )
+        port = Fixed(
+            [
+                dict(intent="inspect", codes=["B-29"], sources=["rate.linked"]),
+                dict(conclusion="verified", citations=["rate.linked"], focus="B-29"),
+            ]
+        )
+        assistance.work_once(port)
+        assistance.work_once(port)
+        with principal(self.lin.user) as a:
+            progress = preparation.progress(a, dict(id=first["id"]))
+            self.assertEqual(progress["state"], "ready", progress)
+            proposal = progress["result"]
+            self.assertEqual(proposal["targets"], [links["B-29"]])
+            self.assertEqual(
+                [i["code"] for i in port.calls[-1][1]["findings"][0]["value"]["items"]], ["B-29"]
+            )
+            data = edit(
+                row(self.lin, self.uid), proposal["text"], to=self.buyer.pk, due_at=clock("12:42", 24)
+            )
+            for override in (
+                {},
+                dict(targets=[links["A-71"]]),
+                dict(targets=list(links.values())),
+            ):
+                with self.assertRaises(Problem):
+                    execute(
+                        a, "buy.request", "preview", dict(preparation=first["id"], data=data | override)
+                    )
+            body = dict(preparation=first["id"], data=data | dict(targets=proposal["targets"]))
+            preview = execute(a, "buy.request", "preview", body)
+            self.assertEqual(RateHelp.objects.count(), before)
+            rec = execute(
+                a, "buy.request", "commit", body | dict(ticket=preview["ticket"], key="deliver-one")
+            )
+        self.assertEqual(
+            list(RateHelp.objects.get(pk=rec["object"]).scope["fixed"]), proposal["targets"]
+        )
+        self.assertEqual(RateHelp.objects.count(), before + 1)
 
     def test_new_weight_cannot_be_declared_a_chaser(self):
         req = self.follow("LC-184 还需要多久？毛重改为 345 kg。")
