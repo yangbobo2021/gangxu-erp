@@ -102,3 +102,45 @@ class PersonalWork(Browser):
         expect(p.locator("dialog")).to_contain_text("待我处理")
         p.locator("dialog a").filter(has_text="LC-184").first.click()
         expect(p.locator(".decision-main")).to_contain_text("805.99")
+
+    def test_only_the_seller_keeps_the_outstanding_customer_deadline(self):
+        def selected():
+            from dev.returned import read
+
+            uid = returned(self.people)
+            seller, buyer = self.people["lin"], self.people["zhou"]
+            link = next(r["link"] for r in read(seller, "compare", object=uid) if r["code"] == "B-29")
+            data = edit(row(seller, uid), "内部报价，未联系客户", link=link)
+            draft = act(seller, "draft.save", data | dict(sale="827", valid_before=clock("15:00", 27)))
+            data.update(draft=draft["object"], draft_version=draft["version"])
+            job = act(seller, "draft.submit", data | dict(to=buyer.pk, due_at=clock("12:52", 24)))
+            accept = act(
+                buyer,
+                "draft.respond",
+                dict(id=job["object"], version=job["version"], decision="accept", reason="只核指定稿"),
+            )
+            act(buyer, "buy.select", data | dict(review=job["object"], review_version=accept["version"]))
+            return uid
+
+        uid = self.db(selected)
+        self.login("lin")
+        page = self.p
+        self.button("待办与进度")
+        current = page.locator(".my-list a").filter(has_text="LC-184")
+        expect(current).to_have_count(1)
+        expect(current).to_contain_text("已内部选用，仍需跟进首次实质回复")
+        expect(current).to_contain_text("林悦")
+        expect(current).to_have_attribute("href", f"/decisions/{uid}")
+        current.click()
+        expect(page.locator(".decision-status")).to_contain_text("未登记首次回复")
+        self.db(lambda: clock("15:00", 24, advance=True))
+        self.button("待办与进度")
+        expect(current).to_contain_text("已到期")
+        self.shot("open-after-selection")
+        other = self.new_page(390, 844)
+        self.login("zhou", other)
+        self.button("待办与进度", other)
+        expect(other.locator(".my-list")).to_contain_text("待我处理 0")
+        expect(other.locator(".my-list")).to_contain_text("已内部选用，未发给客户")
+        expect(other.locator(".my-list")).to_contain_text("对客负责人 · 林悦")
+        self.assert_clean()

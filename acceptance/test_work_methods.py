@@ -205,3 +205,30 @@ class Method(TestCase):
         self.assertEqual(models.Method.objects.get().person_id, self.zhou.pk)
         self.assertEqual(row(self.lin, self.uid), self.quote)
         self.assertFalse(models.RateHelp.objects.filter(inquiry=uid, job__pending=self.zhou).exists())
+
+    def test_completed_review_does_not_hide_the_unanswered_customer(self):
+        from runtime import notices
+
+        def current(who):
+            with principal(who.user) as a:
+                return [t for t in notices.list_work(a, {})["items"] if t["key"] == self.uid]
+
+        fit = self.save("806.00")
+        job = self.submit(self.zhou, fit)["object"]
+        self.assertEqual([t["state"] for t in current(self.lin)], ["waiting"])
+        act(self.zhou, "draft.respond", dict(id=job, version=1, decision="accept", reason="核对成本"))
+        act(self.zhou, "buy.select", fit | dict(review=job, review_version=2))
+        self.assertEqual([t["state"] for t in current(self.zhou)], ["done"])
+        before = Receipt.objects.count(), Event.objects.count()
+        for late in (False, True):
+            if late:
+                clock("15:00", 24, advance=True)
+            (entry,) = current(self.lin)
+            self.assertEqual((entry["state"], entry["owner"], entry["late"]), ("todo", "林悦", late))
+            self.assertIn("首次实质回复", entry["title"])
+            self.assertIn("已内部选用", entry["title"])
+            self.assertEqual(entry["due"], self.quote["due_at"])
+            self.assertEqual(entry["path"], "/decisions/" + self.uid)
+            self.assertEqual([t["state"] for t in current(self.zhou)], ["done"])
+        self.assertEqual(before, (Receipt.objects.count(), Event.objects.count()))
+        self.assertFalse(Receipt.objects.filter(action="inquiry.reply").exists())

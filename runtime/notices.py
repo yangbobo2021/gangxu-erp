@@ -28,7 +28,11 @@ def list_work(a, body):
     scheduled = tracking.scheduled(a) if mailbox.configured(a) or a.role in COST | {OPS} else []
 
     def add(key, rank, state, title, path, due, owner, phase, *, next_check=None):
-        if key and (key not in work or work[key]["rank"] > rank):
+        # A completed internal step must not conceal the owner's open obligation.
+        previous = work.get(key)
+        if key and (
+            not previous or (state == "done", rank) < (previous["state"] == "done", previous["rank"])
+        ):
             work[key] = dict(
                 key=key,
                 rank=rank,
@@ -43,12 +47,15 @@ def list_work(a, body):
             )
 
     decisions_open = []
+    selected_for_customer = set()
     if a.role in COST:
         for item in decisions.rows(a, schedule=scheduled):
             uid = item["inquiry"]
             decisions_open.append(uid)
             r = item["review"] or {}
             phase = item["state"]
+            if item["seller"] and phase == "selected":
+                selected_for_customer.add(uid)
             status = "todo"
             title = STATES[phase]
             who = item["owner"]
@@ -129,6 +136,9 @@ def list_work(a, body):
                 source_version = q["version"]
             elif t["pending_id"] == a.id:
                 rank, title = 1, "请接手客户询价"
+            elif uid in selected_for_customer and t["owner_id"] == a.id and not t["pending_id"]:
+                title = "已内部选用，仍需跟进" + title
+                path = "/decisions/" + uid
         if kind == "help":
             path += "#compare"
         if kind == "demand" and t.get("follow_at") and not t.get("follow_due"):
