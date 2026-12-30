@@ -51,6 +51,13 @@ def minimum(c):
     )
 
 
+def linked_origins(rows):
+    for r in rows:
+        yield origin(r)
+        for s in r["transfer_sources"]:
+            yield dict(link=s["link"], version=s["link_version"], sha=s["sha"])
+
+
 def comparison(c):
     fields = "code cost chargeable days eligible checked transfer issues valid_before".split()
     items = [{k: r[k] for k in fields} for r in c.rates]
@@ -58,7 +65,7 @@ def comparison(c):
         "verified" if items else "gap",
         "仅比较已关联回价，直飞状态未计入待关联证明。",
         dict(items=items),
-        tuple(origin(r) for r in c.rates),
+        tuple(linked_origins(c.rates)),
     )
 
 
@@ -69,13 +76,7 @@ def conditions(c):
         return Finding("unknown", "请对客主责核实本批条件和回价范围后，再请采购核对直飞证明。", {})
     notes = []
     missing = []
-    refs = []
     for row in rows:
-        refs.append(origin(row))
-        refs.extend(
-            dict(link=s["link"], version=s["link_version"], sha=s["sha"])
-            for s in row["transfer_sources"]
-        )
         if row["transfer"] in {"需要中转", "全程直飞有据"}:
             notes.append(row["code"] + " " + row["transfer"])
         else:
@@ -89,7 +90,7 @@ def conditions(c):
         "gap" if missing else "verified",
         "。".join(notes) + "。不能据此承诺舱位。",
         dict(missing=missing, items=[dict(code=r["code"], transfer=r["transfer"]) for r in rows]),
-        tuple(refs),
+        tuple(linked_origins(rows)),
     )
 
 

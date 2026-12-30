@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 // One private preparation on either surface. The only automatic effects here are reads.
-import {$,api,h,icon,modal,notify,stamp,usageText} from "./ui.js";
+import {$,api,h,icon,modal,notify,stamp,usageText,original} from "./ui.js";
 
 const running=r=>["queued","running","stopping"].includes(r?.state);
 const button=(text,act,cls="text")=>h`<button type="button" data-prep="${act}" class="${cls}">${text}</button>`;
@@ -52,11 +52,8 @@ function result(s,r){
       ${proposal&&!s.item?h`<small>仅自己可见，未转交</small>`:null}
       <details><summary>${facts.length?"依据和":""}准备记录</summary>
         ${r.question?h`<p>${r.question}</p>`:null}
-        ${facts.map(f=>h`<p><b>${f.title}</b>　${f.summary}
-          ${f.origins.map(o=>{
-            const doc=s.docs?.find(d=>d.id===o.link&&d.sha===o.sha);
-            return doc?h`<a href="/inquiries/${inquiry(s)}#sources" data-file="${doc.id}"> ${doc.subject}</a>`:null;
-          })}</p>`)}
+        ${facts.map(f=>h`<p><b>${f.title}</b>　${f.summary}</p>`)}
+        ${facts.some(f=>f.origins.length)?button("核对本次引用的原件","sources"):null}
         ${(r.steps||[]).map((t,i)=>h`<p>${i+1}. ${t.detail} ${t.usage?h`<small>${t.usage.model||"已请求"} · ${usageText(t.usage)}</small>`:null}</p>`)}
         <small>本次准备 ${r.id.slice(0,8)} · 各步已返回用量共 ${r.tokens||0} Token</small>
       </details>
@@ -197,6 +194,20 @@ document.addEventListener("click",async e=>{
     const now=await api("prepared",{inquiry:p.uid});
     if(!present(p)||s.run?.id!==run.id)return;
     show(p,now);
+    if(act==="sources"){
+      const facts=now.result?.readings||now.checked;
+      if(now.id!==run.id||!facts||JSON.stringify(facts)!==JSON.stringify(run.result?.readings||run.checked))
+        throw Error("本次依据已变化，请重新核对。");
+      const {rows}=await api("query",{topic:"mail",object:p.uid});
+      if(!present(p)||s.run?.id!==now.id||$("#sheet").open)return;
+      const refs=new Map(facts.flatMap(f=>f.origins).map(o=>[JSON.stringify([o.link,o.sha,o.version]),o]));
+      modal("本次准备引用的原件",h`<div class="decision-proof">
+        ${[...refs.values()].map(o=>{
+          const doc=rows.find(d=>d.id===o.link&&d.sha===o.sha&&d.version===o.version);
+          return doc?original({docs:rows},doc.id):h`<p>这份依据没有匹配的可见关联原件。待关联的补证请在采购比选中核对。</p>`;
+        })}</div>`);
+      return;
+    }
     if(now.id!==run.id||!ready(s))throw Error("准备依据已变，请按本票最新情况核实。");
     if(act==="fill"){
       const f=$("#handoff-form");

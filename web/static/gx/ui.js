@@ -186,3 +186,13 @@ export function fieldIssue(field,message){
   field.scrollIntoView({block:"center"});
 }
 document.addEventListener("input",e=>clearFieldIssue(e.target));
+
+export function original(s,id,caption=""){
+  const doc=s.docs.find(x=>x.id===id);
+  if(!doc)return h`<p>当前无权查看或没有匹配原件，请重新核实。</p>`;
+  return h`<div class="decision-original"><b>${doc.subject}</b><small>${stamp(doc.received_at,true)} · ${doc.sender}</small>
+    <pre>${doc.body}</pre>
+    ${doc.parts.map(part=>h`<details><summary>${part.name} · 核对附件</summary>
+      <pre>${part.text}</pre><a download href="/api/original/${doc.id}/${part.number}">下载此附件</a></details>`)}
+    <a download href="/api/original/${doc.id}/0" aria-description="${caption}">下载邮件原件${caption?" · "+caption:""}</a></div>`;
+}

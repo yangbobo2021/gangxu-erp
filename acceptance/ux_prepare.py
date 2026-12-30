@@ -61,6 +61,15 @@ class WorkAgent(Browser):
         self.login("lin")
         p = self.p
         expect(p.locator("[data-prepared]")).to_contain_text("73.50")
+        p.locator("[data-prepared] summary").click()
+        self.button("核对本次引用的原件")
+        originals = p.locator("dialog .decision-original")
+        expect(originals).to_have_count(3)
+        for rate in ("A-71", "B-29", "C-03"):
+            expect(originals.filter(has_text=rate)).to_have_count(1)
+        expect(p.locator("dialog")).not_to_contain_text("本批直飞补证相符")
+        expect(p.locator("dialog")).not_to_contain_text("LC-185")
+        self.button("关闭")
         p.locator('button[data-choice="send"]').click()
         self.button("填入助理说明")
         note = p.get_by_label("给选用人的说明")

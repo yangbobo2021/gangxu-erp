@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 // The board presents one decision at a time. Only typed actions can change a business record.
-import {h,$,api,avatar,brand,field,icon,modal,notify,roles,stamp,clearNotice as dismissNotice} from "./ui.js";
+import {h,$,api,original,avatar,brand,field,icon,modal,notify,roles,stamp,clearNotice as dismissNotice} from "./ui.js";
 
 import * as prepare from "./prepare.js";
 import {badge} from "./updates.js";
@@ -279,16 +279,6 @@ function render(s){
     if(s.dirty||s.editor)return notify("请先保存或取消当前编辑。");
     window.location.assign("/inquiries/"+s.item.inquiry+"#compare");
   });
-}
-
-function original(s,id,caption=""){
-  const doc=s.docs.find(x=>x.id===id);
-  if(!doc)return h`<p>当前无权查看或没有匹配原件，请重新核实。</p>`;
-  return h`<div class="decision-original"><b>${doc.subject}</b><small>${day(doc.received_at)} · ${doc.sender}</small>
-    <pre>${doc.body}</pre>
-    ${doc.parts.map(part=>h`<details><summary>${part.name} · 核对附件</summary>
-      <pre>${part.text}</pre><a download href="/api/original/${doc.id}/${part.number}">下载此附件</a></details>`)}
-    <a download href="/api/original/${doc.id}/0" aria-description="${caption}">下载邮件原件${caption?" · "+caption:""}</a></div>`;
 }
 
 // Show only accepted versions backed by the corresponding, still visible mail.
