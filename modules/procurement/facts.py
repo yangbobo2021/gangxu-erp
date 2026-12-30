@@ -144,6 +144,20 @@ def explain(focus, alternative, readings):
     def one(code):
         return found(next((r for r in supporting if r["code"] == code), None))
 
+    # A route comparison can be useful before procurement has attested either cost.
+    by_route = {
+        item["code"]
+        for r in readings
+        if r["source"] == "rate.conditions"
+        for item in r["value"]["items"]
+    }
+    comparing = {focus, alternative} - {""}
+    cost_ready = {r["code"] for r in supporting if r["checked"] and r["eligible"]}
+    if by_route and not comparing <= cost_ready:
+        require(
+            focus in by_route and (not alternative or alternative != focus and alternative in by_route)
+        )
+        return ""  # Conditions already describe each route and the exact gap.
     if not supporting:
         require(not alternative)
         return ""

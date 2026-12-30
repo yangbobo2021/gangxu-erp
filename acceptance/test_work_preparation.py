@@ -285,3 +285,18 @@ class Prepare(TestCase):
                 a, "draft.submit", "commit", body | dict(key="one-result", ticket=preview["ticket"])
             )
         self.assertEqual(self.result(self.lin, first["id"])["landing"]["receipt"], rec["receipt"])
+
+    def test_an_unchecked_route_comparison_is_not_an_attested_cost(self):
+        from modules.procurement.api import facts
+
+        items = [
+            dict(code="X1", checked=False, eligible=True),
+            dict(code="X2", checked=False, eligible=True),
+        ]
+        evidence = [dict(source="rate.linked", value=dict(items=items))]
+        with self.assertRaises(Problem):
+            facts.explain("X2", "X1", evidence)
+        evidence.append(dict(source="rate.conditions", value=dict(items=items)))
+        self.assertNotIn("USD", facts.explain("X2", "X1", evidence))
+        with self.assertRaises(Problem):
+            facts.explain("X2", "X3", evidence)
