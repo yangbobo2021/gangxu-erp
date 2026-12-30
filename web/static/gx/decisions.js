@@ -240,7 +240,7 @@ function body(s){
       ${d.owner} 负责跟进。如需你再核，新的邀请会在这里显示。</p>${action("核对上轮回执","evidence")}</div>`;
   if(!d.seller)return h`<div class="decision-lead"><div class="decision-kicker">${icon("check")} 已交回</div>
     <h1>核价已交回${d.owner}</h1><p>你的核价工作已完成。由${d.owner}${d.delivery.commissioned?"核对你交回的售价":"确定售价"}并跟进客户。需要你选稿时，会收到另一份邀请。</p>${action("核对已交回内容","evidence")}</div>`;
-  return s.item.state==="priced"&&!s.editor&&!s.comparing?saved(s):offers(s);
+  return d.delivery.commissioned||d.state==="priced"&&!s.editor&&!s.comparing?saved(s):offers(s);
 }
 
 export function taskLinks(tasks,actor){

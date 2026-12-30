@@ -142,6 +142,8 @@ def delivery(a, p, q, rates, commission):
         version=d.version,
         link=str(d.link),
         sale=d.snapshot["sale"],
+        valid_before=d.snapshot["valid_before"],
+        owner_id=q["owner_id"],
         cost=d.snapshot["cost"],
         sequence=d.sequence,
     )

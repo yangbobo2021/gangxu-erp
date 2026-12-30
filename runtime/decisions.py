@@ -156,6 +156,8 @@ def rows(a, pk=None, *, prices=buying.priced, schedule=None):
                 draft["latest_due"] = reviews.last_minute(a.at, draft, deadline)
         check = access.history(a, "help", str(h.pk))["events"][-1]
         state = "price" if any(o["verified"] for o in choices) else "hold"
+        if commissioned:
+            state = "hold"
         if any(o["current"] for o in choices):
             state = "priced"
         if not seller:

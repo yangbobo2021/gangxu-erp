@@ -70,9 +70,18 @@ class Office(Browser):
         seller = self.new_page(390, 844)
         self.login("lin", seller)
         expect(seller.locator(".decision-main")).to_contain_text("863.04")
+        expect(seller.locator(".decision-main")).to_contain_text("不能直接改价")
+        expect(seller.locator(".decision-main")).not_to_contain_text("继续调整")
         expect(seller.locator("[data-choice=edit]")).to_have_count(0)
         expect(seller.locator("[data-choice=send]")).to_have_count(1)
         self.shot("delivered-price", seller)
+        self.db(lambda: clock("14:01", advance=True))
+        seller.reload()
+        expect(seller.locator(".decision-main")).to_contain_text("本次交回的售价稿已不可用")
+        expect(seller.locator("[data-choice=edit]")).to_have_count(0)
+        expect(seller.locator("[data-choice=send]")).to_have_count(0)
+        seller.get_by_role("link", name="重新安排核价").click()
+        expect(seller.get_by_role("button", name="委托核价与定价")).to_be_visible()
 
     def test_authorized_self_service_does_not_need_fake_handoff(self):
         uid = self.db(lambda: self.ticket(own=True))

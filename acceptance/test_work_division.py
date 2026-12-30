@@ -115,6 +115,42 @@ class Division(TestCase):
         act(manager, "buy.select", d | dict(review=review["object"], review_version=2))
         self.assertEqual(Receipt.objects.filter(action="buy.select").count(), 1)
 
+    def test_renew_only_after_sale_expires_without_reviving_the_first_delivery(self):
+        OfficeTerms.objects.create(team=self.lin.team, full_price=True)
+        grant(self.buyer, "price_for")
+        rates = self.offers(self.buyer)
+        request = edit(self.quote, "委托整份核价和定价", to=self.buyer.id, due_at=clock("12:05"))
+        first = act(self.lin, "buy.request", request)["object"]
+        self.respond(self.buyer, "buy.respond", first, "accept")
+        data = [self.check(self.buyer, r) for r in rates][0]
+        old = act(self.buyer, "draft.save", data | dict(sale="885", valid_before=clock("11:45")))
+        self.respond(self.buyer, "buy.respond", first, "return", draft=old["object"], draft_version=1)
+        clock("11:44", advance=True)
+        with self.assertRaises(Problem):
+            act(self.lin, "buy.request", request)
+        clock("11:45", advance=True)
+        self.assertTrue(
+            all(r["checked"] for r in read(self.lin, "compare", object=self.uid) if r["eligible"])
+        )
+        fresh = act(self.lin, "buy.request", request)["object"]
+        self.respond(self.buyer, "buy.respond", fresh, "accept")
+        with self.assertRaises(Problem):
+            self.respond(
+                self.buyer, "buy.respond", fresh, "return", draft=old["object"], draft_version=1
+            )
+        current = self.price(self.buyer, data)
+        self.respond(self.buyer, "buy.respond", fresh, "return", draft=current["draft"], draft_version=1)
+        self.assertNotEqual(current["draft"], old["object"])
+        self.assertEqual(RateHelp.objects.get(pk=first).scope["delivered"]["draft"], old["object"])
+        submit = current | dict(to=self.buyer.pk, due_at=clock("12:15"))
+        with self.assertRaises(Problem):
+            act(self.lin, "draft.submit", submit)
+        grant(self.buyer, "decide_draft")
+        confirm = act(self.lin, "draft.submit", submit)
+        self.respond(self.buyer, "draft.respond", confirm["object"], "accept")
+        act(self.buyer, "buy.select", current | dict(review=confirm["object"], review_version=2))
+        self.assertEqual(Selection.objects.get().facts["draft"], current["draft"])
+
     def test_single_temporary_post_cannot_read_prices_or_pass_on_the_authority(self):
         self.offers(self.buyer)
         grant(self.tang, "ask_for")

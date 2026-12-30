@@ -53,6 +53,9 @@ export function draftSummary(o,d,send=false,proof=true,unsent=false){
 
 export function saved(s,again=false){
   const d=s.item,current=d.options.filter(o=>o.current);
+  if(!current.length&&d.delivery.commissioned)return h`<div class="decision-lead">
+    <h1>本次交回的售价稿已不可用</h1><p>旧稿只供核对。由${d.owner}跟进客户，请重新委托核价与定价。</p>
+    ${d.options.some(o=>o.verified)&&!s.q.holds.length&&!s.q.missing.length?h`<a class="decision-link" href="/inquiries/${d.inquiry}#compare">重新安排核价</a>`:null}</div>`;
   if(!current.length)return d.options.some(o=>o.verified)?h`<p>已有新的核价依据，需要重新定价。</p>${action("继续调整","compare","primary")}`:null;
   const unpriced=d.options.filter(o=>o.verified&&!o.current);
   const hasSlot=current.some(o=>o.current.latest_due);
@@ -61,11 +64,13 @@ export function saved(s,again=false){
   const seen=new Set(d.review?[d.review.scope.draft,...d.review.previous.map(v=>v.draft)]:[]);
   return h`${again?h`<h3 class="again">重新安排</h3>`:h`<div class="decision-lead">
       <div class="decision-kicker">${icon("check",16)} <span>已保存，尚未送选</span></div>
-      <h1>核对内部稿</h1><p>${!hasSlot||!allowed?"已保留内部稿，暂时不能发起送选。":current.length>1?"已存 "+current.length+" 份。请向下比较时效、限制和预计毛利，只送其中一份给同事判断。其余保留。":"想交给同事判断这份稿能否选用吗？可先保留或继续调整，送选也不会发给客户。"}</p></div>`}
+      <h1>核对内部稿</h1><p>${!hasSlot||!allowed?"已保留内部稿，暂时不能发起送选。":
+        d.delivery.commissioned?"核对同事交回的内部售价。你可以保留或送选这份稿，不能直接改价。送选不会发给客户。":
+        current.length>1?"已存 "+current.length+" 份。请向下比较时效、限制和预计毛利，只送其中一份给同事判断。其余保留。":"想交给同事判断这份稿能否选用吗？可先保留或继续调整，送选也不会发给客户。"}</p></div>`}
     ${!hasSlot?h`<div class="handoff-warning"><b>没有可选的交回时间</b>
       <p>${d.owner} 仍负责客户跟进。${conflict?h`交回须早于 ${day(d.due_at)} 的${d.replied_at?"承诺反馈":"首次回复"}期限。
         请立即跟进，只有已有真实回复才可登记。<a href="/inquiries/${d.inquiry}#sources">核对客户回复依据</a>`:
-        "内部稿即将失效，请核实采购有效期后调整稿件。"}</p></div>`:null}
+        d.delivery.commissioned?"内部稿即将失效，请重新委托核价与定价。":"内部稿即将失效，请核实采购有效期后调整稿件。"}</p></div>`:null}
     ${s.q.pending_id?h`<p class="handoff-warning">询价正在交接，请先核实对客主责。</p>`:!d.accepting?h`<p class="handoff-warning">维护期间暂停新送选。内部稿已保留，请继续跟进客户。</p>`:!allowed?h`<p class="handoff-warning">没有在岗且具备选用资格的同事，请先联系主管。客户仍由你跟进。</p>`:null}
     <div class="saved-drafts">${current.map(o=>h`${o.current.policy?.threshold?h`<p class="handoff-instruction">预计毛利${o.current.policy.required?"低于企业门槛 USD "+o.current.policy.threshold+"，只能交指定主管。":"达到企业门槛 USD "+o.current.policy.threshold+"，可请有资格的同事选用。"}</p>`:null}
       ${draftSummary(o,o.current,allowed&&o.current.latest_due&&o.current.reviewers.length>0,true,again&&!seen.has(o.current.id))}

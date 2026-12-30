@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 """One bounded procurement hand-off, verified against the existing decision receipts."""
 
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
 from core.work import Bounds
@@ -125,6 +126,14 @@ def needs_help(a, q, offers):
     if not rounds or rounds[0].job.state == "returned":
         return True
     delivered = rounds[0]
+    if office.terms(a).full_price:
+        draft = delivered.scope.get("delivered") or {}
+        if (
+            draft.get("owner_id") != q["owner_id"]
+            or not draft.get("valid_before")
+            or a.at >= datetime.fromisoformat(draft["valid_before"])
+        ):
+            return True
     return any(
         r["eligible"]
         and not (r["checked"] and verified(delivered, q, r["link"], r["binding"], r["check_version"]))
