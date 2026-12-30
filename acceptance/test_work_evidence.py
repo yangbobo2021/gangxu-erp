@@ -57,6 +57,44 @@ class Evidence(TestCase):
                 operations.execute(a, "draft.save", "commit", dict(data=old, ticket=ticket, key="stale"))
         self.assertEqual(Receipt.objects.filter(action="intake.unchanged").count(), 1)
 
+    def test_only_the_last_revision_in_a_multi_object_receipt_prepares_again(self):
+        from core.models import Run
+        from runtime import preparation, intake
+
+        intake.configure("SHA-A", enabled=True, model=True, reason="虚构资料")
+        act(
+            self.lin,
+            "work.delegate",
+            dict(until=clock("13:00", 24), automatic=True, reason="有新情况重新准备"),
+        )
+        older = list(Receipt.objects.filter(action="intake.confirm").values_list("result", flat=True))
+        chaser = self.follow("LC-184 请告诉我报价进度，谢谢。")
+        act(self.lin, "intake.unchanged", chaser)
+        self.assertFalse(Run.objects.exists())
+        req = self.follow("LC-184 毛重改为 345 kg。")
+        document = req.pop("document")
+        update = req | dict(
+            reason="核对这次改重",
+            documents=[document],
+            for_pricing=["gross_kg"],
+            choices=[
+                dict(field="gross_kg", value="345", source="body", mode="manual", document=document)
+            ],
+        )
+        receipt = act(self.lin, "intake.confirm", update)
+        self.assertEqual(receipt["kind"], "link")
+        self.assertGreaterEqual(sum(e["kind"] == "inquiry" for e in receipt["effects"]), 1)
+        job = Run.objects.get()
+        self.assertEqual(job.actor_id, self.lin.pk)
+        self.assertEqual(job.request["trigger"], receipt["receipt"])
+        self.assertEqual(job.request["question"], preparation.REASSESS)
+        with principal(self.lin.user) as a:
+            preparation.react(a, receipt)
+            for previous in older:
+                preparation.react(a, previous)
+        self.assertEqual(Run.objects.count(), 1)
+        self.assertEqual(row(self.lin, self.uid)["gross_kg"], "345.000")
+
     def test_new_weight_cannot_be_declared_a_chaser(self):
         req = self.follow("LC-184 还需要多久？毛重改为 345 kg。")
         with self.assertRaises(Problem):

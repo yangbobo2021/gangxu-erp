@@ -121,7 +121,7 @@ def chosen(a, uid):
 
 
 def binding(q, party, rate):
-    facts = [
+    parts = [
         q["id"],
         q["basis"],
         q["boxes"],
@@ -142,7 +142,7 @@ def binding(q, party, rate):
         rate["sha"],
     ]
     return hashlib.sha256(
-        json.dumps(facts, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+        json.dumps(parts, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
 
 

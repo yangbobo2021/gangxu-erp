@@ -8,7 +8,7 @@ from uuid import UUID
 from django.utils import timezone
 
 from core import access, mandates, queue
-from core.contracts import COST, Input, Problem, Text, allowed, found, require, iso
+from core.contracts import COST, Input, Problem, Text, allowed, require, iso
 from modules.mailroom import api as mail
 from modules.inquiry import api as inquiry
 from modules.procurement.api import helpdesk, reviews, office, facts
@@ -440,9 +440,13 @@ def react(a, receipt):
                     return
                 who, question = q["owner_id"], CHECK_BACK
         else:
-            if receipt["kind"] != "inquiry":
+            # A supplement first binds the document, then revises and checks the same inquiry.
+            revisions = [e for e in receipt["effects"] if e["kind"] == "inquiry"]
+            if len({e["object"] for e in revisions}) != 1:
                 return
-            q = inquiry.read(a, receipt["object"])
+            q = inquiry.read(a, revisions[-1]["object"])
+            if q["version"] != max(e["version"] for e in revisions):
+                return
             who, question = q["owner_id"], REASSESS
         if q["holds"] or q["pending_id"]:
             return
