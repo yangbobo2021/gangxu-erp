@@ -34,14 +34,18 @@ async function refresh(s){
   s.fetching=api("notices");
   try{
     const reply=await s.fetching;
-    if(s!==current)return;
+    if(s!==current||s.again)return;
     if(reply.actor!==s.me.id||reply.role!==s.me.role||reply.version!==s.me.authority){
       close();
       return s.fail(Object.assign(Error("当前身份已变化，请重新登录。"),{status:401}));
     }
     document.dispatchEvent(new CustomEvent("work-refreshed",{detail:reply}));
     const todo=reply.items.filter(i=>i.state==="todo");
+    // The inbox can open the current letter without its id in the URL. Its own
+    // in-place update already tells the typist to recheck this same item.
+    const reading=$("#inbox")?.dataset.current;
     const next=todo.find(i=>!s.previous?.has(key(i))&&i.path.split("#")[0]!==location.pathname&&
+      !(reading&&i.path==="/inbox/"+reading)&&
       (s.previous || !i.path.startsWith("/inbox/")&&location.pathname.startsWith("/inbox")));
     if(next)show(s,next);
     else if(s.alert&&!todo.some(i=>key(i)===s.alert))show(s,null);
@@ -68,7 +72,8 @@ async function refresh(s){
     s.fetching=null;
     if(current===s){
       clearTimeout(timer);
-      timer=setTimeout(()=>{if(document.hidden)timer=null;else refresh(s);},3400);
+      if(s.again){s.again=false;refresh(s);}
+      else timer=setTimeout(()=>{if(document.hidden)timer=null;else refresh(s);},3400);
     }
   }
 }
@@ -82,6 +87,14 @@ export function listen(me, fail){
   current={me,fail,items:[]};
   refresh(current);
 }
+document.addEventListener("work-changed",()=>{
+  const s=current;
+  if(!s)return;
+  s.summary="核对中";
+  for(const b of document.querySelectorAll("[data-tasks] b"))b.textContent=s.summary;
+  if(s.fetching)s.again=true;
+  else refresh(s);
+});
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)refresh(current);});
 document.addEventListener("click",async e=>{
   if(e.target.closest("[data-later]"))$("#arrival").replaceChildren();
@@ -90,6 +103,7 @@ document.addEventListener("click",async e=>{
   b.disabled=true;
   try{
     await (s.fetching?.catch(()=>{})||refresh(s));
+    if(s.fetching)await s.fetching.catch(()=>{});
     if(current!==s||!b.isConnected||$("#sheet").open)return;
     show(s,null);
     modal("待办与进度",s.error?h`<p>暂时无法核实最新工作，请检查网络再打开。</p>`:list(s));

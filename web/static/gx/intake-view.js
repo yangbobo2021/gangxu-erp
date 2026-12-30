@@ -63,7 +63,7 @@ export function queue(s){
 import {badge} from "./updates.js";
 export function layout(s){
   const {me,item:d}=s;
-  return h`<div id="inbox" data-mode="${s.mode}">
+  return h`<div id="inbox" data-current="${s.item?.id||""}" data-mode="${s.mode}">
     <header class="in-bar">${brand()}
       <nav><a class="here" href="/inbox/">${icon("mail")} 主动收件</a>${me.role!=="finance"?h`<a href="/inquiries/">客户询价</a>`:null}</nav>
       <div class="in-spacer"></div>${badge()}<span class="in-training">隔离演练</span><div class="profile">${avatar(me.name)}<div>${me.name}<small>${roles[me.role]}<span class="profile-team"> · ${me.team}</span></small></div>

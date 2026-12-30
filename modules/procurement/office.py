@@ -45,6 +45,7 @@ def rule(a, draft):
         threshold=str(t.threshold),
         supervisor=t.supervisor_id,
         required=Decimal(draft["profit"]) < t.threshold,
+        shortfall=str(max(t.threshold - Decimal(draft["profit"]), Decimal("0.00"))),
     )
 
 

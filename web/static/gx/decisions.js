@@ -520,6 +520,7 @@ async function commit(s){
   s.comparing=false;
   s.dirty=false;
   $("#sheet").close();
+  $("#sheet").replaceChildren();
   const response={accept:"已接手，请核对指定稿",decline:"已拒绝接手，交还销售",return:"已退回补充",recall:"已收回，未选用"};
   const savedOffer=staged.impact;
   const label={"draft.save":"已保存内部稿 · "+savedOffer.code+" 第 "+savedOffer.sequence+" 版，未送选","draft.submit":"已发出选稿邀请，等待接手","buy.select":"已内部选用，未对客报价"}[r.action]||response[staged.body.data.decision]||"已记录交接";

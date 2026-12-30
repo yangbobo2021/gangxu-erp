@@ -98,6 +98,7 @@ export async function api(path,body={}) {
     headers:{"X-CSRFToken":token,"Content-Type":"application/json"},body:JSON.stringify(body)});
   const payload=await r.json().catch(()=>({detail:"连接中断或会话失效，请刷新后核对。"}));
   if(!r.ok) throw Object.assign(new Error(payload.detail||"未能完成请求，请重试。"),{status:r.status});
+  if(path.startsWith("actions/")&&path.endsWith("/commit"))document.dispatchEvent(new Event("work-changed"));
   return payload;
 }
 let timeout;

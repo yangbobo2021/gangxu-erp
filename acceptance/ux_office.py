@@ -129,6 +129,28 @@ class Office(Browser):
         expect(p.locator("dialog")).to_contain_text("低于")
         expect(p.locator("dialog [name=to] option")).to_have_text(["陈岚"])
         self.shot("under-threshold")
+        self.button("预览送选")
+        alert = "比企业门槛 USD 100.00 少 USD 0.01"
+        expect(p.locator("dialog")).to_contain_text(alert)
+        self.button("确认送选")
+        expect(p.locator(".handoff-lead")).to_contain_text("陈岚")
+        lead = self.new_page(390, 844)
+        self.login("chen", lead)
+        if not lead.get_by_role("button", name="接手选稿").count():
+            lead.get_by_role("button", name="待办与进度").click()
+            lead.locator("dialog a").filter(has_text="LC-184").first.click()
+        expect(lead.locator(".summary-draft")).to_contain_text(alert)
+        self.button("接手选稿", lead)
+        expect(lead.locator("dialog")).to_contain_text(alert)
+        self.button("确认接手", lead)
+        self.button("预览选用乙第 2 版", lead)
+        expect(lead.locator("dialog")).to_contain_text(alert)
+        expect(lead.locator("dialog")).to_contain_text("仅指定主管")
+        self.shot("supervisor-decision", lead)
+        self.button("确认内部选用", lead)
+        expect(lead.locator(".handoff-lead")).to_contain_text("已选用")
+        expect(lead.locator("[data-tasks] b")).to_have_text("待办 0")
+        self.assertEqual(self.db(lambda: Selection.objects.count()), 1)
 
     def test_one_replacement_invitation_and_owner_recall(self):
         uid = self.db(lambda: self.ticket(cover=True))
