@@ -138,6 +138,8 @@ export function handoff(s){
       ${draftSummary(o,x,false,!stale&&!outdated)}
       ${!finished&&!returned?h`<div class="handoff-instruction">
       <b>${r.requester} 的交办</b><p>${r.instruction}</p>
+      ${!pending&&!stale&&x.draft_reason?h`<details class="rate-proof"><summary>拟价理由 · ${x.policy?.threshold?"企业毛利门槛 USD "+usd(x.policy.threshold):"本次送选未设置企业毛利门槛"}</summary>
+        <p>${x.draft_reason}</p><small>这是拟价人的说明。内部选用不代表已批准对外报价。</small></details>`:null}
       <span>客户要求 · ${d.preference}　${routeDuty(d,x)}</span>
       ${!stale?comparison(d,x):null}</div>`:null}
       <div class="decision-row handoff-buttons">

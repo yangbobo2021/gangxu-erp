@@ -114,6 +114,18 @@ function changes(data){
     data.drafts?.map(d=>[d.id,d.current,d.selected]),data.coverage,data.supplements?.map(c=>[c.sha,c.matches]),data.candidates?.map(c=>[c.sha,c.required]),data.q?.holds,data.rates?.map(r=>[r.link,r.checked,r.eligible,r.binding])]);
 }
 
+// Keep the user's open record and receipt, but no longer present them as current instructions.
+function markPreviousStep(){
+  const card=$("#work .case-scope");
+  if(!card||card.dataset.previous)return;
+  card.dataset.previous="true";
+  card.closest(".case-step").setAttribute("aria-label","上次查看的进度");
+  $(".case-label",card).textContent="上次查看 · "+stamp(s.me.at,true)+" 上海";
+  $("h2",card).prepend("当时的进度 · ");
+  const receipt=$("#notice.result");
+  if(receipt)receipt.prepend("上次办理 · ");
+}
+
 // Background reads never submit, navigate or restore a workspace over the user's input.
 async function watch(){
   const token=epoch,root=$("[data-live-tasks]");
@@ -140,7 +152,8 @@ async function watch(){
     // A new customer letter or expiry may invalidate the selected draft while it is open.
     const readingDraft=s.tab==="drafts";
     if(!idle()||(!readingDraft&&(!["summary","compare"].includes(s.tab)||s.viewChanged))){
-      note.innerHTML=h`<span class="handoff-warning">${isLate(data.q,data.me)?(data.q.replied_at?"承诺反馈":"首次回复")+"已超时，"+data.q.owner+" 请立即跟进。":""}本票进度已变化，保留当前页面。${button("核对最新进度","refresh","text")}</span>`;
+      markPreviousStep();
+      note.innerHTML=h`<span class="handoff-warning">${isLate(data.q,data.me)?(data.q.replied_at?"承诺反馈":"首次回复")+"已超时，"+data.q.owner+" 请立即跟进。":""}本票进度已变化，以下保留上次查看的内容。${button("核对最新进度","refresh","text")}</span>`;
       return;
     }
     clearNotice();
