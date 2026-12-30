@@ -109,6 +109,8 @@ def select(a, p):
         close = procurement.reviews.finish(a, p, *review_inputs(a, p.id, facts))
     else:
         require(p.review is None and p.review_version is None, "本票无匹配的送选。")
+    if not close:
+        require(procurement.office.terms(a).threshold is None, "请走指定稿送选，按预计毛利核对选用人。")
     choice = procurement.select(a, p, q, offer)
     if p.draft is None:
         require(p.draft_version is None, "请指定草稿。")
@@ -237,7 +239,20 @@ def recall(a, p):
     return procurement.helpdesk.recall(a, p, h, inquiry.read(a, h.inquiry))
 
 
+def remember(a, p):
+    h = procurement.office.source(a, p.id)
+    return procurement.office.remember(a, p, inquiry.read(a, h.inquiry), h)
+
+
 ASSIST = (
+    Action(
+        "buy.method",
+        "我的核价约定",
+        SELL,
+        procurement.office.Remember,
+        remember,
+        "仅保留自己的分工建议，不扩大权限。",
+    ),
     Action("buy.recall", "收回核价", SELL, Edit, recall, "对客主责可收回在途委托，已办不冒充交齐。"),
     Action(
         "buy.request",

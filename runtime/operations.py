@@ -186,6 +186,11 @@ class Trail(Input):
 
 def events(a, body):
     req = Trail.model_validate(body)
+    if req.kind == "method":
+        from modules.procurement.api import office
+
+        found(office.own(a).filter(pk=req.object).first())
+        return access.history(a, req.kind, str(req.object))
     if req.kind == "draft_review":
         allowed(a.role in COST)
         r = reviews.one(a, req.object)

@@ -22,6 +22,7 @@ from core.contracts import (
     iso,
 )
 from .models import RateHelp
+from . import office
 
 
 class Ask(Edit):
@@ -214,6 +215,9 @@ def ask(a, p, q, offers, boundary):
         )
     scope = dict(
         worker_version=target.version,
+        free_choice=target.id,
+        ordinary=office.eligible(q),
+        customer=q["customer_code"],
         fixed=fixed,
         boundary=boundary,
         requires_review=True,

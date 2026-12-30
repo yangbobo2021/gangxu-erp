@@ -24,7 +24,7 @@ from core.contracts import (
     iso,
     require,
 )
-from . import helpdesk
+from . import helpdesk, office
 from .models import DraftReview
 
 
@@ -203,7 +203,10 @@ def submit(a, p, q, drafts, h, deadline, name):
         a.at < p.due_at < _limit(scope, deadline),
         "交回时间须在当前时刻之后，并早于稿件失效和客户回复期限。",
     )
+    allowed(office.reviewers(a, scope, qualified(a)).filter(pk=p.to).exists())
     scope.update(name)
+    if policy := office.rule(a, scope):
+        scope["policy"] = policy
     scope.update(
         requester_version=requester.version, reviewer_version=target.version, grant=target.grant_id
     )
@@ -240,6 +243,11 @@ def invalidity(a, r, q, drafts, h):
         .exists()
     ):
         return "原销售职责已变，请由现主责重新安排。"
+    if (
+        r.scope.get("policy", {}) != office.rule(a, r.scope)
+        or not office.reviewers(a, r.scope, qualified(a)).filter(pk=r.reviewer_id).exists()
+    ):
+        return "本次预计毛利或主管把关要求已变，请收回后重核。"
     facts = _bound(a, q, drafts, h, r.scope["draft"])
     if not facts or any(r.scope[k] != v for k, v in facts.items()):
         return "询价、稿版或核价依据已变，不能选用旧稿。请交还销售核实。"

@@ -8,6 +8,7 @@ from uuid import UUID
 from core.contracts import COST, Change, Column, Edit, Plan, Topic, Version, allowed, require
 from . import helpdesk as helpdesk
 from . import reviews as reviews
+from . import office as office
 from .domain import assess, calculate, weight_basis
 from .transfer import assess_transfer, group, pending_supplements
 from .models import RateCheck, Selection, Supplier

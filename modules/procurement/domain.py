@@ -23,6 +23,10 @@ def _date(value, with_time=False):
     return None
 
 
+def ordinary(q):
+    return q["cargo"] in {"纸质笔记本", "普通纸质笔记本"}
+
+
 def assess(q, d, vendor, at):
     body = d["body"]
     code = _pick(d["subject"], r"^([A-Z]+-\d+)\b")
@@ -41,7 +45,7 @@ def assess(q, d, vendor, at):
     route = re.search(r"([A-Z]{3}) to ([A-Z]{3})\b", body)
     if not route or "-".join(route.groups()) != q["route"]:
         issues.append("路线不匹配或未核")
-    if "ordinary paper cargo" not in body or q["cargo"] not in {"纸质笔记本", "普通纸质笔记本"}:
+    if "ordinary paper cargo" not in body or not ordinary(q):
         issues.append("货类不匹配或未核")
     ready = _date(_pick(body, r"ready on (\d{1,2} [A-Za-z]{3} \d{4})"))
     if not ready or ready.date() != datetime.fromisoformat(q["ready_at"]).astimezone(SHANGHAI).date():

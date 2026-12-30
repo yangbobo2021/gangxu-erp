@@ -61,6 +61,7 @@ def page(a, body):
     if current:
         uid = current["id"]
         if a.role in COST:
+            response["method"] = buying.procurement.office.suggestions(a, current)
             response["requires_review"] = reviews.protected(a, uid)
             assignment = next(decisions.assignments(a, uid), None)
             if assignment:
