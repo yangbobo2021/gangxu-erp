@@ -94,7 +94,12 @@ class Office(Browser):
         p = self.p
         p.goto(self.live_server_url + f"/inquiries/{uid}#compare")
         self.button("关联 A-71")
-        self.confirm()
+        expect(p.locator("dialog pre")).not_to_be_empty()
+        self.button("预览变化")
+        expect(p.locator("dialog")).to_contain_text("获准查看本票成本的销售、采购和主管")
+        expect(p.locator("dialog")).to_contain_text("不会发给客户或供应商")
+        self.button("确认办理")
+        expect(p.locator("dialog")).not_to_be_visible()
         self.button("确认核价")
         self.confirm()
         expect(p.get_by_text("选用方案", exact=True)).not_to_be_visible()
@@ -148,7 +153,7 @@ class Office(Browser):
             if lead.locator("#arrival [data-later]").count():
                 lead.locator("#arrival [data-later]").click()
             lead.get_by_role("button", name="待办与进度").click()
-            expect(lead.locator("dialog")).to_contain_text("请你接手选稿，林悦仍跟进客户")
+            expect(lead.locator("dialog")).to_contain_text("请你接手指定稿，决定是否选用。林悦仍跟进客户")
             lead.locator("dialog a").filter(has_text="LC-184").first.click()
         expect(lead.locator(".summary-draft")).to_contain_text(alert)
         self.button("接手选稿", lead)

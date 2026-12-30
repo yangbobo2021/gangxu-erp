@@ -39,6 +39,28 @@ class Method(TestCase):
     def submit(self, m, price):
         return act(self.lin, "draft.submit", price | dict(to=m.pk, due_at=clock("12:48", 24)))
 
+    def test_same_letter_prevents_both_a_fresh_send_and_reuse_of_a_signed_preview(self):
+        from dev.returned import letter
+
+        data = self.save("845.00") | dict(to=self.zhou.pk, due_at=clock("12:48", 24))
+        with principal(self.lin.user) as a:
+            ready = operations.execute(a, "draft.submit", "preview", dict(data=data))
+        at = clock("12:11", 24, advance=True)
+        correction = letter("更正 LC-184", "LC-184 实际毛重为 258 kg，其他票不改。", at)
+        act(self.p["su"], "intake.import", dict(message=correction, received_at=at, reason="客户更正"))
+        before = (Receipt.objects.count(), Event.objects.count())
+        with principal(self.lin.user) as a:
+            with self.assertRaises(Problem):
+                operations.execute(a, "draft.submit", "preview", dict(data=data))
+            with self.assertRaises(Problem):
+                operations.execute(
+                    a, "draft.submit", "commit", dict(data=data, key="old-send", ticket=ready["ticket"])
+                )
+        self.assertEqual(before, (Receipt.objects.count(), Event.objects.count()))
+        self.assertFalse(models.DraftReview.objects.exists())
+        self.assertFalse(models.Selection.objects.exists())
+        self.assertEqual(row(self.lin, self.uid)["gross_kg"], self.quote["gross_kg"])
+
     def test_exact_margin_and_changed_terms_are_checked_again_at_final_selection(self):
         grant(self.chen, "decide_draft")
         terms = models.OfficeTerms.objects.create(

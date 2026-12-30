@@ -13,6 +13,42 @@ from .browser import Browser
 
 @override_settings(GX_MR_RATES=True)
 class PersonalWork(Browser):
+    def test_changed_letter_retires_only_this_confirmation_and_keeps_local_notes(self):
+        from .three_desk_probe import ThreeDesks
+        from modules.inquiry.models import Inquiry
+
+        self.db(lambda: ThreeDesks.prepare(self))
+        self.db(
+            lambda: self.box.deliver(
+                "12:12", "Re: LC-184", "确认 LC-184 毛重 125 kg，体积 1.3 m³，2026-12-29 09:00 货好。"
+            )
+        )
+        p = self.p
+        self.login("su")
+        p.locator(".in-ticket").filter(has_text="LC-184").click()
+        p.get_by_label("品名", exact=True).fill("纸质笔记本")
+        p.get_by_label("客户要求", exact=True).fill("直达优先")
+        self.button("选用有值项")
+        note = "暂按本票第二封的澄清，待核。"
+        p.get_by_label("核对依据", exact=True).fill(note)
+        self.button("预览登记")
+        dialog = p.locator("dialog")
+        expect(dialog).to_contain_text("125 kg")
+        confirm = dialog.get_by_role("button", name="确认办理")
+        expect(confirm).to_be_visible()
+        self.db(lambda: self.box.deliver("12:13", "补充 LC-185", "LC-185 等待客户提供尺寸。"))
+        expect(p.locator("#in-new")).to_be_visible(timeout=13000)
+        expect(confirm).to_be_visible()
+        self.db(lambda: self.box.deliver("12:14", "更正 LC-184", "LC-184 实际毛重为 245 kg。"))
+        expect(confirm).not_to_be_visible(timeout=13000)
+        expect(dialog).to_contain_text("本票有新资料")
+        self.shot("hold-changed-letter")
+        self.button("核对新资料")
+        expect(p.locator(".in-mails")).to_contain_text("245 kg")
+        expect(p.locator(".in-refresh")).to_contain_text(note)
+        expect(p.locator("#in-edit input:checked")).to_have_count(0)
+        self.assertFalse(self.db(lambda: Inquiry.objects.filter(team_id="SHA-A").exists()))
+
     def test_approval_arrives_in_inbox_and_old_receiver_can_leave(self):
         def start():
             uid = returned(self.people)

@@ -418,14 +418,14 @@ function syncStatus(s,note){
 function synchronize(s,discard=false){
   clearTimeout(s.debounce);
   const run=async()=>{
-    if(app!==s||!s.editor)return;
+    if(app!==s||!s.editor||s.paused)return;
     const w=discard?null:{...s.editor};
     const rev=s.generation;
     if(!discard&&!s.dirty)return;
     try{
       const result=await api("sync",{inquiry:s.item.inquiry,basis:s.desk.basis,revision:s.desk.revision,
         view:{tab:"summary",working:w,link:w?.link||null}});
-      if(app!==s)return;
+      if(app!==s||s.paused)return;
       Object.assign(s.desk,result);
       delete s.desk.prior_edit;
       if(s.generation!==rev)return;
@@ -460,7 +460,7 @@ async function previewSave(s,f){
 }
 async function preview(s,name,data,title,view,origin=prepare.binding(s,name,data,$("#handoff-form"))){
   const p=await api("actions/"+name+"/preview",{data,...origin});
-  if(s!==app||s.dirty||data.edit_revision&&data.edit_revision!==s.desk.revision)return;
+  if(s!==app||s.dirty||s.paused&&["draft.submit","draft.save"].includes(name)||data.edit_revision&&data.edit_revision!==s.desk.revision)return;
   s.staged={name,impact:p.impact,body:{key:crypto.randomUUID(),data,...origin,ticket:p.ticket}};
   modal(title,view(p.impact));
 }
@@ -504,6 +504,7 @@ async function commit(s){
     return preview(s,...respond(s,"pick",reason));
   }
   let r;
+  staged.sent=true;
   try{r=await api("actions/"+staged.name+"/commit",staged.body);}
   catch(e){
     if(e.status===409||e.status===403)return refused(s,e,staged.name==="draft.save");
@@ -530,6 +531,7 @@ async function commit(s){
 
 function install(s,data){
   Object.assign(s,data);
+  s.paused=false;
   s.conflict=false;
   if(data.item)history.replaceState({},"","/decisions/"+data.item.inquiry);
   const working=s.desk?.view?.working;
@@ -619,7 +621,8 @@ async function watch(s){
       s.items=data.items;s.tasks=data.tasks;
       $("[data-work-menu]").innerHTML=navigation(s);
     }
-    const changed=JSON.stringify(data.item)!==JSON.stringify(s.item)||data.desk.revision!==s.desk.revision||
+    if(s.paused&&data.item.version<s.paused)return;
+    const changed=s.paused||pending(data)!==pending(s)||JSON.stringify(data.item)!==JSON.stringify(s.item)||data.desk.revision!==s.desk.revision||
       data.desk.basis!==s.desk.basis;
     if(s.editor)showRemote(s,data);
     else if(changed){
@@ -725,12 +728,50 @@ async function choose(s,key,id){
   }
 }
 
+// A personal notice can arrive before the board refresh, even under a modal.
+function pauseSales(s,notice){
+  if(!s.item.seller||s.paused||pending(s)||notice.source_version<s.item.version)return;
+  s.paused=notice.source_version;
+  s.generation++;
+  clearTimeout(s.debounce);
+  dismissNotice();
+  const warning=h`<section class="handoff-warning" role="alert"><b>${s.item.reference} 有客户补件，旧稿暂停使用</b>
+    <p>请先核对新资料。原输入仅供对照，不会自动提交。</p>
+    ${s.dirty?h`<a class="decision-link" href="${notice.path}" target="_blank" rel="noopener">保留本页，在新页核对补件</a>`:
+      h`<a class="decision-link" href="${notice.path}">打开本票补件</a>`}</section>`;
+  const main=$(".decision-main"),editor=$("#price-form");
+  if(editor){
+    for(const field of editor.querySelectorAll("input,textarea"))field.readOnly=true;
+    $(".decision-row",editor)?.remove();
+    $("[data-estimate]",editor)?.replaceChildren();
+    $("[data-synced]",editor).textContent="保留本机原输入，需核对补件。";
+    $("[data-next]",main).innerHTML=warning;
+    $(".decision-lead",main)?.replaceChildren();
+  }else{
+    main.innerHTML=h`<div data-next>${warning}</div><span data-wait-error role="status"></span><div class="error"></div>`;
+  }
+  $(".decision-status").textContent=s.item.owner+" 跟进客户。核价与选稿依据待复核。";
+  const panel=$(".internal-assist");
+  if(panel)panel.hidden=true;
+  const sheet=$("#sheet[open]");
+  if(!sheet||s.staged?.sent)return;
+  const form=$('#handoff-form[data-step=send]',sheet);
+  if(!form&&!["draft.submit","draft.save"].includes(s.staged?.name))return;
+  s.staged=null;
+  $("footer",sheet).innerHTML=h`<strong role="alert">客户补件待核对，本次确认已暂停。</strong>
+    ${action("返回本票","cancel","primary")}`;
+  $("[data-choice=cancel]",sheet).focus();
+}
+
 export async function open(me,fail){
   stop();
   const s=app={me,fail,events:new AbortController(),queue:Promise.resolve(),generation:0};
   const opts={signal:s.events.signal};
   document.addEventListener("work-refreshed",event=>{
-    if(s===app&&s.item&&!event.detail.decisions.includes(s.item.inquiry))unavailable(s);
+    if(s!==app||!s.item)return;
+    if(!event.detail.decisions.includes(s.item.inquiry))return unavailable(s);
+    const change=event.detail.items.find(i=>i.key===s.item.inquiry&&i.source_version);
+    if(change)pauseSales(s,change);
   },opts);
   document.addEventListener("input",event=>{
     if(event.target.name==="pick_reason"&&s.staged?.name==="buy.select"){
@@ -754,7 +795,7 @@ export async function open(me,fail){
     if(!["price-form","handoff-form"].includes(f.id))return;
     event.preventDefault();
     const b=f.querySelector('[type="submit"]');
-    if(b.disabled)return;
+    if(!b||b.disabled||s.paused&&(f.id==="price-form"||f.dataset.step==="send"))return;
     b.disabled=true;
     try{
       if(f.id==="handoff-form")await preview(s,...submitRequest(s,f));

@@ -80,8 +80,10 @@ function page(){
       <p>请从本票当前可查的记录中重新核对。</p>
       ${button(source?"查看可用原件":"查看可用稿件","tab","primary",s.tab)}</section>`;
   }
-  const content=s.tab==="drafts"?pricing.drafts(s):s.tab==="compare"?h`${cooperation.handoff(s)}${compare(s,s.compare)}`:s.tab==="sources"?evidence(s):s.tab==="history"?h`${reviewHistory(s)}<section class="panel space"><h2>变更记录</h2>${historyItems(s.events,true,s.docs)}</section>`:overview(s);
-  return h`${header(s,sections())}${prepare.panel(s)}${office.context(s)}${desk.writing(s)}${content}`;
+  const assist=prepare.panel(s);
+  const handoffFirst=s.tab==="compare"&&s.can_request;
+  const content=s.tab==="drafts"?pricing.drafts(s):s.tab==="compare"?h`${cooperation.handoff(s)}${handoffFirst?assist:null}${compare(s,s.compare)}`:s.tab==="sources"?evidence(s):s.tab==="history"?h`${reviewHistory(s)}<section class="panel space"><h2>变更记录</h2>${historyItems(s.events,true,s.docs)}</section>`:overview(s);
+  return h`${header(s,sections())}${handoffFirst?null:assist}${office.context(s)}${desk.writing(s)}${content}`;
 }
 function render(){
   work.close();
@@ -333,6 +335,7 @@ async function preview(name,data,back=null,origin=prepare.binding(s,name,data,ba
   const p=await api("actions/"+name+"/preview",{data,...origin});
   staged={name,body:{key:crypto.randomUUID(),data,...origin,ticket:p.ticket},impact:p.impact,back};
   modal("核对 · "+p.title,h`<p class="hint">${p.rule}</p>
+    ${name==="mail.link"&&p.impact.category==="supplier"?h`<p class="preview-purpose">关联后，本机构获准查看本票成本的销售、采购和主管可查阅、下载这封原件。不会发给客户或供应商。</p>`:null}
     ${name==="mail.link"?cooperation.proofPreview(s,data.filename):null}
     ${["cover.offer","cover.handle","buy.recall"].includes(name)?office.preview(name,p.impact):["buy.request","buy.respond"].includes(name)?cooperation.preview(p,s):name==="buy.method"?h`<p>${p.impact.hit}</p><p>${p.impact.miss}</p><p>${p.impact.effect}</p>`:impactDetails(name,p.impact)}
     ${data.reason?h`<p>办理原因 · ${data.reason}</p>`:null}

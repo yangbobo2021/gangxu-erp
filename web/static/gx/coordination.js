@@ -83,7 +83,7 @@ export function candidate(s,filename){
         <p>每计费公斤 USD ${c.per_kg}，安检费每票 USD ${c.security}。需在上海时间 ${stamp(c.valid_before,true)} 前接受运价。</p>
         <small>时效是预计天数，不能据此认定直飞或已留舱。</small>`:h`<p>未列入 · ${c.issues.map(rateIssue).join("、")}</p>`}
     </div>
-    <p>${c.subject} · ${c.sender}</p><pre class="wrap">${c.terms}</pre>
+    <p>${c.subject} · ${c.sender}</p><b>关联前请核对供应商邮件正文</b><pre class="wrap">${c.terms}</pre>
     <p class="hint">${proof?supplementText(c)+" 关联补证会重核适用范围，原核价可能失效。不新增费用。":
       c.required?"只将这封原信关联到本票，尚未核价。":"这份材料未列入核价。关联仅供对照，仍须按当前条件复查。"}</p>
     <input type="hidden" name="filename" value="${filename}">
@@ -246,7 +246,7 @@ function handbackInfo(s,excluded){
     })}
     ${excluded.length?h`<details><summary>核对 ${excluded.length} 份未列入的回价</summary>
       ${excluded.map(r=>h`<p>${r.code} · ${r.issues.map(rateIssue).join("、")||"适用范围待核"}</p>`)}
-      <small>销售只能看到你写进说明的排除理由，未关联的原邮件不会随说明转交。</small>
+      <small>已关联的原件和系统排除理由可由有权限的销售查看。未关联的原邮件不会随说明转交，请写明需分享的排除理由。</small>
     </details>`:null}`;
 }
 

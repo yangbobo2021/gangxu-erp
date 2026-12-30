@@ -35,6 +35,23 @@ function showCoverage(c){
   for(const node of document.querySelectorAll("[data-mail-warning]"))node.innerHTML=h`${mailWarning(c)}`;
 }
 
+// A change elsewhere in the queue must not invalidate this person's confirmation.
+function changedItem(before,now){
+  return before?.id!==now?.id||before?.version!==now?.version||
+    before?.current?.version!==now?.current?.version||
+    JSON.stringify(before?.materials.map(m=>m.document))!==JSON.stringify(now?.materials.map(m=>m.document));
+}
+
+function pausePreview(){
+  const box=$("#sheet[open] .in-preview");
+  if(!box||!staged||staged.sent||!["intake.confirm","intake.decide","intake.wait","intake.unchanged"].includes(staged.name))return;
+  staged=null;
+  $(".in-final",box)?.remove();
+  $("footer",box).innerHTML=h`<strong role="alert">本票有新资料，原确认已暂停。请对照原输入重新核对。</strong>
+    ${cmd("recheck","核对新资料","","primary")}`;
+  $("[data-in=recheck]",box).focus();
+}
+
 async function poll(){
   if(!s||document.hidden||!$("#inbox")||s.polling||s.refreshing)return;
   const active=s;
@@ -51,7 +68,10 @@ async function poll(){
     s.me.at=data.me.at;
     if(snapshot(data)!==s.signature){
       if(s.dirty||$("#sheet").open||document.activeElement?.closest("#in-edit,#in-search")){
+        s.recheck=changedItem(s.item,data.item);
+        $("#in-new span").textContent=s.recheck?"本票有新资料，请重新核对":"收件列表有更新";
         $("#in-new").hidden=false;
+        if(s.recheck)pausePreview();
       }else{
         const sameMaterials=data.item?.materials.length===s.item?.materials.length;
         const position=$(".in-scroll")?.scrollTop;
@@ -151,6 +171,7 @@ async function refresh(id,receipt=null,keep=false){
 }
 
 function apply(data,reset){
+  s.recheck=false;
   s.signature=snapshot(data);
   const previous=s.item?.id, newLetter=(s.item?.materials.length||0)<(data.item?.materials.length||0);
   Object.assign(s,data);
@@ -379,11 +400,13 @@ async function preview(name,data,back){
     ${review?h`<p class="in-final"><b>${invitation||(changes.length?"将勾选的新值写入 ":"只保存原件，不改登记内容 · ")+p.reference}</b> · 本次不会回复客户</p>`:null}
     <footer>${cmd("return","返回编辑")}${cmd("confirm","确认办理","","primary","check")}</footer>
   </div>`);
+  if(s.recheck)pausePreview();
 }
 
 async function commit(){
   if(!staged)return;
   const proposal=staged;
+  proposal.sent=true;
   const {name,data,key,ticket,title}=proposal;
   const result=await api("actions/"+name+"/commit",{data,key,ticket});
   if(staged!==proposal||!s)return;
@@ -665,6 +688,10 @@ async function click(action,key){
         <small>${c.folder} · ${c.epoch||"待清点"} · 授权版本 ${c.version}</small></div>`);
       break;
     case "history":modal("核对与交接记录",log(s));break;
+    case "recheck":
+      $("#sheet").close();
+      await refresh(d?.id,null,true);
+      break;
     case "confirm":await commit();break;
     case "return":{
       const back=staged?.back;

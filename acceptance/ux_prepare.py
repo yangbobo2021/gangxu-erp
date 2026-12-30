@@ -127,6 +127,79 @@ class WorkAgent(Browser):
         expect(pending).to_contain_text("本事项由林悦负责")
         expect(pending).not_to_contain_text("周明 办理中")
 
+    def test_same_letter_stops_old_preview_even_when_board_is_slow(self):
+        from .test_resume_decisions import DecisionRecovery
+
+        uid, _ = self.preview_ready()
+        self.login("lin")
+        p = self.p
+        p.locator("button[data-choice=send]").click()
+        note = "我已阅读原件，按此前核定的重量准备送选"
+        p.get_by_label("给选用人的说明").fill(note)
+        self.button("预览送选")
+        dialog = p.locator("dialog")
+        expect(dialog).to_contain_text(note)
+        p.route("**/api/board", lambda route: route.abort())
+        self.db(lambda: DecisionRecovery.deliver(self, 256, "12:11"))
+        expect(p.locator("#arrival")).to_contain_text("客户补件", timeout=9400)
+        expect(dialog.get_by_role("button", name="确认送选")).to_have_count(0)
+        expect(dialog).to_contain_text("暂停")
+        expect(dialog).to_contain_text(note)
+        self.shot("new-source-stops-preview")
+        self.button("返回本票")
+        expect(p.locator("button[data-choice=send]")).not_to_be_visible()
+        expect(p.locator(".decision-status")).not_to_contain_text("2 份当前有效")
+        expect(p.locator(".decision-main")).to_contain_text("补件")
+        self.assertFalse(self.db(lambda: Receipt.objects.filter(action="draft.submit").exists()))
+        self.assertEqual(self.db(lambda: row(self.people["lin"], uid)["gross_kg"]), "245.000")
+        p.unroute("**/api/board")
+        expect(p.get_by_role("link", name="核对待办补件")).to_be_visible(timeout=9700)
+
+    def test_an_offline_local_price_edit_survives_a_new_customer_letter(self):
+        from .test_resume_decisions import DecisionRecovery
+
+        self.preview_ready()
+        p = self.p
+        p.set_viewport_size({"width": 390, "height": 844})
+        self.login("lin")
+        self.button("继续调整")
+        self.button("调整 A-71 售价")
+        p.route("**/api/sync", lambda route: route.abort())
+        amount = p.get_by_label("内部售价（USD）")
+        why = p.get_by_label("保存理由")
+        amount.fill("850.08")
+        why.fill("先核实是否接受中转，不送选。")
+        expect(p.locator("[data-synced]")).to_contain_text("未同步")
+        self.db(lambda: DecisionRecovery.deliver(self, 258, "12:11"))
+        expect(p.locator("[data-next]")).to_contain_text("补件", timeout=9500)
+        expect(amount).to_have_value("850.08")
+        expect(why).to_have_value("先核实是否接受中转，不送选。")
+        expect(why).not_to_be_editable()
+        with p.expect_popup() as opening:
+            p.get_by_role("link", name="保留本页，在新页核对补件").click()
+        latest = opening.value
+        expect(latest.locator(".in-mails")).to_contain_text("258 kg")
+        latest.close()
+        expect(why).to_have_value("先核实是否接受中转，不送选。")
+        expect(p.get_by_role("button", name="预览保存")).not_to_be_visible()
+        expect(p.locator("[data-estimate]")).to_be_empty()
+        self.assertFalse(self.db(lambda: Receipt.objects.filter(action="draft.submit").exists()))
+        self.shot("local-change-on-hold")
+
+    def test_preparation_arrival_does_not_move_purchase_invitation(self):
+        uid = self.db(lambda: self.setup_desk(changed=True))
+        self.login("lin")
+        p = self.p
+        p.goto(self.live_server_url + f"/inquiries/{uid}#compare")
+        target = p.get_by_role("button", name="请同事核价", exact=True)
+        expect(target).to_be_visible()
+        before = target.bounding_box()["y"]
+        p.get_by_label("让助理帮我准备").fill("请查证乙的运价条件")
+        self.button("开始准备")
+        expect(p.locator("[data-prepared]")).to_contain_text("接管")
+        self.assertAlmostEqual(target.bounding_box()["y"], before, delta=2)
+        self.assertFalse(self.db(lambda: Receipt.objects.filter(action="draft.submit").exists()))
+
     def test_human_rewrite_does_not_look_like_a_failed_submission(self):
         self.preview_ready()
         self.login("lin")

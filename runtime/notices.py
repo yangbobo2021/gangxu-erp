@@ -56,7 +56,7 @@ def list_work(a, body):
                 if phase == "accepted":
                     who = r["reviewer"]
                 if a.role == LEAD and not item["seller"] and phase == "offered":
-                    title = f"请你接手选稿，{who}仍跟进客户"
+                    title = f"请你接手指定稿，决定是否选用。{who}仍跟进客户"
                 if item["seller"]:
                     status, title = (
                         "waiting",
@@ -121,10 +121,12 @@ def list_work(a, body):
             title = "请接手" + title
         elif state == "waiting":
             title = "等" + who + "接手"
+        source_version = None
         if kind == "inquiry" and a.role in FOLLOW:
             q = inquiry.read(a, uid)
             if any(h.get("intake") for h in q["holds"]) and (pk := inbox.related(a, uid)):
                 rank, path, title = 0, "/inbox/" + pk, "客户补件待核对"
+                source_version = q["version"]
             elif t["pending_id"] == a.id:
                 rank, title = 1, "请接手客户询价"
         if kind == "help":
@@ -147,6 +149,8 @@ def list_work(a, body):
             phase,
             next_check=t["next_check"],
         )
+        if source_version and key in work:
+            work[key]["source_version"] = source_version
         if kind == "help" and key in work:
             work[key]["principal"] = inquiry.read(a, uid)["owner_id"]
     if a.role in FOLLOW:
