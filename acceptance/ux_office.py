@@ -153,7 +153,9 @@ class Office(Browser):
             if lead.locator("#arrival [data-later]").count():
                 lead.locator("#arrival [data-later]").click()
             lead.get_by_role("button", name="待办与进度").click()
-            expect(lead.locator("dialog")).to_contain_text("请你接手指定稿，决定是否选用。林悦仍跟进客户")
+            expect(lead.locator("dialog")).to_contain_text(
+                "请你接手指定稿，决定是否选用。林悦仍跟进客户"
+            )
             lead.locator("dialog a").filter(has_text="LC-184").first.click()
         expect(lead.locator(".summary-draft")).to_contain_text(alert)
         self.button("接手选稿", lead)
