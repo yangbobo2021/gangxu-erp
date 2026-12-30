@@ -17,9 +17,14 @@ class Direction(Input):
 
 
 class Conclusion(Input):
-    conclusion: Literal["verified", "gap", "unknown"]
+    conclusion: Literal["verified", "gap", "unknown"] = Field(
+        description="所引证据本身的核查状态。另需人工操作不改变已核实的判断。"
+    )
     citations: list[str] = Field(min_length=1, max_length=2)
     focus: str = Field(default="", max_length=60, description="重点报价号，没有则空串")
+    alternative: str = Field(
+        default="", max_length=60, description="有意义的对照报价号。仅比较多份回价时提供。"
+    )
 
 
 def skill(step):

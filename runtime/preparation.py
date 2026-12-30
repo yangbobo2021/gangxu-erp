@@ -7,10 +7,11 @@ from datetime import timedelta
 from uuid import UUID
 from django.utils import timezone
 
-from core import mandates, queue
+from core import access, mandates, queue
 from core.contracts import COST, Input, Problem, Text, allowed, found, require, iso
 from modules.mailroom import api as mail
-from modules.procurement.api import helpdesk, reviews, office
+from modules.inquiry import api as inquiry
+from modules.procurement.api import helpdesk, reviews, office, facts
 from . import buying, discovery, presentation, prep_tools, sources
 
 
@@ -18,6 +19,10 @@ class Ask(Input):
     key: Text
     inquiry: UUID
     question: Text
+
+
+class Resume(Input):
+    inquiry: UUID
 
 
 class Poll(Input):
@@ -45,17 +50,36 @@ def situation(a, uid):
     grant = authorized(a)
     allowed(grant)
     q, docs, rates, drafts = buying.priced(a, uid)
-    r = reviews.records(a).filter(inquiry=uid).last()
+    r = reviews.active(a).filter(inquiry=uid).first()
     h = helpdesk.active(a).filter(inquiry=uid).first() or next(
         iter(helpdesk.latest(a, uid).values()), None
     )
     allowed(
         a.id == q["owner_id"]
-        or (r and r.reviewer_id == a.id)
-        or (h and h.job.owner_id == a.id and h.job.state in ("accepted", "done") and not r)
+        or (
+            r
+            and r.reviewer_id == a.id
+            and r.job.state == "accepted"
+            and r.job.due_at > a.at
+            and reviews.authorized(a, r)
+        )
+        or (
+            h
+            and h.job.owner_id == a.id
+            and not r
+            and h.basis == q["basis"]
+            and (h.job.state == "done" or (h.job.state == "accepted" and h.job.due_at > a.at))
+        )
     )
     method = office.suggestions(a, q)
     names = presentation.offer_names(rates)
+    if h and h.job.owner_id == a.id and not r and q["owner_id"] != a.id:
+        helpdesk.qualification(a, h)
+        allowed(
+            h.scope.get("worker_version") == a.authority
+            and h.scope.get("boundary") == mail.approval_revision(a)
+        )
+        rates = helpdesk.bounded(h, rates)
     desk = queue.desk(a, uid)
     catalog = sources.catalog(a)
     chosen = {
@@ -184,16 +208,14 @@ def conclude(a, job, decision, q, rates):
         )
     ordered = [by_key[k] for k in decision.citations]
     text = " ".join(f["summary"] for f in ordered)
+    require(focus or not decision.alternative)
     if focus:
-        r = found(next((r for r in rates if r["code"] == focus), None))
-        if r["eligible"] and r["checked"]:
-            text = f"请重点核对 {focus}，已核成本 USD {r['cost']} / 票，预计 {r['days']} 天。" + text
-        else:
-            text = f"请先核对 {focus} 的适用条件。" + text
+        text = facts.explain(focus, decision.alternative, ordered) + text
     return dict(
         kind="evidence",
         state=state,
         focus=focus,
+        alternative=decision.alternative,
         text=text,
         readings=ordered,
         owner=q["owner"],
@@ -205,7 +227,12 @@ def direction(a, job, p, q, method, rates):
     links = {r["code"]: r["link"] for r in rates}
     require(len(p.codes) == len(set(p.codes)) and set(p.codes) <= links.keys())
     ids = [links[k] for k in p.codes]
+    if p.intent in {"request", "filter"}:
+        mentioned = {r["code"] for r in presentation.named_rates(job.request["question"], rates)}
+        require(mentioned == set(p.codes), "请核对本次指定的回价。")
     if p.intent == "inspect":
+        named = {r["code"] for r in presentation.named_rates(job.request["question"], rates)}
+        require(not named or not p.codes or set(p.codes) <= named)
         next_step(a, job, p, q)
         return None
     require(not p.sources)
@@ -221,10 +248,17 @@ def direction(a, job, p, q, method, rates):
         )
     require(method and not q["holds"] and not q["pending_id"])
     person = [x for x in method["people"] if x["name"] == p.person]
-    require(len(person) == 1 and p.person in job.request["question"], "请核对同名或未指定的同事。")
-    to = person[0]["id"]
+    if p.person or p.intent == "remember":
+        require(len(person) == 1 and p.person in job.request["question"], "请核对同名或未指定的同事。")
+    to = person[0]["id"] if person else None
     if p.intent == "remember":
-        require(p.span and p.span in job.request["question"] and not ids)
+        require(
+            p.span
+            and p.span in job.request["question"]
+            and not ids
+            and not any(c.isdecimal() for c in job.request["question"]),
+            "暂不自动解释额外数字条件，请手工限定范围。",
+        )
         sample = method.get("example")
         result = dict(
             kind="remember",
@@ -246,12 +280,23 @@ def direction(a, job, p, q, method, rates):
         return result | dict(action="buy.method", data=data)
     require(p.intent == "request")
     where = "、".join(p.codes) if ids else "本票全部适用回价"
+    possible = (
+        not helpdesk.active(a).filter(inquiry=q["id"]).exists()
+        and helpdesk.needs_help(a, q, rates)
+        and all(r["eligible"] or r["transfer_pending"] for r in rates if r["link"] in ids)
+    )
+    message = f"仅本次请{p.person or '你选定的同事'}核对{where}。"
+    if not possible:
+        message += "当前已有办理结果、正在办理或所选回价不适用，不能直接再交办。"
+    elif not to:
+        message += "请你选择接收人和交回时间。"
     return dict(
         kind="request",
         to=to,
         targets=ids,
         person=p.person,
-        text=f"仅本次请{p.person}核对{where}，请核实范围、内容和交回时间。",
+        text=message,
+        available=possible,
         reference=q["reference"],
     )
 
@@ -277,6 +322,10 @@ def progress(a, body):
         steps=records,
         tokens=sum((r["usage"] or {}).get("tokens") or 0 for r in records),
     )
+    if tail.landing:
+        return result | dict(
+            state="confirmed", detail="本人已确认，可回查办理记录。", landing=tail.landing
+        )
     if tail.state not in ("ready", "queued", "running"):
         return result
     try:
@@ -296,3 +345,106 @@ def stop(a, body):
         if job.state in ("running", "queued"):
             queue.cancel(a, job.pk)
     return progress(a, body)
+
+
+def latest(a, body):
+    uid = Resume.model_validate(body).inquiry
+    item = (
+        queue.mine(a).filter(intent="prepare", inquiry=uid, scope__step=0).order_by("-created").first()
+    )
+    return progress(a, dict(id=item.pk)) if item else {}
+
+
+def for_action(a, pk, name, payload):
+    """Bind a proposal only to its precise effect. Changed choices take the manual preview route."""
+    job = group(a, queue.get(a, pk))[-1]
+    require(job.state == "ready" and not job.landing, "请核查是否已经确认。")
+    inspect(a, job)
+    result = job.result
+    if result.get("action") == "buy.method" and name == "buy.method":
+        expected = office.Remember.model_validate(result["data"])
+        require(expected == payload, "办理方法已改，请按本人修改后的内容单独预览。")
+    elif result.get("kind") == "request" and name == "buy.request":
+        require(
+            result["available"]
+            and payload.id == job.inquiry
+            and (result["to"] is None or result["to"] == payload.to)
+            and sorted(map(str, payload.targets or [])) == sorted(result["targets"])
+        )
+    elif result.get("kind") == "evidence" and name in {"buy.respond", "draft.submit"}:
+        require(payload.reason == result["text"], "说明已经修改，请按本人编辑的内容单独预览。")
+        if name == "buy.respond":
+            h = helpdesk.one(a, payload.id)
+            require(h.inquiry == job.inquiry and payload.decision == "return")
+        else:
+            require(
+                payload.id == job.inquiry and result.get("focus") and result.get("state") == "verified"
+            )
+            require(
+                any(
+                    r["link"] == str(payload.link) and r["code"] == result["focus"]
+                    for r in buying.rows(a, job.inquiry)
+                )
+            )
+    else:
+        raise Problem("这份准备不支持该操作，请先核实当前事项。")
+    return job
+
+
+def applied(a, job, receipt):
+    proof = access.proof(a, receipt["kind"], receipt["object"], receipt["version"])
+    require(proof["actor"] == a.id and proof["receipt"] == receipt["receipt"])
+    queue.mark(job, {k: receipt[k] for k in ("receipt", "action", "at", "kind", "object", "version")})
+
+
+CHECK_BACK = (
+    "请按客户偏好比较这次交回的可用方案、成本和时效，选一份值得优先考虑的方案，准备简短的内部送选说明。"
+)
+CHECK_EVIDENCE = "请核实这次委托相关的回价和补充依据，准备简短的内部交回说明。"
+REASSESS = "请按最新客户条件核实原有回价还有哪些可用，准备需要重新核价的要点。"
+
+
+def react(a, receipt):
+    """Only committed, non-trivial events. Enqueue under the recipient, never the sender."""
+    if receipt["action"] not in {"buy.respond", "inquiry.accept", "intake.confirm"}:
+        return
+    try:
+        if receipt["action"] == "buy.respond":
+            h = helpdesk.one(a, receipt["object"])
+            if h.job.version != receipt["version"] or h.job.state not in {"accepted", "done"}:
+                return
+            q = inquiry.read(a, h.inquiry)
+            if h.basis != q["basis"]:
+                return
+            if h.job.state == "accepted":
+                who, question = h.job.owner_id, CHECK_EVIDENCE
+            else:
+                if h.scope.get("recipient_id") != q["owner_id"]:
+                    return
+                who, question = q["owner_id"], CHECK_BACK
+        else:
+            if receipt["kind"] != "inquiry":
+                return
+            q = inquiry.read(a, receipt["object"])
+            who, question = q["owner_id"], REASSESS
+        if q["holds"] or q["pending_id"]:
+            return
+        m = (
+            access.active(a.team)
+            .select_related("user")
+            .filter(pk=who, prepare_mandate__automatic=True)
+            .first()
+        )
+        if not m:
+            return
+        with access.principal(m.user) as recipient:
+            if not authorized(recipient) or not buying.rows(recipient, q["id"]):
+                return
+            start(
+                recipient,
+                dict(inquiry=q["id"], question=question, key="auto-" + receipt["receipt"]),
+                trigger=receipt["receipt"],
+            )
+    except Problem:
+        # The signed business record and its manual work item remain the source of truth.
+        return

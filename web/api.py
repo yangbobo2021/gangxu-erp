@@ -61,6 +61,7 @@ def call(request, endpoint=None, name=None, mode=None):
                 "assist": assistance.start,
                 "prepare": preparation.start,
                 "preparation": preparation.progress,
+                "prepared": preparation.latest,
                 "takeover": preparation.stop,
                 "workspace": cowork.resume,
                 "page": workspace.page,

@@ -52,7 +52,7 @@ def qualified(a):
     )
 
 
-def _authorized(a, r):
+def authorized(a, r):
     return (
         qualified(a)
         .filter(pk=r.reviewer_id, version=r.scope["reviewer_version"], grant_id=r.scope["grant"])
@@ -65,7 +65,7 @@ def return_revoked(a):
     changes = []
     for r in active(a):
         if (
-            not _authorized(a, r)
+            not authorized(a, r)
             and access.active(a.team).filter(pk=r.requester_id, role__in=FOLLOW).exists()
         ):
             changes.append(
@@ -236,7 +236,7 @@ def submit(a, p, q, drafts, h, deadline, name):
 def invalidity(a, r, q, drafts, h):
     if r.job.due_at <= a.at:
         return "已过交回期限，请退回后重新商定时间。"
-    if not _authorized(a, r):
+    if not authorized(a, r):
         return "指定人的选用资格已变化，请由对客主责收回并重新安排。"
     if (
         r.requester_id != q["owner_id"]

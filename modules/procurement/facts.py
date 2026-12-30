@@ -56,7 +56,7 @@ def comparison(c):
     items = [{k: r[k] for k in fields} for r in c.rates]
     return Finding(
         "verified" if items else "gap",
-        "仅本人能核对的本票已关联回价，未证明完整。",
+        "仅比较已关联回价，直飞状态未计入待关联证明。",
         dict(items=items),
         tuple(origin(r) for r in c.rates),
     )
@@ -86,17 +86,53 @@ def proof(c):
                 boxes=s["boxes"],
                 kg=s["kg"],
                 cbm=s["cbm"],
-                verdict="批次相符，待人工关联" if s["matches"] else "与本票件重尺不符，不能采用",
+                verdict="直飞补证与本批次相符，待人工关联"
+                if s["matches"]
+                else "直飞补证与本票件重尺不符，不能用它证明直飞",
             )
         )
     if not items:
         return Finding("gap", "未找到可对应本票回价的直飞补证。", {})
     return Finding(
         "verified" if all(i["matches"] for i in items) else "gap",
-        "；".join(i["code"] + " " + i["verdict"] for i in items) + "。不代表舱位确认。",
+        "。".join(
+            i["code"] + " " + (f"原件 {i['kg']} kg，" if "kg" in i else "") + i["verdict"] for i in items
+        )
+        + "。不代表舱位确认。",
         dict(items=items),
         tuple(refs),
     )
+
+
+def explain(focus, alternative, readings):
+    """Only compose receipt-backed sentences. No model-supplied amounts or status claims."""
+    from core.contracts import require, found
+
+    supporting = [item for r in readings if r["source"] == "rate.linked" for item in r["value"]["items"]]
+
+    def one(code):
+        return found(next((r for r in supporting if r["code"] == code), None))
+
+    if not supporting:
+        require(not alternative)
+        return ""
+    actual = one(focus)
+    if not actual["eligible"] or not actual["checked"]:
+        require(not alternative)
+        return f"{focus} 当前仍需核实适用条件或成本。"
+    transfer = actual["transfer"] if actual["transfer"] != "缺直飞证明" else "已关联材料尚未证明直飞"
+    text = (
+        f"请优先核对 {focus}，{transfer}，已核成本 USD {actual['cost']} / 票，预计 {actual['days']} 天。"
+    )
+    if alternative:
+        other = one(alternative)
+        require(focus != alternative and other["eligible"] and other["checked"])
+        diff = Decimal(actual["cost"]) - Decimal(other["cost"])
+        days = int(actual["days"]) - int(other["days"])
+        price = ("多" if diff > 0 else "少") + f" USD {abs(diff):.2f}" if diff else "相同"
+        duration = ("慢" if days > 0 else "快") + f" {abs(days)} 天" if days else "用时相同"
+        text += f"与 {alternative} 相比，成本{price}，预计{duration}。"
+    return text
 
 
 SOURCES = (

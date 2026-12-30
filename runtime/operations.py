@@ -114,6 +114,7 @@ ACTIONS = {
 
 class Request(Input):
     data: dict
+    preparation: UUID | None = None
 
 
 class Confirmation(Request):
@@ -141,12 +142,19 @@ def execute(a, name, mode, body):
         # Preserve the digest of already committed, unscoped selections.
         values.pop("review")
         values.pop("review_version")
+    if envelope.preparation:
+        values = dict(data=values, preparation=str(envelope.preparation))
     normalized = json.dumps(values, sort_keys=True, separators=(",", ":"))
     digest = hashlib.sha256(normalized.encode()).hexdigest()
     if mode == "commit":
         result = access.previous(a, envelope.key, name, digest)
         if result:
             return result
+    proposal = (
+        assistance.preparation.for_action(a, envelope.preparation, name, payload)
+        if envelope.preparation
+        else None
+    )
     plan = action.prepare(a, payload)
     if name in {"inquiry.accept", "inquiry.decline", "inquiry.assign"}:
         hand = intake.handover(a, plan, payload)
@@ -171,7 +179,11 @@ def execute(a, name, mode, body):
         intake.check_manual(a, payload)
     if mode == "preview":
         return access.preview(a, action, digest, plan)
-    return access.record(a, name, envelope.key, digest, envelope.ticket, plan)
+    result = access.record(a, name, envelope.key, digest, envelope.ticket, plan)
+    if proposal:
+        assistance.preparation.applied(a, proposal, result)
+    assistance.preparation.react(a, result)
+    return result
 
 
 discovery.validate(discovery.TOPICS, ACTIONS)

@@ -43,6 +43,9 @@ class Delegation(TestCase):
     def test_only_one_even_for_a_qualified_person(self):
         self.request(targets=[self.links["B-29"]])
         self.respond("accept")
+        checks = {r["source"]: r for r in read(self.buyer, "evidence", object=self.uid)}
+        self.assertEqual([x["code"] for x in checks["rate.linked"]["value"]["items"]], ["B-29"])
+        self.assertEqual(checks["rate.total"]["state"], "unknown")
         before = Receipt.objects.count()
         with self.assertRaises(Problem):
             self.check("A-71")

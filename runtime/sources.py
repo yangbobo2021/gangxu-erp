@@ -34,13 +34,30 @@ class Evidence:
     def q(self):
         return self.basis[0]
 
+    @cached_property
+    def limited(self):
+        desk = procurement.helpdesk
+        h = desk.active(self.actor).filter(inquiry=self.uid).first()
+        if not h:
+            h = next(iter(desk.latest(self.actor, self.uid).values()), None)
+        if (
+            h
+            and h.job.owner_id == self.actor.id
+            and h.scope.get("fixed")
+            and self.q["owner_id"] != self.actor.id
+        ):
+            return h
+        return None
+
     @property
     def rates(self):
+        if self.limited:
+            return procurement.helpdesk.bounded(self.limited, self.basis[3])
         return self.basis[3]
 
     @cached_property
     def inventory(self):
-        return mail.inventory(self.actor, self.uid)
+        return None if self.limited else mail.inventory(self.actor, self.uid)
 
     @cached_property
     def revision(self):
@@ -49,7 +66,10 @@ class Evidence:
     @cached_property
     def supplements(self):
         q, docs, party, rates = self.basis
-        return buying.batch(self.actor, q, party, rates, docs)[2]
+        rows = buying.batch(self.actor, q, party, rates, docs)[2]
+        if self.limited:
+            return [s for s in rows if s["parent_link"] in self.limited.scope["links"]]
+        return rows
 
 
 def rows(a, pk, only=None):

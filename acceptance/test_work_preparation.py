@@ -133,3 +133,89 @@ class Prepare(TestCase):
         self.assertNotIn("result", self.result(self.buyer, first["id"]))
         self.assertEqual(Run.objects.get().state, "stopped")
         self.assertFalse(assistance.work_once(port))
+
+    def test_release_private_filter_and_one_round_do_not_implicitly_choose_a_colleague(self):
+        self.grant(self.lin)
+        port = Fixed(
+            [
+                dict(intent="filter", codes=["B-29"]),
+                dict(intent="request", codes=["B-29"]),
+                dict(intent="private"),
+            ]
+        )
+        results = []
+        for i, q in enumerate(("只看乙", "这次只核乙", "先别交给周明")):
+            first = self.begin(self.lin, q, f"q{i}")
+            assistance.work_once(port)
+            results.append(self.result(self.lin, first["id"])["result"])
+        self.assertEqual(results[0]["links"], results[1]["targets"])
+        self.assertIsNone(results[1]["to"])
+        self.assertFalse(results[1]["available"])  # Already delivered
+        self.assertEqual(results[2]["kind"], "private")
+        self.assertFalse(Method.objects.exists())
+
+    def test_method_links_only_the_actual_signed_confirmation_and_survives_replay(self):
+        from runtime import operations, preparation
+
+        self.grant(self.lin)
+        first = self.begin(self.lin, "以后岚川普货请周明")
+        assistance.work_once(Fixed([dict(intent="remember", person="周明", span="以后岚川普货请周明")]))
+        body = dict(data=self.result(self.lin, first["id"])["result"]["data"], preparation=first["id"])
+        with principal(self.lin.user) as a:
+            preview = operations.execute(a, "buy.method", "preview", body)
+            self.assertFalse(Method.objects.exists())
+            payload = body | dict(ticket=preview["ticket"], key="once-only")
+            with self.assertRaises(Problem):
+                operations.execute(
+                    a, "buy.method", "commit", payload | dict(data=body["data"] | dict(maximum="100"))
+                )
+            rec = operations.execute(a, "buy.method", "commit", payload)
+            self.assertEqual(rec, operations.execute(a, "buy.method", "commit", payload))
+            self.assertEqual(
+                preparation.latest(a, dict(inquiry=self.uid))["landing"]["receipt"], rec["receipt"]
+            )
+        self.assertEqual(Method.objects.get().version, 1)
+
+    def test_proactive_return_uses_recipient_only_cannot_be_used_after_takeover(self):
+        from runtime import preparation
+        from modules.procurement.models import RateHelp
+
+        h = next(
+            x
+            for x in RateHelp.objects.filter(inquiry=self.uid)
+            if x.basis == max(RateHelp.objects.values_list("basis", flat=True))
+        )
+        receipt = Receipt.objects.get(
+            action="buy.respond", result__object=str(h.pk), result__version=3
+        ).result
+        with principal(self.buyer.user) as a:
+            preparation.react(a, receipt)
+            self.assertFalse(Run.objects.exists())
+        act(
+            self.lin,
+            "work.delegate",
+            dict(until=clock("13:00", 24), automatic=True, reason="仅限本票准备"),
+        )
+        with principal(self.buyer.user) as a:
+            preparation.react(a, receipt)
+            preparation.react(a, receipt)
+        job = Run.objects.get()
+        self.assertEqual(job.actor_id, self.lin.pk)
+        self.assertNotIn("周明", job.request["question"])
+        self.grant(self.lin, False)
+        core = Fixed([])
+        assistance.work_once(core)
+        self.assertFalse(core.calls)
+        self.assertEqual(self.result(self.lin, job.pk)["state"], "stale")
+
+    def test_same_key_after_changed_authority_cannot_create_another_call_or_leak(self):
+        self.grant(self.lin)
+        first = self.begin(self.lin)
+        self.grant(self.lin)
+        with self.assertRaises(Problem):
+            self.begin(self.lin)
+        self.assertNotIn("question", self.result(self.lin, first["id"]))
+        Run.objects.update(state="unknown")
+        with self.assertRaises(Problem):
+            self.begin(self.lin, "再查实际成本", key="other")
+        self.assertEqual(Run.objects.count(), 1)
