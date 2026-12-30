@@ -135,6 +135,11 @@ def rows(a, pk=None, *, prices=buying.priced, schedule=None):
     for uid, h, r, seller in assignments(a, pk):
         q, _, offers, drafts = prices(a, str(uid))
         choices = options(q, offers, h, drafts)
+        commissioned = h.scope.get("delivered")
+        if commissioned:
+            for o in choices:
+                if o["current"] and o["current"]["id"] != commissioned["draft"]:
+                    o["previous"], o["current"] = o["current"], None
         deadline = tracking.reply_deadline(q)
         for option in choices:
             if draft := option["current"]:
@@ -181,6 +186,7 @@ def rows(a, pk=None, *, prices=buying.priced, schedule=None):
                 receipt=check["receipt"],
                 delivery=dict(
                     basis=h.basis,
+                    commissioned=bool(commissioned),
                     gross_kg=h.scope.get("gross_kg"),
                     reason=check["reason"] if seller or h.job.owner_id == a.id else "",
                 ),

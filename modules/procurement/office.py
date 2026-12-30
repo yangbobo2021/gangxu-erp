@@ -194,6 +194,6 @@ def suggestions(a, q, *, explicit=None):
         example=dict(id=str(example.pk), version=example.job.version, to=example.job.owner_id)
         if example
         else None,
-        self_buy=bool(self_grant(a)),
+        self_buy=bool(self_grant(a)) and not t.full_price and t.threshold is None,
         scope="普通空运出口 · 机场到机场 · 非禁止中转",
     )

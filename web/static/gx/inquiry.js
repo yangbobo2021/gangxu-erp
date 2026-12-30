@@ -124,9 +124,13 @@ function salesStep(s){
   if(s.can_request&&returned?.state==="returned")return lead("核价已退回 · 请先核对退回原因",
     returned.owner+" 的退回说明 · "+returned.reason+"。"+returnInfo(returned.scope.progress)+"请先查清退回问题再交办。你仍负责客户回复。",
     [button("查看核价进度","tab","primary","compare"),button("请同事核价","help","","request","people")]);
+  if(s.cover)return;
+  if(s.method?.self_buy&&!s.requires_review)return lead(s.rates.some(r=>r.selected)?"已内部选用，仍由你跟进客户":"自己核价，还是请同事帮忙？",
+    "你可以核对采购回价，保存内部报价稿后自己选用。请同事核价则需交另一人选稿。", [button("查看回价并自办","tab","primary","compare"),s.can_request?button("请同事核价","help","","request","people"):null]);
+  if(s.can_request&&s.method?.full_price)return lead("请谁交一份完整报价？","同事须核对本票所有适用成本并制定内部售价。你负责跟进客户和安排选用。",button("委托核价与定价","help","primary","request","people"));
   if(s.can_request)return lead("请谁核对运输成本？",physical(q)+" · "+q.service+" · "+transferLabel(q.transfer_policy)+
     "。请同事核价只使用已有运价，不联系供应商。交回后由你定价并跟进客户。",button("请同事核价","help","primary","request","people"));
-  if(s.review_state)return lead(s.review_log?"查看送选进度与结果":"核价已交回，可以定价了",s.review_log?"核对指定版本和交接结果，客户仍由你跟进。":"对照成本、时效与中转条件确定内部售价。保存草稿不会自动送选或发给客户。",h`<a class="review-link" href="/decisions/${q.id}">继续本票办理</a>`);
+  if(s.review_state)return lead(s.review_log?"查看送选进度与结果":s.method?.full_price?"已交回售价，请安排内部选用":"核价已交回，可以定价了",s.review_log?"核对指定版本和交接结果，客户仍由你跟进。":s.method?.full_price?"核对受托人交回的成本、时效及内部售价。":"对照成本、时效与中转条件确定内部售价。保存草稿不会自动送选或发给客户。",h`<a class="review-link" href="/decisions/${q.id}">继续本票办理</a>`);
 }
 
 function helpTiming(s){

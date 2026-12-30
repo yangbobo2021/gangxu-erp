@@ -268,7 +268,8 @@ def request(a, p):
 
 
 def batch(a, q, party, offers, linked):
-    docs = mail.unlinked_rates(a, {d["sha"] for d in linked})
+    personal = a.id == q["owner_id"] and bool(procurement.office.self_grant(a))
+    docs = mail.unlinked_rates(a, {d["sha"] for d in linked}, self_buy=personal)
     return procurement.assess_batch(a, q, party, docs, linked=linked, rates=offers)
 
 

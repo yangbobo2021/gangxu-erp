@@ -100,7 +100,7 @@ function nextStep(s){
   }
 }
 
-const editable=d=>["price","priced","sentback","historical"].includes(d?.state)&&d.seller&&!activeRate(d);
+const editable=d=>["price","priced","sentback","historical"].includes(d?.state)&&d.seller&&!d.delivery.commissioned&&!activeRate(d);
 
 function priorInput(s){
   const w=s.desk.prior_edit;
@@ -239,7 +239,7 @@ function body(s){
     <p>上次交回 ${d.checks.length} 份，当前有效 ${d.options.filter(o=>o.verified).length} 份。
       ${d.owner} 负责跟进。如需你再核，新的邀请会在这里显示。</p>${action("核对上轮回执","evidence")}</div>`;
   if(!d.seller)return h`<div class="decision-lead"><div class="decision-kicker">${icon("check")} 已交回</div>
-    <h1>核价已交回${d.owner}</h1><p>你的核价工作已完成。由${d.owner}确定售价并跟进客户。需要你选稿时，会收到另一份邀请。</p>${action("核对已交回内容","evidence")}</div>`;
+    <h1>核价已交回${d.owner}</h1><p>你的核价工作已完成。由${d.owner}${d.delivery.commissioned?"核对你交回的售价":"确定售价"}并跟进客户。需要你选稿时，会收到另一份邀请。</p>${action("核对已交回内容","evidence")}</div>`;
   return s.item.state==="priced"&&!s.editor&&!s.comparing?saved(s):offers(s);
 }
 

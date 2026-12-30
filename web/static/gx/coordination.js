@@ -137,7 +137,8 @@ function assignment(s,r,actions){
   const customer=customerTiming(q,s.me,r.due_at);
   const question=offered?(mine?"接手这次核价吗？":"等待"+r.pending+"接手核价"):
     !mine?"等待"+r.owner+"核对运价":ready?s.supplements.some(p=>p.matches)?"费用已核，还要核对直飞证明吗？":"成本都核实了吗，可以交回吗？":"哪些运价能用于这票货？";
-  const note=!mine?"接手、核实、交回分别记录。交回后销售才能按本轮结果定价。":
+  const pricing=!!r.scope.proposal;
+  const note=pricing?(mine?(offered?"接手后须核齐成本，并交一份有效的内部售价稿。":"核齐成本后在下方选定一家，起草受托售价。交回后由"+q.owner+"安排选用。"):"本次须交回核价和一份内部售价，客户仍由"+q.owner+"负责。"):!mine?"接手、核实、交回分别记录。交回后销售才能按本轮结果定价。":
     offered?"接手后逐份核对已有运价、费用和时效，再交回给"+q.owner+"。不联系供应商，也不接管客户。":
     ready?"请核对每份成本和排除原因。交回后由"+q.owner+"决定售价。":
     s.coverage?.missing.length?"用下方“关联”把已有报价原件放入本票，再核对每份成本。":
@@ -158,33 +159,39 @@ function assignment(s,r,actions){
 export function handoff(s){
   const row=s.help.find(open);
   const canAsk=s.can_request;
-  const incomplete=s.coverage?.total&&!s.coverage.complete;
+  const draftDue=row?.scope.proposal&&!s.commissioned.length;
+  const incomplete=s.coverage?.total&&!s.coverage.complete||draftDue;
   const stale=r=>staleHelp(s,r);
   const actions=row&&s.me.actions.includes("buy.respond")?
     row.state==="offered"&&row.pending_id===s.me.id?stale(row)?["decline"]:["accept","decline"]:
     row.state==="accepted"&&row.owner_id===s.me.id?stale(row)||incomplete?["release"]:["return","release"]:[]:[];
   const selected=s.rates.find(x=>x.choice_version);
-  if(!canAsk&&!s.help.length&&!selected)return null;
+  const own=s.method?.self_buy&&!row&&!s.requires_review&&!s.cover;
+  if(!own&&!canAsk&&!s.help.length&&!selected)return null;
   const lines=s.help.map(r=>h`<div class="help-row">
       ${r===row?assignment(s,r,actions):null}
       <span>${r.state==="offered"?r.pending+" 待接手 · 接手前由"+r.owner+"跟进":r.owner+" "+states[r.state]+(r.state==="accepted"?"核价":"")}${!open(r)||stale(r)?" · 交回期限 "+stamp(r.due_at,true):""}</span>
       ${stale(r)?h`<strong>${open(r)?"核价依据已变，请退回后由对客主责重新安排。":"历史协助 · 原结果不能沿用，请按当前依据核实。"}</strong>`:null}
       ${r===row?h`<small>${r.requester} 最初提请 · ${r.note||r.scope.requirement} · 本次交给${s.q.owner}</small>`:null}
+      ${r===row&&(r.scope.fixed&&Object.keys(r.scope.fixed).length||r.scope.proposal)?h`<b>${r.scope.requirement}</b>`:null}
       ${r===row&&!stale(r)?progress(s,r):null}
+      ${r===row&&r.scope.proposal&&s.coverage?.complete&&r.owner_id===s.me.id?h`<p>${s.commissioned.length?"成本和售价已准备，请核对要交回的具体稿。":"仅核完费用还未交齐。请在成本明细下起草受托售价。"}</p>`:null}
       ${r.state==="returned"?h`<small>${r.reason} · ${returnInfo(r.scope.progress)||(r.scope.checked_count!=null?"退回时已核 "+r.scope.checked_count+" 份，未正式交回。":"")}退回后由对客主责跟进。</small>`:null}
       ${r===row?actions.map(k=>button(steps[k],"help",["accept","return"].includes(k)&&s.coverage?.total!==0?"primary":"",k)):null}
       ${button("协助履历","chain","text","help/"+r.id)}
       ${r.checks.map(c=>h`<small>${c.code} · USD ${c.cost} / 票 · ${stale(r)?"历史核价":"交回时核价"}</small>`)}
     </div>`);
   return h`<section class="panel handoff"><div class="between"><b>对客跟进 · ${s.q.owner}</b>
-    ${canAsk?button("请同事核价","help","","request","people"):null}
+    ${canAsk?button(s.method?.full_price?"委托核价与定价":"请同事核价","help","","request","people"):null}
     ${selected?button("选用与依据","chain","text","selection","stack"):null}</div>
+    ${own?h`<div class="case-step"><div><h2>${s.rates.some(r=>r.selected)?"已内部选用，仍由你跟进客户":"本票可由你自己核价、定价和选用"}</h2>
+      <p>先关联本批需要的已有回价，核对报价明细并核价，再起草内部稿。只选稿件，不发给客户。</p></div></div>${candidates(s)}`:null}
     ${lines[0]}
     ${row&&s.coverage&&row.owner_id===s.me.id&&!stale(row)?candidates(s):null}
     ${!row&&s.help[0]?.state==="done"&&s.review_state&&!canAsk&&(!stale(s.help[0])||s.review_log)?h`<div class="case-step">
       <div><h2>${stale(s.help[0])?"上次核价仅供回查":s.help[0].owner+" 已交回核价"}</h2>
-        <p>${s.review_log?"请查看本票的送选进度、办理回执与下一位负责人。":s.q.owner_id===s.me.id?"请核对每份成本，保存内部稿后再决定是否送选。":"对客和定价由 "+s.q.owner+" 负责。新的委托会在我的工作中更新。"}</p></div>
-      <a class="review-link" href="/decisions/${s.q.id}">${s.q.owner_id===s.me.id&&!s.review_log?"查看核价并定价":"查看本票工作"}</a>
+        <p>${s.review_log?"请查看本票的送选进度、办理回执与下一位负责人。":s.help[0].scope.delivered?"已交整份内部售价，请对照指定稿及成本后安排选用。":s.q.owner_id===s.me.id?"请核对每份成本，保存内部稿后再决定是否送选。":"对客和定价由 "+s.q.owner+" 负责。新的委托会在我的工作中更新。"}</p></div>
+      <a class="review-link" href="/decisions/${s.q.id}">${s.q.owner_id===s.me.id&&!s.review_log?(s.help[0].scope.delivered?"核对交回的售价":"查看核价并定价"):"查看本票工作"}</a>
     </div>`:null}
     ${lines.length>1?h`<details class="past-rates"><summary>此前的核价协助 · ${lines.length-1} 次</summary>${lines.slice(1)}</details>`:null}
   </section>`;
@@ -245,13 +252,16 @@ export function form(s,step,run){
   const choices=(s.method?.people||s.me.members.filter(m=>m.id!==s.me.id&&["buy","lead"].includes(m.role)))
     .map(m=>[m.id,m.name+" · "+roles[m.role]]);
   const excluded=[...s.candidates.filter(c=>!c.required),...s.rates.filter(r=>!r.eligible&&!r.transfer_pending)];
-  const reason=suggestion?.kind==="evidence"||suggestion?.kind==="request"?suggestion.text:request?"核对本票可用运价、时效和附加费，按当前依据交回。":
+  const full=request?s.method?.full_price:row?.scope.proposal;
+  const reason=suggestion?.kind==="evidence"||suggestion?.kind==="request"?suggestion.text:request&&full?"请按本批依据核齐费用并交一份内部售价稿。":request?"核对本票可用运价、时效和附加费，按当前依据交回。":
     step==="accept"?"接手核对本票已有运价，按约定时间交回。":
     step==="return"?handbackReason(s,excluded):"";
   const deadline=s.q.promise_due||s.q.due_at;
   const due=suggestedTime(s.me.at,30,deadline);
-  modal(request?"请同事核价":steps[step],h`<form data-prepared-by="${run?.id||""}" data-help="${step}" data-uid="${s.q.id}" data-owner="${s.q.owner_id}" data-version="${s.q.version}">
+  modal(request?(full?"委托核价与定价":"请同事核价"):steps[step],h`<form data-prepared-by="${run?.id||""}" data-help="${step}" data-uid="${s.q.id}" data-owner="${s.q.owner_id}" data-version="${s.q.version}">
     <p class="hint">${s.q.reference} · 毛重 ${Number(s.q.gross_kg)} kg · 体积 ${Number(s.q.volume_cbm)} m³ · ${s.q.preference}<br>对客主责仍为 ${s.q.owner}。只核对已有运价，不联系供应商。</p>
+    ${full?h`<p class="proof-choice">除核实本批成本，还须交一份内部售价稿。需另行决定是否选用。</p>`:null}
+    ${full&&step==="return"?pick("交回哪份内部售价", "draft",s.drafts.filter(d=>s.commissioned.includes(d.id)).map(d=>[d.id,d.code+" · 第 "+d.sequence+" 版 · USD "+d.sale+" · 预计毛利 "+d.profit])):null}
     ${step==="return"&&s.supplements.some(p=>p.matches)?h`<div class="proof-choice">
       <b>${s.supplements.filter(p=>p.matches).map(p=>p.code).join("、")} · 继续交回将不采用未关联的直飞证明</b>
       <p>可以关闭窗口，先查看并核对证明。若按现有材料交回，请在下方说明原因。交回后销售不能据此承诺直飞。</p>
@@ -276,16 +286,18 @@ export function params(s,f){
   const targets=new FormData(f).getAll("target");
   if(decision==="request")return ["buy.request",{id:s.q.id,version:s.q.version,reason,to:Number(to),due_at:due_at+":00+08:00",...(targets.length?{targets}:{})}];
   const {id,version}=s.help.find(open);
-  return ["buy.respond",{id,version,reason,decision,recipient:Number(f.dataset.owner),contact_version:Number(f.dataset.version)}];
+  const draft=f.elements.draft&&s.drafts.find(d=>d.id===f.elements.draft.value);
+  return ["buy.respond",{id,version,reason,decision,...(draft?{draft:draft.id,draft_version:draft.version}:{}),recipient:Number(f.dataset.owner),contact_version:Number(f.dataset.version)}];
 }
 export function preview(p,s){
   const r=p.impact, scope=r.scope||r.before.scope;
   const customer=customerTiming(s.q,s.me,r.due_at||r.before?.due_at);
-  const effect=r.to?"等"+r.to+"接手。接手前仍由"+r.contact_owner+"跟进。":r.checks.length?"按下列结果交回，由"+r.contact_owner+"决定售价。":r.expected?.length?"接手后仍需逐份核价并交回。":"请核对本次办理范围。";
+  const effect=r.delivered?"本次成本和指定内部售价稿一起交回给"+r.contact_owner+"，还没有选用。":r.to?"等"+r.to+"接手。接手前仍由"+r.contact_owner+"跟进。":r.checks.length?"按下列结果交回，由"+r.contact_owner+"决定售价。":r.expected?.length?"接手后仍需逐份核价并交回。":"请核对本次办理范围。";
   return h`<p class="preview-purpose">${effect}本次不回复客户，不联系供应商。</p>
     ${r.to&&!customer.late&&!customer.conflict?h`<p>${replyMargin(s.q.promise_due||s.q.due_at,r.due_at,customer.kind)}</p>`:null}
     ${r.to&&(customer.late||customer.conflict)?h`<p class="hint caution clock-risk"><b>${r.contact_owner}，不要等核价交回。</b>
       ${customer.kind}${customer.late?"已超时，原定 ":"截止 "}${customer.at}（上海）。请先核对联系记录，或返回修改交回时间。演练中不要联系真实客户。</p>`:null}
+    ${r.delivered?h`<div class="proof-choice">${s.rates.find(x=>x.link===r.delivered.link)?.code} · 第 ${r.delivered.sequence} 版 · 售价 USD ${r.delivered.sale} · 成本 USD ${r.delivered.cost}</div>`:null}
     ${r.checks?.length?h`${returnFacts(r.checks,s.rates,s.q.gross_kg)}
       <p>核价人的补充说明会随回执交给${r.contact_owner}。请核对费用、运输限制和排除理由。</p>`:null}
     ${r.deferred_proofs?.length?h`<p class="proof-choice"><b>${r.deferred_proofs.map(([code])=>code).join("、")} · 本次不采用未关联的补证</b>。不能承诺直飞。若要核对，请关闭窗口回到本票。</p>`:null}

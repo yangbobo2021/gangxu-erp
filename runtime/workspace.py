@@ -7,6 +7,7 @@ from uuid import UUID
 from core import access
 from core.contracts import COST, Input, PROCURE, READ, SELL, iso
 from modules.mailroom.api import mailbox
+from modules.pricing import api as pricing
 from modules.procurement.api import billing, helpdesk, reviews, cover, office
 from . import assistance, buying, cowork, operations, inbox, decisions, tracking
 
@@ -57,6 +58,10 @@ def page(a, body):
         "review_state": None,
         "review_log": None,
         "requires_review": False,
+        "commissioned": [],
+        "method": None,
+        "standins": [],
+        "cover": None,
     }
     if current:
         uid = current["id"]
@@ -105,10 +110,23 @@ def page(a, body):
             h = helpdesk.active(a).filter(inquiry=uid).first()
             response["can_request"] = bool(
                 not h
+                and not response["cover"]
+                and "buy.request" in me["actions"]
                 and a.id == current["owner_id"]
                 and a.role in SELL
                 and helpdesk.needs_help(a, current, response["rates"])
             )
+            if (
+                not h
+                and response["method"]
+                and response["method"]["self_buy"]
+                and not response["requires_review"]
+                and not current["pending_id"]
+                and not response["cover"]
+            ):
+                q, party, offers = buying.evaluate(a, uid)
+                candidates, _, supplements = buying.batch(a, q, party, offers, response["docs"])
+                response.update(candidates=candidates, supplements=supplements)
             if h and h.job.state == "accepted":
                 rates = response["rates"]
                 pending = []
@@ -124,6 +142,19 @@ def page(a, body):
                         response["candidates"] = candidates
                         response["supplements"] = supplements
                 response["coverage"] = helpdesk.coverage(a, h, rates, pending)
+                if (
+                    h.scope.get("proposal")
+                    and h.job.owner_id == a.id
+                    and response["coverage"]["complete"]
+                    and "draft.save" in me["actions"]
+                ):
+                    commission = dict(
+                        job=str(h.pk), worker=a.id, grant=h.scope["proposal"], version=h.job.version
+                    )
+                    approved = pricing.commissioned(a, uid, commission)
+                    response["commissioned"] = [
+                        d["id"] for d in response["drafts"] if d["current"] and d["id"] in approved
+                    ]
         if "extract" in me["skills"]:
             response["extractions"] = assistance.extractions(a, {"inquiry": uid})["records"]
     return response

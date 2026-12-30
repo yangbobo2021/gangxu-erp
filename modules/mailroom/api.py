@@ -134,10 +134,10 @@ def approval_revision(a):
     return digest(json.dumps([a.team, active, settings.GX_MR_RATES, grants]).encode())
 
 
-def unlinked_rates(a, linked):
-    """Only procurement may compare unassigned originals from its current approved batch."""
-    allowed(a.role in PROCURE)
-    for name, raw, msg, info in _permitted_slots(a):
+def unlinked_rates(a, linked, *, self_buy=False):
+    """Use the same approved batch for a qualified buyer or a personal self-service preview."""
+    allowed(a.role in PROCURE or self_buy)
+    for name, raw, msg, info in _permitted_slots(a, self_buy=self_buy):
         if info["category"] != "supplier" or digest(raw) in linked:
             continue
         yield dict(

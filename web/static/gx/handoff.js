@@ -56,7 +56,7 @@ export function saved(s,again=false){
   if(!current.length)return d.options.some(o=>o.verified)?h`<p>已有新的核价依据，需要重新定价。</p>${action("继续调整","compare","primary")}`:null;
   const unpriced=d.options.filter(o=>o.verified&&!o.current);
   const hasSlot=current.some(o=>o.current.latest_due);
-  const allowed=d.accepting&&d.reviewers.length>0&&!s.q.pending_id;
+  const allowed=d.accepting&&current.some(o=>o.current.reviewers.length>0)&&!s.q.pending_id;
   const conflict=d.due_at&&current.some(o=>Date.parse(d.due_at)<=Date.parse(o.current.valid_before));
   const seen=new Set(d.review?[d.review.scope.draft,...d.review.previous.map(v=>v.draft)]:[]);
   return h`${again?h`<h3 class="again">重新安排</h3>`:h`<div class="decision-lead">
@@ -67,12 +67,13 @@ export function saved(s,again=false){
         请立即跟进，只有已有真实回复才可登记。<a href="/inquiries/${d.inquiry}#sources">核对客户回复依据</a>`:
         "内部稿即将失效，请核实采购有效期后调整稿件。"}</p></div>`:null}
     ${s.q.pending_id?h`<p class="handoff-warning">询价正在交接，请先核实对客主责。</p>`:!d.accepting?h`<p class="handoff-warning">维护期间暂停新送选。内部稿已保留，请继续跟进客户。</p>`:!allowed?h`<p class="handoff-warning">没有在岗且具备选用资格的同事，请先联系主管。客户仍由你跟进。</p>`:null}
-    <div class="saved-drafts">${current.map(o=>h`${draftSummary(o,o.current,allowed&&o.current.latest_due,true,again&&!seen.has(o.current.id))}
+    <div class="saved-drafts">${current.map(o=>h`${o.current.policy?.threshold?h`<p class="handoff-instruction">预计毛利${o.current.policy.required?"低于企业门槛 USD "+o.current.policy.threshold+"，只能交指定主管。":"达到企业门槛 USD "+o.current.policy.threshold+"，可请有资格的同事选用。"}</p>`:null}
+      ${draftSummary(o,o.current,allowed&&o.current.latest_due&&o.current.reviewers.length>0,true,again&&!seen.has(o.current.id))}
       ${hasSlot&&!o.current.latest_due?h`<p class="handoff-warning">${o.code} 没有可选的交回时间，请复核有效期。</p>`:null}`)}</div>
-    ${unpriced.length?h`<section class="handoff-instruction"><b>还有 ${unpriced.length} 份已核回价没有本轮定价</b>
+    ${d.delivery.commissioned?h`<p>仅能送选本次交回的指定售价稿。对客主责仍是 ${d.owner}。</p>`:unpriced.length?h`<section class="handoff-instruction"><b>还有 ${unpriced.length} 份已核回价没有本轮定价</b>
       <p>可继续存一份备选。已保存的内部稿都会保留，送选须另外确认。</p>
       ${unpriced.map(o=>action((o.previous?"调整 ":"填写 ")+o.code+" 售价","edit","choose-price",o.link,"chevron"))}</section>`:null}
-    ${action("继续调整","compare","", "","back")}`;
+    ${d.delivery.commissioned?null:action("继续调整","compare","", "","back")}`;
 }
 
 // Only compare current, checked purchases. Another price is never submitted with this one.
@@ -187,6 +188,7 @@ export function request(s,key,o,values={}){
   const title=forward?"请同事选用"+edition(o,draft):text+"本次送选";
   modal(title,h`<form class="decision-form" id="handoff-form" data-step="${key}" data-link="${o?.link||""}">
     ${ticketLine(d,forward?draft:d.review.scope)}<p>${prompt}</p>
+    ${forward&&draft.policy?.required?h`<p class="proof-choice">本稿预计毛利 USD ${draft.profit}，低于 USD ${draft.policy.threshold}。按企业要求，请指定主管核对。</p>`:null}
     ${forward?h`<div class="price-fields">
       <label>选用人<select required name="to" aria-label="选用人">
         ${people.length>1?h`<option value="">选择一位同事</option>`:null}

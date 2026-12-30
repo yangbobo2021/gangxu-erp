@@ -92,6 +92,11 @@ def rows(a, q, rates, chosen):
     return result
 
 
+def commissioned(a, uid, commission):
+    """Identify only the drafts made under this precise accepted assignment."""
+    return {str(d.id) for d in _set(a, uid).filter(snapshot__commission=commission)}
+
+
 def delivery(a, p, q, rates, commission):
     d = found(_set(a, q["id"]).filter(pk=p.draft, version=p.draft_version).first())
     offer = next((r for r in rates if r["link"] == str(d.link)), None)

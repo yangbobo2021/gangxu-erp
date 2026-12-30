@@ -54,6 +54,7 @@ export function drafts(s){
     <section class="panel space">
       <div class="between"><h2>草稿与历史 · ${s.drafts.length}</h2><span class="rev">USD</span></div>
       <div class="draft-receipt" role="status" data-draft-id="${chosen.id}"></div>
+      ${s.commissioned?.includes(chosen.id)?h`<div class="draft-next">${button("带回核价与售价","tab","primary","compare")}<small>已存本稿，尚未交回。请核对本次费用和要交回的售价版本。</small></div>`:null}
       ${compare?h`<div class="draft-next">${reviewLink(s)}<small>可先比较，只选一份交同事判断。打开不会提交。</small></div>`:null}
       ${s.drafts.map(d=>h`<button class="draft-row" aria-pressed="${String(d.id===chosen.id)}" data-act="draft" data-id="${d.id}" data-code="${d.code}">
         <span><b>${d.code} · 第 ${d.sequence} 版</b><small>计费重 ${d.chargeable} kg · ${stamp(d.created,true)}</small></span>
