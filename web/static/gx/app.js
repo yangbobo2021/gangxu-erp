@@ -7,6 +7,7 @@ import {evidence,evidenceForm,revealLetter} from "./evidence.js";
 import {locate,requestExtraction} from "./extract.js";
 import {reviewForm,reviewData,markAll} from "./verify.js";
 import {compare,standard,shown,buyForm,weightNote} from "./comparison.js";
+import * as office from "./office.js";
 import * as prepare from "./prepare.js";
 import * as updates from "./updates.js";
 import * as desk from "./desk.js";
@@ -80,7 +81,7 @@ function page(){
       ${button(source?"查看可用原件":"查看可用稿件","tab","primary",s.tab)}</section>`;
   }
   const content=s.tab==="drafts"?pricing.drafts(s):s.tab==="compare"?h`${cooperation.handoff(s)}${compare(s,s.compare)}`:s.tab==="sources"?evidence(s):s.tab==="history"?h`${reviewHistory(s)}<section class="panel space"><h2>变更记录</h2>${historyItems(s.events,true,s.docs)}</section>`:overview(s);
-  return h`${header(s,sections())}${prepare.panel(s)}${desk.writing(s)}${content}`;
+  return h`${header(s,sections())}${prepare.panel(s)}${office.context(s)}${desk.writing(s)}${content}`;
 }
 function render(){
   work.close();
@@ -107,7 +108,7 @@ window.addEventListener("resize",()=>{if(s.tab==="sources")revealLetter();});
 
 function changes(data){
   const deadlines=data.q&&[isLate(data.q,data.me),data.help?.some(r=>["offered","accepted"].includes(r.state)&&Date.parse(r.due_at)<=Date.parse(data.me.at))];
-  return JSON.stringify([deadlines,data.q?.version,data.me.decisions,data.review_state,data.help?.[0],
+  return JSON.stringify([deadlines,data.q?.version,data.cover,data.method,data.me.decisions,data.review_state,data.help?.[0],
     data.drafts?.map(d=>[d.id,d.current,d.selected]),data.coverage,data.supplements?.map(c=>[c.sha,c.matches]),data.candidates?.map(c=>[c.sha,c.required]),data.q?.holds,data.rates?.map(r=>[r.link,r.checked,r.eligible,r.binding])]);
 }
 
@@ -333,7 +334,7 @@ async function preview(name,data,back=null,origin=prepare.binding(s,name,data,ba
   staged={name,body:{key:crypto.randomUUID(),data,...origin,ticket:p.ticket},impact:p.impact,back};
   modal("核对 · "+p.title,h`<p class="hint">${p.rule}</p>
     ${name==="mail.link"?cooperation.proofPreview(s,data.filename):null}
-    ${["buy.request","buy.respond"].includes(name)?cooperation.preview(p,s):name==="buy.method"?h`<p>${p.impact.hit}</p><p>${p.impact.miss}</p><p>${p.impact.effect}</p>`:impactDetails(name,p.impact)}
+    ${["cover.offer","cover.handle","buy.recall"].includes(name)?office.preview(name,p.impact):["buy.request","buy.respond"].includes(name)?cooperation.preview(p,s):name==="buy.method"?h`<p>${p.impact.hit}</p><p>${p.impact.miss}</p><p>${p.impact.effect}</p>`:impactDetails(name,p.impact)}
     ${data.reason?h`<p>办理原因 · ${data.reason}</p>`:null}
     <footer>${button("返回修改","amend")}${button("确认办理","commit","primary","","check")}</footer>`);
 }
@@ -342,6 +343,10 @@ function feedback(name,data,impact){
   if(data.transfer_policy==="clarify")return "已记录原话，待客户澄清";
   const task=s.help?.[0], c=s.coverage;
   const count=c?.total?"已核 "+c.done+"/"+c.total:"";
+  if(name==="cover.offer")return "已请"+impact.to+"代办，等对方接手。客户仍由"+impact.contact_owner+"负责";
+  if(name==="cover.handle")return data.decision==="ask"?"已提请"+impact.to+"核价，客户仍由"+impact.contact_owner+"负责":impact.effect+" · 客户由"+impact.contact_owner+"继续跟进";
+  if(name==="buy.recall")return "已收回核价，未正式交回。由"+impact.contact_owner+"重新安排";
+  if(name==="buy.method")return data.choice==="stop"?"已停用个人建议":"个人建议已保存，未代你交办";
   if(name==="buy.request"){
     return task?.state==="offered"&&task.pending===impact.to?"已邀请，等"+task.pending+"接手核价":"已提交核价邀请，请看最新进度";
   }
@@ -417,6 +422,7 @@ const onClick={
     render();
     $('[data-panel="costs"]')?.scrollIntoView({block:"center"});
   },
+  office:name=>office.form(s,name),
   help:async (step,_,run)=>{
     const owner=s.me.id, uid=s.q.id, item=s.help[0], page=epoch;
     const data=await api("page",{inquiry:uid});
@@ -443,7 +449,7 @@ const onClick={
   "source-go":id=>go(s.q.id,"sources",false,id),
   "select-doc":id=>{s.selectedDoc=id;s.viewChanged=true;render();$(".doc-nav .chosen")?.focus({preventScroll:true});},
   op:key=>modal(titleOf[key],form(s,key)),commit,
-  amend:()=>{const {name,back}=staged;staged=null;if(back){modal(titleOf[name],h`<div id="restore"></div>`);$("#restore").replaceWith(back);}else $("#sheet").close();}
+  amend:()=>{const {name,back}=staged;staged=null;if(back){modal(titleOf[name]||"返回修改",h`<div id="restore"></div>`);$("#restore").replaceWith(back);}else $("#sheet").close();}
 };
 document.addEventListener("click",async e=>{
   const button=e.target.closest("button[data-act]");
@@ -469,6 +475,7 @@ document.addEventListener("submit",async e=>{
     else if(f.id==="work-ask")await work.ask(f);
     else if(f.id==="ask")await onClick.ask(f);
     else if(f.dataset.draft)await preview(f.dataset.draft,pricing.params(s,f),f);
+    else if(f.dataset.office)await preview(...office.params(s,f),f);
     else if(f.dataset.help)await preview(...cooperation.params(s,f),f);
     else if(f.dataset.buy)await preview(f.dataset.buy,{id:s.q.id,version:s.q.version,link:f.dataset.link,reason:f.elements.reason.value},f);
     else if(f.dataset.review){

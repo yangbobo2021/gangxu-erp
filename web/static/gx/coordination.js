@@ -176,8 +176,9 @@ export function handoff(s){
       ${r===row&&(r.scope.fixed&&Object.keys(r.scope.fixed).length||r.scope.proposal)?h`<b>${r.scope.requirement}</b>`:null}
       ${r===row&&!stale(r)?progress(s,r):null}
       ${r===row&&r.scope.proposal&&s.coverage?.complete&&r.owner_id===s.me.id?h`<p>${s.commissioned.length?"成本和售价已准备，请核对要交回的具体稿。":"仅核完费用还未交齐。请在成本明细下起草受托售价。"}</p>`:null}
-      ${r.state==="returned"?h`<small>${r.reason} · ${returnInfo(r.scope.progress)||(r.scope.checked_count!=null?"退回时已核 "+r.scope.checked_count+" 份，未正式交回。":"")}退回后由对客主责跟进。</small>`:null}
+      ${r.state==="returned"?h`<small>${r.reason} · ${returnInfo(r.scope.progress)||(r.scope.checked_count!=null?"退回时已核 "+r.scope.checked_count+" 份，未正式交回。":"未正式交回。")}退回后由对客主责跟进。</small>`:null}
       ${r===row?actions.map(k=>button(steps[k],"help",["accept","return"].includes(k)&&s.coverage?.total!==0?"primary":"",k)):null}
+      ${r===row&&s.q.owner_id===s.me.id&&s.me.actions.includes("buy.recall")?button("收回核价委托","office","text","withdraw"):null}
       ${button("协助履历","chain","text","help/"+r.id)}
       ${r.checks.map(c=>h`<small>${c.code} · USD ${c.cost} / 票 · ${stale(r)?"历史核价":"交回时核价"}</small>`)}
     </div>`);
@@ -267,6 +268,7 @@ export function form(s,step,run){
       <p>可以关闭窗口，先查看并核对证明。若按现有材料交回，请在下方说明原因。交回后销售不能据此承诺直飞。</p>
     </div>`:null}
     ${request?h`${pick("请谁核价","to",choices,suggestion?.to||s.method?.suggested)}
+      ${!suggestion?.to&&s.method?.suggested?h`<small>按你的已确认分工建议预选。可手动改人，只影响本票。</small>`:null}
       ${s.rates.some(r=>r.eligible||r.transfer_pending)?h`<fieldset class="target-rates"><legend>本次核价范围</legend>
         <small>不勾选时核对本票全部适用回价。只核指定几份时请勾选。</small>
         ${s.rates.filter(r=>r.eligible||r.transfer_pending).map(r=>h`<label class="scope-check">

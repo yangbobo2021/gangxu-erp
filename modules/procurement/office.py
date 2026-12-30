@@ -190,6 +190,7 @@ def suggestions(a, q, *, explicit=None):
         suggested=suggested,
         people=people,
         saved=data(m) if m else None,
+        source_version=m.source.job.version if m else None,
         full_price=t.full_price,
         example=dict(id=str(example.pk), version=example.job.version, to=example.job.owner_id)
         if example

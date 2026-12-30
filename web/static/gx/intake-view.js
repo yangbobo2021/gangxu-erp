@@ -193,6 +193,11 @@ function direction(s,stage){
         cmd("wait",due?"安排下次跟进":"调整跟进时间","","","time"),d.available.length?edit("先核对已有资料",false):null,action],
       "仅设置跟进提醒，没有发信。有新来信请核对原件，演练中不要联系真实客户。");
   }
+  if(stage==="review"&&d.unchanged){
+    const doc=d.materials.find(m=>m.status==="pending");
+    return tell("由你核对","客户只是在问进度吗？",h`<blockquote>${doc?.excerpt}</blockquote><p>请核对整封原信。只问进度才能保留仍有效的核价。若要求发生变化，请按补件处理。</p>`,
+      [cmd("unchanged","核实仅催进度","","primary"),edit("按补件核对",false)],"不会登记已回复，也不延长客户期限。");
+  }
   if(stage==="conflict"){
     const impact=disputed.some(k=>["gross_kg","volume_cbm"].includes(k))?
       "空运计费要比较含包装的重量和按体积折算的重量。用错数字会影响报价。":"箱数会影响运价是否适用，先核实再办理。";

@@ -73,6 +73,10 @@ def page(a, body):
             ),
             None,
         )
+        if response["cover"]:
+            response["cover"]["note"] = operations.events(
+                a, dict(kind="cover", object=response["cover"]["job"])
+            )["events"][0]["reason"]
         if current["owner_id"] == a.id and a.role in SELL:
             response["standins"] = list(cover.staff(a).values("id", "name"))
         if a.role in COST:

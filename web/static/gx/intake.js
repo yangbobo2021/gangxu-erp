@@ -347,6 +347,7 @@ async function preview(name,data,back){
       ${p.remaining.includes("preference")?h`<p>客户要求须单独判断是否允许中转。</p>`:null}
       <small>请向下核对${changes.length?"全部 "+changes.length+" 项和":""}交接范围，再决定是否确认。</small>
     </section>`:null}
+    ${name==="intake.unchanged"?h`<blockquote>${p.text}</blockquote><b>确认上面是完整原话，客户没有更改任何条件。</b>`:null}
     ${name==="intake.wait"?h`<p class="preview-purpose"><b>${p.owner} · ${p.previous_follow?"跟进时间从 "+stamp(p.previous_follow,true)+" 改到 ":"请在 "}${stamp(p.next_check,true)} ${p.previous_follow?"":"跟进"}</b><br>只在工作台提醒，不发信、${s.item.inquiry?"不改询价":"不登记"}。${p.next_check>=p.due_at?"提醒不早于原期限，请先处理到期事项。":""}</p>`:
       name==="intake.confirm"?h`<p class="preview-purpose">${p.register?(next?"登记后邀请 "+next+" 跟进。对方接手前，仍由你负责。":"登记后仍由你跟进，可继续办理或邀请同事接手。"):"将选中的来件补入原询价。核实后请检查哪些运价和报价要重做，负责人不变。"}</p>`:null}
     ${handoff?h`<p class="preview-purpose">${focus} · ${handoff}原回复期限 ${stamp(s.item.due_at,true)} 不变。</p>`:null}
@@ -606,6 +607,12 @@ async function click(action,key){
         h`<p>仅提取本人负责的普通询价来件。另须企业许可和逐件授权，不自动登记和派发。</p>
           <label>截止时间（上海时间，30 天内）<input name="until" type="datetime-local" required></label>`);
       break;
+    case "unchanged":{
+      const doc=d.materials.find(m=>m.status==="pending");
+      if(!d.unchanged||!doc)throw Error("原件已有变化，请重新核对。");
+      await preview("intake.unchanged",{id:d.id,version:d.version,document:doc.document,reason:"本人核对完整原文，仅催进度，客户要求未变。"});
+      break;
+    }
     case "takeover":{
       const [id,version]=key.split("/");
       if(dirtyCheck())showInput("接管本次读信","takeover",h`<p>已发出的模型请求可能计费，迟到结果不再生效。</p>

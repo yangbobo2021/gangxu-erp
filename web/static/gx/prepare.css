@@ -13,6 +13,9 @@
 .prep-links details[open]{width:100%}
 .prep-links summary{cursor:pointer}
 .prep-result[data-state=failed],.prep-error,.prep-result[data-state=unknown]{color:#80440f}
+.work-terms{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin:8px 0;font-size:14px}
+.work-terms small{display:block;color:var(--muted);margin:4px 0}
+.work-terms>.actions{display:flex;flex-wrap:wrap}
 .target-rates{min-width:0;margin-block:10px;border:1px solid var(--line);border-radius:10px;padding:8px 14px}
 .scope-check{margin-block:9px;flex-wrap:nowrap}
 .scope-check input{width:18px;min-height:18px;flex:0 0 18px;accent-color:#1a5949}

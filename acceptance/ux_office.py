@@ -120,3 +120,79 @@ class Office(Browser):
         expect(p.locator("dialog")).to_contain_text("低于")
         expect(p.locator("dialog [name=to] option")).to_have_text(["陈岚"])
         self.shot("under-threshold")
+
+    def test_one_replacement_invitation_and_owner_recall(self):
+        uid = self.db(lambda: self.ticket(cover=True))
+        self.login("lin")
+        seller = self.p
+        target = self.live_server_url + f"/inquiries/{uid}"
+        seller.goto(target)
+        self.button("请同事临时代办")
+        seller.get_by_label("代办人", exact=True).select_option(label="唐宁")
+        seller.get_by_label("请谁核价", exact=True).select_option(label="周明")
+        self.confirm()
+        temp = self.new_page(390, 844)
+        self.login("tang", temp)
+        temp.goto(target)
+        self.button("接下代办", temp)
+        self.confirm(temp)
+        expect(temp.locator("body")).not_to_contain_text("采购总成本")
+        self.button("替林悦请周明核价", temp)
+        self.confirm(temp)
+        expect(temp.locator("[data-cover]")).to_contain_text("已提请")
+        self.shot("scoped-seat", temp)
+        seller.goto(target)
+        self.button("返岗接回")
+        self.confirm()
+        expect(seller.locator("[data-cover]")).not_to_be_visible()
+        seller.goto(target + "#compare")
+        self.button("收回核价委托")
+        self.confirm()
+        self.assertEqual(self.db(lambda: RateHelp.objects.get().job.state), "returned")
+        expect(seller.locator("body")).to_contain_text("未正式交回")
+
+    @override_settings(GX_MR_RATES=True)
+    def test_reuse_is_private_and_only_after_own_preview(self):
+        from modules.procurement.models import Method
+        from dev.returned import letter
+
+        uid = self.db(lambda: returned(self.people))
+        self.login("lin")
+        p = self.p
+        p.goto(self.live_server_url + f"/inquiries/{uid}#compare")
+        self.button("设置我的分工建议")
+        p.get_by_label("毛重上限（kg，可留空）").fill("330")
+        self.button("预览变化")
+        expect(p.locator("dialog")).to_contain_text("330")
+        self.assertFalse(self.db(lambda: Method.objects.exists()))
+        self.button("确认办理")
+        expect(p.locator("dialog")).not_to_be_visible()
+        self.button("停用分工建议")
+        self.confirm()
+        self.assertFalse(self.db(lambda: Method.objects.get().enabled))
+
+        def follow():
+            when = clock("12:10", 24)
+            act(
+                self.people["su"],
+                "intake.import",
+                dict(
+                    message=letter("Re: LC-184", "LC-184 请告诉我报价进度，谢谢。", when),
+                    received_at=when,
+                    reason="仅核实是否催进度",
+                ),
+            )
+            return next(r for r in read(self.people["lin"], "intake") if r["inquiry"] == uid)["id"]
+
+        demand = self.db(follow)
+        p.goto(self.live_server_url + "/inbox/" + demand)
+        self.button("核实仅催进度")
+        expect(p.locator("dialog")).to_contain_text("请告诉我报价进度")
+        self.button("确认办理")
+        expect(p.locator("dialog")).not_to_be_visible()
+        self.assertEqual(
+            self.db(
+                lambda: sum(1 for r in read(self.people["lin"], "compare", object=uid) if r["checked"])
+            ),
+            2,
+        )
