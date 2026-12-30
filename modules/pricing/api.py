@@ -56,7 +56,7 @@ def _value(d):
         "transfer": None,
         "requirement": None,
         "transfer_sources": [],
-        **{k: v for k, v in d.snapshot.items() if k != "owner_id"},
+        **{k: v for k, v in d.snapshot.items() if k not in ("owner_id", "commission")},
     }
 
 
@@ -92,8 +92,27 @@ def rows(a, q, rates, chosen):
     return result
 
 
-def save(a, p, q, party, offer):
-    allowed(a.role == LEAD or a.id == q["owner_id"])
+def delivery(a, p, q, rates, commission):
+    d = found(_set(a, q["id"]).filter(pk=p.draft, version=p.draft_version).first())
+    offer = next((r for r in rates if r["link"] == str(d.link)), None)
+    require(
+        current(d, q, offer, a.at)
+        and d.snapshot.get("commission") == commission
+        and not _set(a, q["id"]).filter(link=d.link, sequence__gt=d.sequence).exists(),
+        "本次受托的稿件、依据或版本已变。",
+    )
+    return dict(
+        draft=str(d.pk),
+        version=d.version,
+        link=str(d.link),
+        sale=d.snapshot["sale"],
+        cost=d.snapshot["cost"],
+        sequence=d.sequence,
+    )
+
+
+def save(a, p, q, party, offer, *, commission=None):
+    allowed(commission or a.role == LEAD or a.id == q["owner_id"])
     require(offer["checked"] and offer["eligible"], "请先按当前回价核价。")
     require(
         a.at < p.valid_before <= datetime.fromisoformat(offer["valid_before"]),
@@ -104,6 +123,8 @@ def save(a, p, q, party, offer):
     data = snapshot(a, q, party, offer, p, prior.snapshot if prior else None)
 
     data["owner_id"] = q["owner_id"]
+    if commission:
+        data["commission"] = commission
 
     def apply():
         draft = Draft.objects.create(

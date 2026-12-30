@@ -4,7 +4,19 @@
 from datetime import datetime
 from decimal import Decimal
 from core import queue
-from core.contracts import Action, COST, Edit, Plan, PROCURE, SELL, SHANGHAI, found, require
+from core.contracts import (
+    Action,
+    COST,
+    Edit,
+    Plan,
+    PROCURE,
+    SELL,
+    SHANGHAI,
+    SALES,
+    allowed,
+    found,
+    require,
+)
 from modules.pricing import api as pricing
 from modules.inquiry import api as inquiry
 from modules.mailroom import api as mail
@@ -76,7 +88,14 @@ def check(a, p):
     h = procurement.helpdesk.active(a).filter(inquiry=p.id).first()
     if h:
         require(h.scope.get("boundary") == mail.approval_revision(a), "批准范围变化，请退回并重新确认。")
-    return procurement.check(a, p, q, offer)
+    require(
+        a.role in PROCURE or (a.id == q["owner_id"] and procurement.office.self_grant(a)),
+        "请交给有核价资格的同事。",
+    )
+    plan = procurement.check(a, p, q, offer)
+    if a.role == SALES:
+        plan.impact["self_grant"] = procurement.office.self_grant(a)
+    return plan
 
 
 def review_inputs(a, uid, facts=None):
@@ -111,7 +130,16 @@ def select(a, p):
         require(p.review is None and p.review_version is None, "本票无匹配的送选。")
     if not close:
         require(procurement.office.terms(a).threshold is None, "请走指定稿送选，按预计毛利核对选用人。")
+    grant = procurement.office.self_grant(a)
+    allowed(
+        a.role in PROCURE
+        or (grant and q["owner_id"] == a.id and not q["pending_id"] and p.draft and not close)
+    )
+    if not close:
+        require(not procurement.office.terms(a).full_price, "本企业需按委托交整份售价稿并单独送选。")
     choice = procurement.select(a, p, q, offer)
+    if grant:
+        choice.impact["self_grant"] = grant
     if p.draft is None:
         require(p.draft_version is None, "请指定草稿。")
         return choice
@@ -127,11 +155,29 @@ def select(a, p):
 
 def draft(a, p):
     q, party, offer = target(a, p)
-    require(
-        not procurement.helpdesk.active(a).filter(inquiry=p.id).exists(),
-        "本轮核价尚未交回，请先核对协助进度。对客回复仍由原主责跟进。",
-    )
-    plan = pricing.save(a, p, q, party, offer)
+    h = procurement.helpdesk.active(a).filter(inquiry=p.id).first()
+    commission = None
+    if h:
+        require(
+            h.scope.get("proposal")
+            and h.job.state == "accepted"
+            and h.job.owner_id == a.id
+            and h.basis == q["basis"]
+            and h.scope["boundary"] == mail.approval_revision(a),
+            "本轮核价尚未交回，请先核对协助进度。对客回复仍由原主责跟进。",
+        )
+        procurement.helpdesk.assert_grant(a, h, offer)
+        rates = rows(a, p.id)
+        require(
+            procurement.helpdesk.coverage(a, h, rates, missing(a, q, party, rates))["complete"],
+            "请先核齐受托的回价。",
+        )
+        commission = dict(job=str(h.pk), worker=a.id, grant=h.scope["proposal"], version=h.job.version)
+    elif procurement.office.terms(a).full_price:
+        require(False, "整份报价请由受托人核齐后制作。")
+    plan = pricing.save(a, p, q, party, offer, commission=commission)
+    if commission:
+        plan.impact["commission"] = commission
     desk = queue.desk(a, p.id)
     if p.opened or p.edit_revision is not None:
         from .cowork import snapshot
@@ -192,12 +238,12 @@ ACTIONS = (
         answer,
         "只交接本次内部选稿，原销售对客责任不变。",
     ),
-    Action("draft.save", "保存草稿", SELL, pricing.Save, draft, "只生成内部草稿，不能用于正式出具。"),
-    Action("buy.check", "核价", PROCURE, procurement.Decision, check, "仅核实本票当前版本的指定回价。"),
+    Action("draft.save", "保存草稿", COST, pricing.Save, draft, "只生成内部草稿，不能用于正式出具。"),
+    Action("buy.check", "核价", COST, procurement.Decision, check, "仅核实本票当前版本的指定回价。"),
     Action(
         "buy.select",
         "选用方案",
-        PROCURE,
+        COST,
         procurement.Pick,
         select,
         "只做内部选用。采购确认后也不发信、不订舱。",
@@ -205,7 +251,18 @@ ACTIONS = (
 )
 
 
+def hand_over(a, p):
+    q = inquiry.read(a, p.id)
+    require(not procurement.helpdesk.active(a).filter(inquiry=p.id).exists())
+    return procurement.cover.offer(a, p, q, mail.approval_revision(a))
+
+
+def cover_change(a, p):
+    return procurement.cover.handle(a, p, inquiry.read(a, p.inquiry), mail.approval_revision(a))
+
+
 def request(a, p):
+    require(not procurement.cover.open_items(a).filter(inquiry=p.id).exists(), "请先接回代办。")
     q, _, offers = evaluate(a, p.id)
     return procurement.helpdesk.ask(a, p, q, offers, mail.approval_revision(a))
 
@@ -231,7 +288,11 @@ def respond(a, p):
         _, pending, supplements = batch(a, q, party, offers, docs)
     elif p.decision == "accept":
         pending = missing(a, q, party, offers)
-    return procurement.helpdesk.respond(a, p, h, q, offers, pending, supplements)
+    delivered = None
+    if p.decision == "return" and h.scope.get("proposal") and p.draft and p.draft_version:
+        commission = dict(job=str(h.pk), worker=a.id, grant=h.scope["proposal"], version=h.job.version)
+        delivered = pricing.delivery(a, p, q, offers, commission)
+    return procurement.helpdesk.respond(a, p, h, q, offers, pending, supplements, delivered)
 
 
 def recall(a, p):
@@ -245,6 +306,22 @@ def remember(a, p):
 
 
 ASSIST = (
+    Action(
+        "cover.offer",
+        "限时代办",
+        SELL,
+        procurement.cover.Offer,
+        hand_over,
+        "仅代为向指定同事提请一次核价。",
+    ),
+    Action(
+        "cover.handle",
+        "办理或接回代班",
+        SELL | {"ops"},
+        procurement.cover.Handle,
+        cover_change,
+        "仅在指定期限、人员、询价和权限内提请核价。",
+    ),
     Action(
         "buy.method",
         "我的核价约定",

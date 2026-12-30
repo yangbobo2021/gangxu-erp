@@ -33,6 +33,8 @@ class Ask(Edit):
 
 class Respond(Edit):
     decision: Literal["accept", "decline", "return", "release"]
+    draft: UUID | None = None
+    draft_version: Version | None = None
 
 
 def records(a):
@@ -156,6 +158,7 @@ def bounded(h, rows):
 def assert_grant(a, h, offer):
     require(h.scope.get("worker_version") == a.authority, "接手资格已变，请退回重新安排。")
     require(h.scope.get("boundary") and h.job.due_at > a.at, "本次范围或时限需重新确认，请退回。")
+    qualification(a, h)
     grant = Bounds.all("check", h.scope.get("expected", []))
     require(grant.permits("check", offer["sha"]), "本次未委托这一份回价，请原主责重新安排。")
     if h.scope.get("fixed"):
@@ -193,16 +196,21 @@ def coverage(a, h, rates, missing):
     )
 
 
-def ask(a, p, q, offers, boundary):
-    allowed(q["owner_id"] == a.id)
+def ask(a, p, q, offers, boundary, *, cover=None):
+    allowed(
+        q["owner_id"] == a.id
+        if not cover
+        else cover.worker_id == a.id and cover.inquiry == p.id and cover.principal_id == q["owner_id"]
+    )
     require(not settings.GX_WORK_PAUSED, "维护期间暂停新委托，已有委托仍可办理。")
     require(p.version == q["version"] and p.due_at > a.at, "请核实询价版本和未来的交回时间。")
     require(not active(a).filter(inquiry=p.id).exists(), "已有人跟进核价，请查看原协助。")
-    target = access.colleague(a, p.to, PROCURE)
+    full = office.terms(a).full_price
+    target = found(office.authorized_buyers(a, full=full).filter(pk=p.to).first())
     require(target.pk != a.id, "本人可直接核价。")
     require(not q["holds"], "客户补件待核，请先处理。")
     require(needs_help(a, q, offers), "当前没有需要核价的可用方案。")
-    who = access.colleague(a, a.id)
+    who = access.colleague(a, q["owner_id"])
     fixed = {}
     requirement = "核对本票现有可用运价并交回有效核价回执，不得联系供应商"
     if p.targets is not None:
@@ -213,9 +221,13 @@ def ask(a, p, q, offers, boundary):
         requirement = (
             "只核对 " + "、".join(sorted(r["code"] for r in offers)) + "，逐份交回，不联系供应商"
         )
+    if full:
+        requirement += "，同时交回一份有效的内部售价稿"
     scope = dict(
+        proposal=target.grant_id if full else None,
         worker_version=target.version,
-        free_choice=target.id,
+        free_choice=target.id if not cover else None,
+        cover=str(cover.pk) if cover else None,
         ordinary=office.eligible(q),
         customer=q["customer_code"],
         fixed=fixed,
@@ -237,7 +249,13 @@ def ask(a, p, q, offers, boundary):
     def apply():
         task = jobs.open_job(a, "rates", who, a.at, p.due_at)
         task.pending, task.state = target, "offered"
-        h = RateHelp(job=task, requester=who, inquiry=p.id, basis=q["basis"], scope=scope)
+        h = RateHelp(
+            job=task,
+            requester=cover.worker if cover else who,
+            inquiry=p.id,
+            basis=q["basis"],
+            scope=scope,
+        )
         return [_change(h, {}, p.reason)]
 
     return Plan(
@@ -254,7 +272,18 @@ def ask(a, p, q, offers, boundary):
     )
 
 
-def respond(a, p, h, q, rates, missing, supplements):
+def qualification(a, h):
+    full = bool(h.scope.get("proposal"))
+    require(full == office.terms(a).full_price, "企业分工已变，请收回并重新安排。")
+    if full:
+        allowed(
+            office.granted(a, "price_for")
+            .filter(pk=a.id, role__in=PROCURE, grant_id=h.scope["proposal"])
+            .exists()
+        )
+
+
+def respond(a, p, h, q, rates, missing, supplements, delivered=None):
     task = h.job
     require(task.version == p.version and task.state in ("accepted", "offered"))
     before = snapshot(h)
@@ -263,7 +292,13 @@ def respond(a, p, h, q, rates, missing, supplements):
         allowed(task.state == "offered" and task.pending_id == a.id)
     else:
         allowed(task.state == "accepted" and task.owner_id == a.id)
+    require(
+        bool(delivered) == bool(p.decision == "return" and h.scope.get("proposal")),
+        "须交齐核价和受托的指定售价稿。",
+    )
+    require(bool(delivered) or (p.draft is None and p.draft_version is None), "本次未委托交回售价稿。")
     if p.decision in {"accept", "return"}:
+        qualification(a, h)
         require(h.scope.get("worker_version") == a.authority, "接手资格已变，请退回重新安排。")
         require(h.basis == q["basis"] and not q["holds"], "依据已变，请明确退回，由本票主责重新核定。")
         require(h.scope.get("boundary"), "旧委托范围不明确，请退回重核。")
@@ -320,6 +355,8 @@ def respond(a, p, h, q, rates, missing, supplements):
         else:
             h.scope = h.scope | dict(recipient_id=q["owner_id"], recipient=q["owner"])
             task.outcome = action
+            if delivered:
+                h.scope = h.scope | dict(delivered=delivered)
             if checks:
                 h.scope = h.scope | {"links": [c["link"] for c in checks], "total": len(checks)}
             elif p.decision == "release":
@@ -335,6 +372,7 @@ def respond(a, p, h, q, rates, missing, supplements):
             checks=checks,
             held=held,
             progress=progress_at_return,
+            delivered=delivered,
             deferred_proofs=deferred,
             contact_owner=q["owner"],
             contact_id=q["owner_id"],

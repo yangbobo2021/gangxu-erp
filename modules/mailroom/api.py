@@ -45,7 +45,7 @@ def _parse(raw, internal, rate_mailbox):
     return headers(raw, internal, rate_mailbox)
 
 
-def _permitted_slots(a):
+def _permitted_slots(a, *, self_buy=False):
     # Files in the training inbox are individually authorized by checksum, team and clock.
     if a.team != settings.GX_BATCH_TEAM:
         return
@@ -64,12 +64,14 @@ def _permitted_slots(a):
             continue
         if info["received_at"] > a.at:
             continue
-        if a.role not in (PROCURE if info["category"] == "supplier" else FOLLOW):
+        if not (self_buy and info["category"] == "supplier") and a.role not in (
+            PROCURE if info["category"] == "supplier" else FOLLOW
+        ):
             continue
         yield name, raw, msg, info
 
 
-def available(a):
+def available(a, *, self_buy=False):
     return [
         {
             "name": name,
@@ -77,7 +79,7 @@ def available(a):
             "title": info["subject"],
             "category": info["category"],
         }
-        for name, _, _, info in _permitted_slots(a)
+        for name, _, _, info in _permitted_slots(a, self_buy=self_buy)
     ]
 
 
@@ -219,8 +221,8 @@ def original(a, pk, position):
     return raw, d.filename, d.sha
 
 
-def link(a, p):
-    item = found(next((i for i in _permitted_slots(a) if i[0] == p.filename), None))
+def link(a, p, *, self_buy=False):
+    item = found(next((i for i in _permitted_slots(a, self_buy=self_buy) if i[0] == p.filename), None))
     name, raw, msg, info = item
     sha = digest(raw)
     doc = Document.objects.filter(team_id=a.team, sha=sha).first()
@@ -265,9 +267,12 @@ def link(a, p):
     return Plan("关联离线原件", impact, apply)
 
 
-def unlink(a, p):
+def unlink(a, p, *, self_buy=False):
     relation = found(_visible(a).filter(pk=p.id, active=True).first())
-    allowed(a.role in (PROCURE if relation.document.category == "supplier" else FOLLOW))
+    allowed(
+        (self_buy and relation.document.category == "supplier")
+        or a.role in (PROCURE if relation.document.category == "supplier" else FOLLOW)
+    )
     require(relation.version == p.version)
     before = _record(relation)
 

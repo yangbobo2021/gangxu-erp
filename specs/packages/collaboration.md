@@ -153,7 +153,7 @@
 
 ### collaboration-56
 
-当具名核价协助 [[collaboration-37](#collaboration-37)] 尚在待接或办理时，系统应在比选与定价入口提示本次交回进度，暂停按零散回执存稿，保留没有在办协助的独立定价 [[pricing-1](pricing.md#pricing-1)]。
+当具名核价协助 [[collaboration-37](#collaboration-37)] 尚在待接或办理时，系统应在比选与定价入口提示本次交回进度，暂停按零散回执存稿，仅交整份方案的受托人在本轮核齐后可拟价 [[work-5](work.md#work-5)]，保留没有在办协助的独立定价 [[pricing-1](pricing.md#pricing-1)]。
 
 ### collaboration-57
 

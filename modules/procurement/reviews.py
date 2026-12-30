@@ -125,6 +125,8 @@ def _bound(a, q, drafts, h, draft):
     d = next((x for x in drafts if x["id"] == str(draft) and x["current"]), None)
     if not d or q["holds"] or q["pending_id"] or helpdesk.active(a).filter(inquiry=q["id"]).exists():
         return None
+    if h and h.scope.get("proposal") and h.scope.get("delivered", {}).get("draft") != d["id"]:
+        return None
     check = helpdesk.verified(h, q, d["link"], d["binding"], d["check_version"])
     if not check or check["cost"] != d["cost"]:
         return None

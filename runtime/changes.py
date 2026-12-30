@@ -2,7 +2,7 @@
 """Join the mail and inquiry actions in one local unit of work."""
 
 from core.contracts import Plan, require
-from modules.procurement.api import helpdesk
+from modules.procurement.api import helpdesk, office
 from . import buying
 from modules.inquiry import api as inquiry
 from modules.mailroom import api as mail
@@ -10,7 +10,10 @@ from modules.mailroom import api as mail
 
 def link(a, p):
     q = inquiry.read(a, p.inquiry)
-    plan = mail.link(a, p)
+    grant = office.self_grant(a) if q["owner_id"] == a.id else None
+    plan = mail.link(a, p, self_buy=bool(grant))
+    if grant:
+        plan.impact["self_grant"] = grant
     if plan.impact["category"] == "supplier":
         h = helpdesk.active(a).filter(inquiry=p.inquiry).first()
         if h and h.scope.get("fixed"):
@@ -61,7 +64,12 @@ def link(a, p):
 
 
 def unlink(a, p):
-    plan = mail.unlink(a, p)
+    relation = mail.read(a, p.id)
+    owner = inquiry.read(a, relation["inquiry"])["owner_id"]
+    grant = office.self_grant(a) if owner == a.id else None
+    plan = mail.unlink(a, p, self_buy=bool(grant))
+    if grant:
+        plan.impact["self_grant"] = grant
     ref = plan.impact["inquiry"]
     q = inquiry.read(a, ref)
     h = helpdesk.active(a).filter(inquiry=ref).first()

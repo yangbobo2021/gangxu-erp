@@ -114,3 +114,72 @@ class Method(TestCase):
         act(self.lin, "buy.method", payload | dict(revision=2, choice="stop"))
         self.assertIsNone(preferred())
         self.assertEqual(Event.objects.filter(kind="method").count(), 3)
+
+    def test_reuse_on_next_inquiry_then_allow_one_local_exception(self):
+        from dev.returned import letter
+        from dev.journey import review
+
+        src = models.RateHelp.objects.filter(inquiry=self.uid, job__state="done").first()
+        act(
+            self.lin,
+            "buy.method",
+            dict(
+                id=str(src.pk),
+                version=src.job.version,
+                revision=0,
+                choice="keep",
+                reason="普通空运出口优先请原采购",
+            ),
+        )
+        duty = self.p["su"]
+        stamp = clock("12:10", 24)
+        body = "LC-186，PVG 到 FRA，机场到机场。纸质笔记本，15 箱，毛重 125 kg，体积 1.3 m³，2026-12-29 09:00 货好。直达优先。"
+        act(
+            duty,
+            "intake.import",
+            dict(message=letter("询价 LC-186", body, stamp), received_at=stamp, reason="新一票"),
+        )
+        item = next(d for d in read(duty, "intake") if d["reference"] == "LC-186")
+        doc = item["available"][0]
+        fields = dict(
+            route="PVG-FRA",
+            service="机场到机场",
+            cargo="纸质笔记本",
+            boxes="15",
+            preference="直达优先",
+            gross_kg="125",
+            volume_cbm="1.3",
+            ready_at=clock("09:00", 29).isoformat(),
+        )
+        choices = [
+            dict(field=k, value=v, source="body", mode="manual", document=doc) for k, v in fields.items()
+        ]
+        task = act(
+            duty,
+            "intake.confirm",
+            edit(
+                item,
+                "仅新一票",
+                documents=[doc],
+                to=self.lin.pk,
+                choices=choices,
+                for_pricing=[k for k in fields if k != "preference"],
+            ),
+        )
+        uid = task["object"]
+        act(self.lin, "inquiry.accept", edit(row(self.lin, uid), "已接新票"))
+        link = read(self.lin, "mail", object=uid)[0]["id"]
+        act(self.lin, "party.confirm", dict(inquiry=uid, link=link, reason="确认新票客户与付款人"))
+        review(self.lin, uid, link, ["preference"])
+        with principal(self.lin.user) as a:
+            method = workspace.page(a, dict(inquiry=uid))["method"]
+        self.assertEqual(method["suggested"], self.zhou.pk)
+        order = act(
+            self.lin,
+            "buy.request",
+            edit(row(self.lin, uid), "仅本票例外", to=self.chen.pk, due_at=clock("12:48", 24)),
+        )
+        self.assertEqual(Job.objects.get(pk=order["object"]).pending_id, self.chen.pk)
+        self.assertEqual(models.Method.objects.get().person_id, self.zhou.pk)
+        self.assertEqual(row(self.lin, self.uid), self.quote)
+        self.assertFalse(models.RateHelp.objects.filter(inquiry=uid, job__pending=self.zhou).exists())

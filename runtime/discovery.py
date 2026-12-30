@@ -59,7 +59,16 @@ def fields(a, t):
 def available_to(a, op):
     from django.conf import settings
 
-    if op.name == "buy.request" and settings.GX_WORK_PAUSED:
+    if op.name in {"buy.check", "buy.select"} and a.role == "sales":
+        return bool(procurement.office.self_grant(a))
+    if op.name == "draft.save" and a.role == "buy":
+        return (
+            procurement.office.terms(a).full_price
+            and procurement.office.granted(a, "price_for").filter(pk=a.id).exists()
+        )
+    if op.name == "cover.handle" and a.role == "ops":
+        return procurement.cover.staff(a).filter(pk=a.id).exists()
+    if op.name in {"buy.request", "cover.offer"} and settings.GX_WORK_PAUSED:
         return False
     if op.name == "draft.submit" and not procurement.reviews.accepting():
         return False

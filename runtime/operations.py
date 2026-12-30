@@ -17,7 +17,7 @@ from modules.inquiry import api as inquiry
 from modules.mailroom import api as mail
 from core.contracts import FOLLOW, PROCURE, COST
 from modules.pricing import api as pricing
-from modules.procurement.api import helpdesk, reviews
+from modules.procurement.api import helpdesk, reviews, office, cover
 
 
 class Suspend(Input):
@@ -128,6 +128,9 @@ def execute(a, name, mode, body):
     envelope = (Request if mode == "preview" else Confirmation).model_validate(body)
     payload = action.input.model_validate(envelope.data)
     values = payload.model_dump(mode="json")
+    if name == "buy.respond" and values["draft"] is None and values["draft_version"] is None:
+        values.pop("draft")
+        values.pop("draft_version")
     if name == "buy.request" and values.get("targets") is None:
         values.pop("targets", None)
     if name == "draft.save" and values["opened"] is None:
@@ -186,9 +189,10 @@ class Trail(Input):
 
 def events(a, body):
     req = Trail.model_validate(body)
+    if req.kind == "cover":
+        cover.visible(a, req.object)
+        return access.history(a, req.kind, str(req.object))
     if req.kind == "method":
-        from modules.procurement.api import office
-
         found(office.own(a).filter(pk=req.object).first())
         return access.history(a, req.kind, str(req.object))
     if req.kind == "draft_review":
@@ -237,7 +241,7 @@ def identity(a):
         "name": a.name,
         "at": iso(a.at),
         "members": access.colleagues(a),
-        "sources": mail.available(a),
+        "sources": mail.available(a, self_buy=bool(office.self_grant(a))),
         "decisions": decisions.involved(a),
         "inbox": a.role in inbox.ROLES and mail.mailbox.configured(a),
         "mandate": mandates.personal(a) if a.role in FOLLOW and mail.mailbox.configured(a) else None,

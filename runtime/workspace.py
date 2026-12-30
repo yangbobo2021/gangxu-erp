@@ -7,7 +7,7 @@ from uuid import UUID
 from core import access
 from core.contracts import COST, Input, PROCURE, READ, SELL, iso
 from modules.mailroom.api import mailbox
-from modules.procurement.api import billing, helpdesk, reviews
+from modules.procurement.api import billing, helpdesk, reviews, cover, office
 from . import assistance, buying, cowork, operations, inbox, decisions, tracking
 
 
@@ -60,8 +60,18 @@ def page(a, body):
     }
     if current:
         uid = current["id"]
+        response["cover"] = next(
+            (
+                cover.info(c)
+                for c in cover.open_items(a).filter(inquiry=uid)
+                if a.id in (c.worker_id, c.principal_id)
+            ),
+            None,
+        )
+        if current["owner_id"] == a.id and a.role in SELL:
+            response["standins"] = list(cover.staff(a).values("id", "name"))
         if a.role in COST:
-            response["method"] = buying.procurement.office.suggestions(a, current)
+            response["method"] = office.suggestions(a, current)
             response["requires_review"] = reviews.protected(a, uid)
             assignment = next(decisions.assignments(a, uid), None)
             if assignment:
