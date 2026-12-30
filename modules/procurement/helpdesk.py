@@ -93,7 +93,7 @@ def snapshot(h):
         inquiry=str(h.inquiry),
         basis=h.basis,
         requester_id=h.requester_id,
-        scope={k: v for k, v in h.scope.items() if k not in ("expected", "boundary")},
+        scope={k: v for k, v in h.scope.items() if k not in ("expected", "boundary", "originals")},
         checks=h.checks,
     )
 
@@ -294,7 +294,7 @@ def qualification(a, h):
         )
 
 
-def respond(a, p, h, q, rates, missing, supplements, delivered=None):
+def respond(a, p, h, q, rates, missing, supplements, delivered, originals):
     task = h.job
     require(task.version == p.version and task.state in ("accepted", "offered"))
     before = snapshot(h)
@@ -367,7 +367,7 @@ def respond(a, p, h, q, rates, missing, supplements, delivered=None):
     def apply():
         jobs.set_assignment(task, step)
         if p.decision == "accept":
-            h.scope = h.scope | {"expected": expected, "total": len(expected)}
+            h.scope = h.scope | {"expected": expected, "total": len(expected), "originals": originals}
         else:
             h.scope = h.scope | dict(recipient_id=q["owner_id"], recipient=q["owner"])
             task.outcome = action

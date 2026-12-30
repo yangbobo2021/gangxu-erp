@@ -282,8 +282,14 @@ def respond(a, p):
     h = procurement.helpdesk.one(a, p.id)
     q, docs, party, offers = _estimate(a, h.inquiry)
     pending, supplements = [], []
+    originals = None
     if p.decision in ("accept", "return"):
-        require(h.scope.get("boundary") == mail.approval_revision(a), "批准范围变化，请退回并重新确认。")
+        originals = mail.approval_revision(a, offers_only=True)
+        require(
+            h.scope.get("boundary") == mail.approval_revision(a)
+            or (p.decision == "return" and h.scope.get("originals") == originals),
+            "批准范围变化，请退回并重新确认。",
+        )
     if p.decision == "return":
         # Recheck the buyer's approved originals in the same read used for the action.
         _, pending, supplements = batch(a, q, party, offers, docs)
@@ -293,7 +299,7 @@ def respond(a, p):
     if p.decision == "return" and h.scope.get("proposal") and p.draft and p.draft_version:
         commission = dict(job=str(h.pk), worker=a.id, grant=h.scope["proposal"], version=h.job.version)
         delivered = pricing.delivery(a, p, q, offers, commission)
-    return procurement.helpdesk.respond(a, p, h, q, offers, pending, supplements, delivered)
+    return procurement.helpdesk.respond(a, p, h, q, offers, pending, supplements, delivered, originals)
 
 
 def recall(a, p):

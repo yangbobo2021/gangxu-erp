@@ -121,15 +121,26 @@ def inventory(a, uid):
     return linked
 
 
-def approval_revision(a):
+def approval_revision(a, *, offers_only=False):
     """Opaque office policy version. Never disclose filenames or unlinked supplier data."""
     import json
 
     active = mailbox.configured(a)
+    # A signed return covers the original offers. Optional replies are re-read and
+    # signed separately in its preview. All other checks use the entire grant.
+    replies = set()
+    if offers_only and active:
+        allowed(a.role in PROCURE)
+        for name, raw, _, info in _permitted_slots(a):
+            parent, invalid = thread(raw)
+            if info["category"] == "supplier" and parent and not invalid:
+                replies.add(name)
     grants = sorted(
         (name, sha)
         for name, sha in settings.GX_MAIL_BATCH.items()
-        if name not in settings.GX_HIDDEN and (name in settings.GX_RATE_FILES) == active
+        if name not in settings.GX_HIDDEN
+        and name not in replies
+        and (name in settings.GX_RATE_FILES) == active
     )
     return digest(json.dumps([a.team, active, settings.GX_MR_RATES, grants]).encode())
 
