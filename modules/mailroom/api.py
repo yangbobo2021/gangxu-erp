@@ -209,12 +209,9 @@ def _record(link):
 
 def rows(a, pk):
     require(pk is not None, "请指定一笔询价。")
-    links = (
-        _visible(a)
-        .filter(inquiry=pk, active=True)
-        .prefetch_related(
-            Prefetch("document__parts", queryset=Part.objects.defer("raw").order_by("position"))
-        )
+    visible = _visible(a).filter(inquiry=pk)
+    links = visible.filter(active=True).prefetch_related(
+        Prefetch("document__parts", queryset=Part.objects.defer("raw").order_by("position"))
     )
     links = list(links.order_by("document__received_at", "id"))
     # Each version increments once per link/unlink. Count inactive links as well
@@ -233,7 +230,7 @@ def rows(a, pk):
             notices[link.pk] = "无法从本票原件核实直接回复关系，请核对发件人和本次原话。"
     revisions = Counter()
     if any(link.document.category == "supplier" for link in links):
-        withdrawn = _visible(a).filter(inquiry=pk, active=False, document__category="supplier")
+        withdrawn = visible.filter(active=False, document__category="supplier")
         for relation in [*links, *withdrawn]:
             d = relation.document
             if d.category == "supplier" and (parent := thread(bytes(d.raw))[0]):

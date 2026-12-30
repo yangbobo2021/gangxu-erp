@@ -21,6 +21,7 @@ STATES = {
 }
 
 
+@mailbox.one_read
 def list_work(a, body):
     Input.model_validate(body)
     work = {}

@@ -193,6 +193,7 @@ discovery.validate(discovery.TOPICS, ACTIONS)
 query = discovery.query
 
 
+@mail.mailbox.one_read
 def catalog(a, body):
     Input.model_validate(body)
     return discovery.catalog(a, ACTIONS) | {"skills": assistance.discover(a)}
@@ -249,6 +250,7 @@ def events(a, body):
     return access.history(a, req.kind, str(req.object))
 
 
+@mail.mailbox.one_read
 def identity(a):
     return {
         "id": a.id,

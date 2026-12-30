@@ -27,6 +27,7 @@ def direct_work(a, schedule):
     ]
 
 
+@mailbox.one_read
 def page(a, body):
     req = Load.model_validate(body)
     me = operations.identity(a)
@@ -168,6 +169,7 @@ class Incoming(Input):
     item: UUID | None = None
 
 
+@mailbox.one_read
 def intake(a, body):
     """Read the authorized queue, clocks and selected history under the same office lock."""
     req = Incoming.model_validate(body)
@@ -257,6 +259,7 @@ def intake(a, body):
     return dict(me=me, records=cards, coverage=coverage, item=current, events=events, checks=checks)
 
 
+@mailbox.one_read
 def board(a, body):
     """Return the decision and the current person's editor under one office lock."""
     from core.contracts import allowed, found

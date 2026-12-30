@@ -50,6 +50,36 @@ class Evidence(TestCase):
         cls.lin, cls.buyer = cls.p["lin"], cls.p["zhou"]
         cls.q = row(cls.lin, cls.uid)
 
+    def test_one_profile_per_page_expires_on_return_error_and_switch_of_actor(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from modules.mailroom import api as mail
+        from modules.mailroom.models import Mailbox
+        from runtime import workspace
+
+        box = mail.mailbox
+        with principal(self.lin.user) as a:
+            with CaptureQueriesContext(connection) as reads:
+                first = workspace.page(a, dict(inquiry=self.uid))
+            configs = [s for s in reads if 'FROM "mailroom_mailbox"' in s["sql"]]
+            self.assertEqual(len(configs), 1)
+            self.assertFalse(first["me"]["can_prepare"])
+
+            @box.one_read
+            def nested(actor):
+                self.assertTrue(box.configured(actor))
+                with principal(self.p["b"].user) as outsider:
+                    self.assertFalse(box.configured(outsider))
+                raise ValueError("取消读取")
+
+            with self.assertRaises(ValueError):
+                nested(a)
+            Mailbox.objects.filter(team_id=a.team).update(model=True)
+            self.assertTrue(box.box(a).model)
+            self.assertTrue(operations.identity(a)["can_prepare"])
+            Mailbox.objects.filter(team_id=a.team).update(model=False)
+            self.assertFalse(operations.identity(a)["can_prepare"])
+
     def follow(self, body, packing=False):
         at = clock("12:10", 24)
         act(
