@@ -219,3 +219,69 @@ class Prepare(TestCase):
         with self.assertRaises(Problem):
             self.begin(self.lin, "再查实际成本", key="other")
         self.assertEqual(Run.objects.count(), 1)
+
+    def test_sales_proof_gap_is_specific_and_safe_even_if_model_overstates_result(self):
+        self.grant(self.lin)
+        first = self.begin(self.lin, "给采购写一段话，乙是否已有适用于这票的直飞依据？")
+        port = Fixed(
+            [
+                dict(intent="inspect", codes=["B-29"], sources=["rate.conditions"]),
+                dict(conclusion="verified", citations=["rate.conditions"], focus="B-29"),
+            ]
+        )
+        assistance.work_once(port)
+        assistance.work_once(port)
+        final = self.result(self.lin, first["id"])
+        self.assertEqual(final["state"], "failed")
+        self.assertNotIn("result", final)
+        note = final["checked"][0]
+        self.assertEqual(note["state"], "gap")
+        self.assertIn("B-29", note["summary"])
+        self.assertIn("采购", note["summary"])
+        self.assertNotIn("MR-B-proof", str(final))
+        self.grant(self.lin, False)
+        self.assertNotIn("checked", self.result(self.lin, first["id"]))
+
+    def test_verified_comparison_can_be_explicitly_reused_after_saving_the_chosen_draft(self):
+        from dev.returned import edit, read
+        from dev.journey import row
+        from runtime import operations
+
+        self.grant(self.lin)
+        first = self.begin(self.lin, "比较本次成本和时效，准备一份送选说明")
+        port = Fixed(
+            [
+                dict(intent="inspect", sources=["rate.linked"]),
+                dict(conclusion="verified", citations=["rate.linked"], focus="B-29", alternative="A-71"),
+            ]
+        )
+        assistance.work_once(port)
+        assistance.work_once(port)
+        text = self.result(self.lin, first["id"])["result"]["text"]
+        self.assertIn("73.50", text)
+        self.assertIn("快 2 天", text)
+        rates = read(self.lin, "compare", object=self.uid)
+        link = next(r["link"] for r in rates if r["code"] == "B-29")
+        q = row(self.lin, self.uid)
+        d = act(
+            self.lin,
+            "draft.save",
+            edit(q, "匹配客户偏好", sale="812", valid_before=clock("16:00", 27), link=link),
+        )
+        self.assertEqual(self.result(self.lin, first["id"])["result"]["text"], text)
+        data = edit(
+            q,
+            text,
+            link=link,
+            draft=d["object"],
+            draft_version=d["version"],
+            to=self.buyer.pk,
+            due_at=clock("12:50", 24),
+        )
+        body = dict(data=data, preparation=first["id"])
+        with principal(self.lin.user) as a:
+            preview = operations.execute(a, "draft.submit", "preview", body)
+            rec = operations.execute(
+                a, "draft.submit", "commit", body | dict(key="one-result", ticket=preview["ticket"])
+            )
+        self.assertEqual(self.result(self.lin, first["id"])["landing"]["receipt"], rec["receipt"])

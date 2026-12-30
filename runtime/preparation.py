@@ -118,14 +118,13 @@ def situation(a, uid):
             mail.approval_revision(a),
             [[d["id"], d["version"], d["sha"]] for d in docs],
             rates,
-            drafts,
             helpdesk.snapshot(h) if h else None,
             reviews.snapshot(r) if r else None,
             [bool(t and t.job.due_at <= a.at) for t in (h, r)],
-            desk.revision if desk else 0,
         ]
     )
-    return scope, view, q, method, rates
+    editing = digest([drafts, desk.revision if desk else 0])
+    return scope, view, q, method, rates, editing
 
 
 def group(a, job):
@@ -138,10 +137,10 @@ def group(a, job):
 def start(a, body, *, trigger=None):
     data = Ask.model_validate(body).model_dump(mode="json")
     require(len(data["key"]) <= 100)
-    stamp, *_ = situation(a, data["inquiry"])
+    stamp, *_, editing = situation(a, data["inquiry"])
     if trigger:
         allowed(authorized(a)["person"]["automatic"])
-    cycle = digest([stamp, data["question"], trigger])
+    cycle = digest([stamp, data["question"], trigger, None if trigger else editing])
     request = data | dict(intent="prepare", trigger=trigger)
     pool = queue.mine(a).filter(intent="prepare", inquiry=data["inquiry"])
     # A duplicate on either device refers to the whole preparation, including a stopped or unknown call.
@@ -151,14 +150,16 @@ def start(a, body, *, trigger=None):
     require(
         not pool.filter(state__in=["unknown", "stopping"]).exists(), "上次调用尚未核清，先手工办理。"
     )
-    scope = dict(round=cycle, stamp=stamp, step=0)
+    scope = dict(round=cycle, stamp=stamp, editing=editing, step=0)
     job = queue.enqueue(a, request, cycle, scope)
     return dict(id=str(job.pk), state=job.state, detail=job.detail)
 
 
 def inspect(a, job):
     """Same live check at tool read, egress, return, redisplay and confirmation."""
-    stamp, view, q, method, rates = situation(a, str(job.inquiry))
+    stamp, view, q, method, rates, editing = situation(a, str(job.inquiry))
+    if job.state in {"queued", "running"}:
+        require(editing == job.scope.get("editing"), "你已自行修改，这次准备停止。")
     require(stamp == job.scope["stamp"] and job.role == a.role, "本票或个人工作条件已经变化。")
     if job.request.get("trigger"):
         allowed(authorized(a)["person"]["automatic"])
@@ -189,12 +190,13 @@ def next_step(a, job, direction, q):
     readings = fetch(a, q["id"], direction.sources)
     proof = digest(readings)
     second = job.scope | dict(step=1, sources=direction.sources, proof=proof, codes=direction.codes)
+    second["person"] = direction.person
     require(len(group(a, job)) == 1 and not job.scope["step"])
     queue.enqueue(a, job.request | dict(key="proof-" + job.scope["round"]), digest(second), second)
     queue.finish(job, "ready", "已核对原件或业务记录，正在整理依据。", dict(readings=readings))
 
 
-def conclude(a, job, decision, q, rates):
+def conclude(a, job, decision, q, rates, method):
     results = fetch(a, q["id"], job.scope["sources"])
     by_key = {f["source"]: f for f in results}
     require(sorted(decision.citations) == sorted(by_key))
@@ -211,8 +213,13 @@ def conclude(a, job, decision, q, rates):
     require(focus or not decision.alternative)
     if focus:
         text = facts.explain(focus, decision.alternative, ordered) + text
+    addressee = job.scope.get("person")
+    person = [x for x in (method or {}).get("people", []) if x["name"] == addressee]
+    recipient = person[0] if len(person) == 1 and addressee in job.request["question"] else {}
     return dict(
         kind="evidence",
+        to=recipient.get("id"),
+        person=recipient.get("name"),
         state=state,
         focus=focus,
         alternative=decision.alternative,
@@ -304,7 +311,9 @@ def direction(a, job, p, q, method, rates):
 def accept(a, job, p):
     _, q, method, rates = inspect(a, job)
     result = (
-        conclude(a, job, p, q, rates) if job.scope["step"] else direction(a, job, p, q, method, rates)
+        conclude(a, job, p, q, rates, method)
+        if job.scope["step"]
+        else direction(a, job, p, q, method, rates)
     )
     if result:
         queue.finish(job, "ready", "已准备，待本人核对。未办理正式业务。", result)
@@ -327,6 +336,12 @@ def progress(a, body):
             state="confirmed", detail="本人已确认，可回查办理记录。", landing=tail.landing
         )
     if tail.state not in ("ready", "queued", "running"):
+        if tail.scope["step"] and tail.state in {"failed", "unknown"}:
+            try:
+                _, q, *_ = inspect(a, tail)
+                result["checked"] = fetch(a, q["id"], tail.scope["sources"])
+            except Problem:
+                pass
         return result
     try:
         inspect(a, tail)
@@ -371,9 +386,11 @@ def for_action(a, pk, name, payload):
             and (result["to"] is None or result["to"] == payload.to)
             and sorted(map(str, payload.targets or [])) == sorted(result["targets"])
         )
-    elif result.get("kind") == "evidence" and name in {"buy.respond", "draft.submit"}:
+    elif result.get("kind") == "evidence" and name in {"buy.request", "buy.respond", "draft.submit"}:
         require(payload.reason == result["text"], "说明已经修改，请按本人编辑的内容单独预览。")
-        if name == "buy.respond":
+        if name == "buy.request":
+            require(payload.id == job.inquiry and (not result["to"] or payload.to == result["to"]))
+        elif name == "buy.respond":
             h = helpdesk.one(a, payload.id)
             require(h.inquiry == job.inquiry and payload.decision == "return")
         else:

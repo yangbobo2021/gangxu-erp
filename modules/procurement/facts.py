@@ -3,7 +3,7 @@
 
 from collections import Counter
 from decimal import Decimal
-from core.contracts import COST, PROCURE
+from core.contracts import COST, PROCURE, SALES
 from core.evidence import Finding, Source
 
 
@@ -59,6 +59,37 @@ def comparison(c):
         "仅比较已关联回价，直飞状态未计入待关联证明。",
         dict(items=items),
         tuple(origin(r) for r in c.rates),
+    )
+
+
+def conditions(c):
+    """A sales colleague can ask procurement for proof without learning about their inbox."""
+    rows = [r for r in c.rates if r["eligible"] or r["transfer_pending"]]
+    if not rows or c.q["holds"] or c.q["missing"]:
+        return Finding("unknown", "请对客主责核实本批条件和回价范围后，再请采购核对直飞证明。", {})
+    notes = []
+    missing = []
+    refs = []
+    for row in rows:
+        refs.append(origin(row))
+        refs.extend(
+            dict(link=s["link"], version=s["link_version"], sha=s["sha"])
+            for s in row["transfer_sources"]
+        )
+        if row["transfer"] in {"需要中转", "全程直飞有据"}:
+            notes.append(row["code"] + " " + row["transfer"])
+        else:
+            missing.append(row["code"])
+    if missing:
+        notes.append("、".join(missing) + " 的已关联材料不足以证明直飞")
+        notes.append(
+            f"请采购核实本批 {c.q['boxes']} 箱、{c.q['gross_kg']} kg、{c.q['volume_cbm']} m³ 的直飞依据及适用条件，交回核价结论"
+        )
+    return Finding(
+        "gap" if missing else "verified",
+        "。".join(notes) + "。不能据此承诺舱位。",
+        dict(missing=missing, items=[dict(code=r["code"], transfer=r["transfer"]) for r in rows]),
+        tuple(refs),
     )
 
 
@@ -149,6 +180,13 @@ SOURCES = (
         "核对已关联及获准待关联的供应商补充来信，核对航线、直飞、适用批次和件重尺。",
         PROCURE,
         proof,
+    ),
+    Source(
+        "rate.conditions",
+        "本批直飞依据及交接缺口",
+        "核查直飞和中转要求、适用批次、已关联证明与交给采购查证的要点。无权核实未关联原件。",
+        frozenset({SALES}),
+        conditions,
     ),
     Source("rate.total", "本轮最低总成本", "用独立来源清单核实完整可比范围及并列情况。", COST, minimum),
 )
