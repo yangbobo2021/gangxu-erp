@@ -195,7 +195,7 @@ export function request(s,key,o,values={}){
         ${people.map(m=>h`<option value="${m.id}" ${String(m.id)===values.to?"selected":""}>${m.name}</option>`)}</select></label>
       ${field("交回时间 · 上海","due_at",due,"datetime-local",h`min="${shanghai(Date.parse(s.at)+60000)}" max="${shanghai(end)}"`)}</div>
       <small>最晚可选 ${day(draft.latest_due)}。接手前仍由你负责。${d.due_at?(d.replied_at?'承诺反馈':'首次回复')+'截止 '+day(d.due_at)+'。':''}</small>
-      ${insertOption(s,draft.code)}${reasonField("给选用人的说明",values.reason??"请按本轮核价和客户要求核对 "+draft.code+"，仅在内部选用或说明原因退回。")}`:
+      <div data-insert-draft="${draft.id}" aria-live="polite">${insertOption(s,draft.code)}</div>${reasonField("给选用人的说明",values.reason??"请按本轮核价和客户要求核对 "+draft.code+"，仅在内部选用或说明原因退回。")}`:
       reasonField(text+"原因",values.reason)}
     <footer>${cancel()}<button type="submit" class="primary">预览${text} ${icon("chevron",16)}</button></footer></form>`);
 }

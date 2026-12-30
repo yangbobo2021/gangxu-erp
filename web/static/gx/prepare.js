@@ -73,6 +73,12 @@ function show(p,res){
   if(JSON.stringify(res)!==JSON.stringify(p.s.run)||!box.childElementCount){
     p.s.run=res;
     box.innerHTML=result(p.s,res);
+    // A user can open the handoff before this read returns. Keep their edits intact.
+    const form=$("#handoff-form[data-step=send]"),slot=form&&$("[data-insert-draft]",form);
+    if(slot){
+      const o=p.s.item?.options.find(o=>o.link===form.dataset.link&&o.current?.id===slot.dataset.insertDraft);
+      slot.innerHTML=o&&insertOption(p.s,o.code)||"";
+    }
   }
   if(running(res))p.timer=setTimeout(()=>load(p),950);
 }

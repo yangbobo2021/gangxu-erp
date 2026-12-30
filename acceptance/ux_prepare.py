@@ -74,7 +74,17 @@ class WorkAgent(Browser):
         expect(p.locator("dialog")).not_to_contain_text("本批直飞补证相符")
         expect(p.locator("dialog")).not_to_contain_text("LC-185")
         self.button("关闭")
+        # The assistant can be slower than opening the send form. Never reset a human edit.
+        pending = []
+        p.route("**/api/prepared", lambda route: pending.append(route), times=1)
+        p.reload()
         p.locator('button[data-choice="send"]').click()
+        note = p.get_by_label("给选用人的说明")
+        note.fill("先保留这次手写的判断")
+        self.assertEqual(len(pending), 1)
+        pending[0].continue_()
+        expect(p.get_by_role("button", name="填入助理说明")).to_be_visible()
+        expect(note).to_have_value("先保留这次手写的判断")
         self.button("填入助理说明")
         note = p.get_by_label("给选用人的说明")
         expect(note).to_have_value(re.compile(".*73.50.*"))
