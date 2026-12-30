@@ -99,6 +99,7 @@ ACTIONS = {
     act.name: act
     for act in (
         *inquiry.ACTIONS,
+        mandates.WORK,
         *intake.ACTIONS,
         *inbox.ACTIONS,
         *MAIL,
@@ -246,6 +247,8 @@ def identity(a):
         "inbox": a.role in inbox.ROLES and mail.mailbox.configured(a),
         "mandate": mandates.personal(a) if a.role in FOLLOW and mail.mailbox.configured(a) else None,
         "skills": list(assistance.discover(a)),
+        "prepare": assistance.preparation.authorized(a),
+        "can_prepare": a.role in COST and mail.mailbox.configured(a) and mail.mailbox.box(a).model,
         "actions": [op.name for op in ACTIONS.values() if discovery.available_to(a, op)],
     }
 

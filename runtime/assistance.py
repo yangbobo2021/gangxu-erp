@@ -11,7 +11,7 @@ from pydantic import ValidationError
 
 from core import access, queue
 from core.contracts import READ
-from . import cowork, presentation, work_review
+from . import cowork, presentation, work_review, preparation
 from core.agent import AgentCore, RejectedProposal, Unavailable
 from core.contracts import FOLLOW, Input, Text, Problem, allowed, found, require, iso
 from modules.inquiry import api as inquiry
@@ -97,6 +97,8 @@ def start(a, body):
 
 
 def check(a, job):
+    if job.intent == "prepare":
+        return preparation.check(a, job)
     allowed((a.team, a.id, a.role) == (job.team_id, job.actor_id, job.role))
     basis, skill, data = context(a, job.request, validate=job.state in {"queued", "running"})
     require(job.scope == (basis | {"authority": a.authority}))
@@ -104,6 +106,14 @@ def check(a, job):
 
 
 def describe(a, job):
+    if job.intent == "prepare":
+        return preparation.progress(a, dict(id=str(job.pk))) | dict(
+            intent="prepare",
+            created=iso(job.created),
+            started=iso(job.started),
+            finished=iso(job.finished),
+            invocation=queue.stats(job),
+        )
     info = {
         "id": str(job.id),
         "state": job.state,
@@ -137,7 +147,7 @@ arrive = work_review.arrive
 def activity(a, body):
     Input.model_validate(body)
     records = []
-    for job in queue.mine(a).order_by("-created")[:32]:
+    for job in queue.mine(a).exclude(intent="prepare").order_by("-created")[:32]:
         item = describe(a, job)
         ref = dict(
             inquiry=str(job.inquiry) if job.inquiry else None,
@@ -291,6 +301,9 @@ def work_once(core: AgentCore, transport=None):
             check(a, job)
             queue.proposed(job, proposals.model_dump(mode="json"))
             try:
+                if job.intent == "prepare":
+                    preparation.accept(a, job, proposals)
+                    return True
                 result = (
                     work_review.formulate(a, job, proposals)
                     if job.intent == "work"
