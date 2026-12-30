@@ -239,35 +239,42 @@ function handbackInfo(s,excluded){
     </details>`:null}`;
 }
 
-export function form(s,step){
+export function form(s,step,run){
+  const suggestion=run?.result;
   const request=step==="request", row=s.help.find(open);
-  const choices=s.me.members.filter(m=>m.id!==s.me.id&&["buy","lead"].includes(m.role))
+  const choices=(s.method?.people||s.me.members.filter(m=>m.id!==s.me.id&&["buy","lead"].includes(m.role)))
     .map(m=>[m.id,m.name+" · "+roles[m.role]]);
   const excluded=[...s.candidates.filter(c=>!c.required),...s.rates.filter(r=>!r.eligible&&!r.transfer_pending)];
-  const reason=request?"核对本票可用运价、时效和附加费，按当前依据交回。":
+  const reason=suggestion?.kind==="evidence"||suggestion?.kind==="request"?suggestion.text:request?"核对本票可用运价、时效和附加费，按当前依据交回。":
     step==="accept"?"接手核对本票已有运价，按约定时间交回。":
     step==="return"?handbackReason(s,excluded):"";
   const deadline=s.q.promise_due||s.q.due_at;
   const due=suggestedTime(s.me.at,30,deadline);
-  modal(request?"请同事核价":steps[step],h`<form data-help="${step}" data-uid="${s.q.id}" data-owner="${s.q.owner_id}" data-version="${s.q.version}">
+  modal(request?"请同事核价":steps[step],h`<form data-prepared-by="${run?.id||""}" data-help="${step}" data-uid="${s.q.id}" data-owner="${s.q.owner_id}" data-version="${s.q.version}">
     <p class="hint">${s.q.reference} · 毛重 ${Number(s.q.gross_kg)} kg · 体积 ${Number(s.q.volume_cbm)} m³ · ${s.q.preference}<br>对客主责仍为 ${s.q.owner}。只核对已有运价，不联系供应商。</p>
     ${step==="return"&&s.supplements.some(p=>p.matches)?h`<div class="proof-choice">
       <b>${s.supplements.filter(p=>p.matches).map(p=>p.code).join("、")} · 继续交回将不采用未关联的直飞证明</b>
       <p>可以关闭窗口，先查看并核对证明。若按现有材料交回，请在下方说明原因。交回后销售不能据此承诺直飞。</p>
     </div>`:null}
-    ${request?h`${pick("请谁核价","to",choices)}
+    ${request?h`${pick("请谁核价","to",choices,suggestion?.to||s.method?.suggested)}
+      ${s.rates.some(r=>r.eligible||r.transfer_pending)?h`<fieldset class="target-rates"><legend>本次核价范围</legend>
+        <small>不勾选时核对本票全部适用回价。只核指定几份时请勾选。</small>
+        ${s.rates.filter(r=>r.eligible||r.transfer_pending).map(r=>h`<label class="scope-check">
+          <input type="checkbox" name="target" value="${r.link}" ${suggestion?.targets?.includes(r.link)?"checked":""}> ${r.code} · ${r.supplier}</label>`)}
+        </fieldset>`:null}
       ${field("交回时间（上海时间）","due_at",due,"datetime-local")}<small>可调整。客户期限 ${stamp(deadline,true)} 不变，接手前仍由你负责。</small>`:
       h`<p>${row.requester} 最初提请 · ${stamp(row.due_at,true)} 之前交回给${s.q.owner}</p>`}
     ${!reason?h`<small>请告诉 ${s.q.owner} 还缺什么，方便重新安排核价。</small>`:null}
     ${step==="return"?h`${handbackInfo(s,excluded)}
       <p>给${s.q.owner}的补充说明 · 请确认要分享的排除理由。未关联的原邮件不会随说明转交。</p>`:null}
-    ${reasonInput("办理原因",reason,step==="return")}<footer><button class="primary">预览变化</button></footer>
+    ${reasonInput("办理原因",reason,step==="return"||!!suggestion)}<footer><button class="primary">预览变化</button></footer>
     </form>`);
 }
 export function params(s,f){
   const decision=f.dataset.help;
   const {reason,to,due_at}=Object.fromEntries(new FormData(f));
-  if(decision==="request")return ["buy.request",{id:s.q.id,version:s.q.version,reason,to:Number(to),due_at:due_at+":00+08:00"}];
+  const targets=new FormData(f).getAll("target");
+  if(decision==="request")return ["buy.request",{id:s.q.id,version:s.q.version,reason,to:Number(to),due_at:due_at+":00+08:00",...(targets.length?{targets}:{})}];
   const {id,version}=s.help.find(open);
   return ["buy.respond",{id,version,reason,decision,recipient:Number(f.dataset.owner),contact_version:Number(f.dataset.version)}];
 }

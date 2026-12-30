@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 // All business effects are signed by the existing action preview. This module presents the choice.
+import {insertOption} from "./prepare.js";
 import {replyMargin} from "./coordination.js";
 import {h,field,icon,modal,stamp,shanghai} from "./ui.js";
 
@@ -177,7 +178,7 @@ export function trail(d){
 const replyWords={decline:"拒接",return:"退回",recall:"收回"};
 
 export function request(s,key,o,values={}){
-  const d=s.item,forward=key==="send",draft=o?.current,people=d.reviewers;
+  const d=s.item,forward=key==="send",draft=o?.current,people=draft?.reviewers||d.reviewers;
   const end=forward?Date.parse(draft.latest_due):0;
   if(forward&&!(end>Date.parse(s.at)))throw Error("没有可选的交回时间，请刷新后核对期限。");
   const due=values.due_at||shanghai(Math.min(Date.parse(s.at)+45*60000,end));
@@ -192,7 +193,7 @@ export function request(s,key,o,values={}){
         ${people.map(m=>h`<option value="${m.id}" ${String(m.id)===values.to?"selected":""}>${m.name}</option>`)}</select></label>
       ${field("交回时间 · 上海","due_at",due,"datetime-local",h`min="${shanghai(Date.parse(s.at)+60000)}" max="${shanghai(end)}"`)}</div>
       <small>最晚可选 ${day(draft.latest_due)}。接手前仍由你负责。${d.due_at?(d.replied_at?'承诺反馈':'首次回复')+'截止 '+day(d.due_at)+'。':''}</small>
-      ${reasonField("给选用人的说明",values.reason??"请按本轮核价和客户要求核对 "+draft.code+"，仅在内部选用或说明原因退回。")}`:
+      ${insertOption(s,draft.code)}${reasonField("给选用人的说明",values.reason??"请按本轮核价和客户要求核对 "+draft.code+"，仅在内部选用或说明原因退回。")}`:
       reasonField(text+"原因",values.reason)}
     <footer>${cancel()}<button type="submit" class="primary">预览${text} ${icon("chevron",16)}</button></footer></form>`);
 }
@@ -201,7 +202,10 @@ export function submitRequest(s,form){
   const v=Object.fromEntries(new FormData(form)),key=form.dataset.step,d=s.item;
   const o=d.options.find(x=>x.link===form.dataset.link),x=o?.current;
   if(!v.reason.trim())throw Error("请填写具体说明。");
-  s.revise=()=>request(s,key,o,v);
+  s.revise=()=>{
+    request(s,key,o,v);
+    if(form.dataset.preparedBy)document.querySelector("#handoff-form").dataset.preparedBy=form.dataset.preparedBy;
+  };
   if(key!=="send")return respond(s,key,v.reason.trim());
   const data={id:d.inquiry,version:d.version,link:x.link,draft:x.id,draft_version:x.version,
     to:Number(v.to),due_at:v.due_at+":00+08:00",reason:v.reason.trim()};

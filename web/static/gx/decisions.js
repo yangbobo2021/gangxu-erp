@@ -2,6 +2,7 @@
 // The board presents one decision at a time. Only typed actions can change a business record.
 import {h,$,api,avatar,brand,field,icon,modal,notify,roles,stamp,clearNotice as dismissNotice} from "./ui.js";
 
+import * as prepare from "./prepare.js";
 import {badge} from "./updates.js";
 import {columns} from "./inquiry.js";
 import {returnInfo,customerTiming,returnFacts} from "./coordination.js";
@@ -268,10 +269,16 @@ function render(s){
   $("#app").innerHTML=h`<div class="decision-shell">${heading(s)}
     <main class="decision-work">
     <div data-work-menu aria-live="polite">${navigation(s)}</div>
-    ${d?h`${summary(d)}
+    ${d?h`${summary(d)}${prepare.panel(s)}
       <div class="decision-layout"><div class="decision-main"><span class="watch-warning" role="status" data-wait-error></span><div data-next>${nextStep(s)}</div>${priorInput(s)}${body(s)}<div class="error" role="alert"></div></div>
       ${receipt(s)}</div>`:h`<section class="panel empty"><h2>暂无需要处理的定价事项</h2><a href="/inquiries/">查看客户询价</a></section>`}
     </main></div>`;
+  prepare.mount(s,async run=>{
+    if(run.result.action==="buy.method")return preview(s,"buy.method",run.result.data,"核对我的分工建议",
+      impact=>h`<p>${impact.hit}</p><p>${impact.miss}</p><p>${impact.effect}</p><footer>${action("先不保存","cancel")}${action("确认保存建议","commit","primary")}</footer>`,{preparation:run.id});
+    if(s.dirty||s.editor)return notify("请先保存或取消当前编辑。");
+    window.location.assign("/inquiries/"+s.item.inquiry+"#compare");
+  });
 }
 
 function original(s,id,caption=""){
@@ -461,10 +468,10 @@ async function previewSave(s,f){
     ...values,valid_before:values.valid_before+":00+08:00"};
   await preview(s,"draft.save",data,"确认内部售价",impact=>previewContent(s,impact));
 }
-async function preview(s,name,data,title,view){
-  const p=await api("actions/"+name+"/preview",{data});
+async function preview(s,name,data,title,view,origin=prepare.binding(s,name,data,$("#handoff-form"))){
+  const p=await api("actions/"+name+"/preview",{data,...origin});
   if(s!==app||s.dirty||data.edit_revision&&data.edit_revision!==s.desk.revision)return;
-  s.staged={name,impact:p.impact,body:{key:crypto.randomUUID(),data,ticket:p.ticket}};
+  s.staged={name,impact:p.impact,body:{key:crypto.randomUUID(),data,...origin,ticket:p.ticket}};
   modal(title,view(p.impact));
 }
 

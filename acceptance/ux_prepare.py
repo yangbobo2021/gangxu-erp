@@ -1,0 +1,124 @@
+# SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
+"""Private preparation must be usable in the real form without displacing the person's edits."""
+
+import re
+from django.test import override_settings
+from playwright.sync_api import expect
+
+from core.access import principal
+from core.models import Run, Receipt
+from dev.journey import row
+from dev.returned import edit, read, returned
+from dev.scenario import act, clock
+from runtime import assistance, intake, preparation
+from .browser import Browser
+from .test_work_preparation import Fixed
+
+
+@override_settings(GX_MR_RATES=True)
+class WorkAgent(Browser):
+    def setup_desk(self):
+        uid = returned(self.people)
+        intake.configure("SHA-A", enabled=True, model=True, reason="隔离办公室，虚构内部业务")
+        lin = self.people["lin"]
+        act(
+            lin, "work.delegate", dict(until=clock("14:00", 24), automatic=True, reason="仅核对内部草稿")
+        )
+        return uid
+
+    def test_adopt_verified_difference_or_write_personally_and_check_receipt(self):
+        def start():
+            uid = self.setup_desk()
+            seller = self.people["lin"]
+            with principal(seller.user) as a:
+                first = preparation.start(
+                    a, dict(inquiry=uid, question=preparation.CHECK_BACK, key="compare-now")
+                )
+            port = Fixed(
+                [
+                    dict(intent="inspect", sources=["rate.linked"]),
+                    dict(
+                        conclusion="verified",
+                        citations=["rate.linked"],
+                        focus="B-29",
+                        alternative="A-71",
+                    ),
+                ]
+            )
+            assistance.work_once(port)
+            assistance.work_once(port)
+            link = next(r["link"] for r in read(seller, "compare", object=uid) if r["code"] == "B-29")
+            act(
+                seller,
+                "draft.save",
+                edit(
+                    row(seller, uid), "优先时效", link=link, sale="807", valid_before=clock("16:00", 27)
+                ),
+            )
+            return uid, first
+
+        uid, first = self.db(start)
+        self.login("lin")
+        p = self.p
+        expect(p.locator("[data-prepared]")).to_contain_text("73.50")
+        p.locator('button[data-choice="send"]').click()
+        self.button("填入助理说明")
+        note = p.get_by_label("给选用人的说明")
+        expect(note).to_have_value(re.compile(".*73.50.*"))
+        text = note.input_value()
+        note.fill("核实后我有自己的处理意见")
+        self.button("预览送选")
+        expect(p.locator("dialog")).to_contain_text("自己的处理意见")
+        self.assertFalse(self.db(lambda: Receipt.objects.filter(action="draft.submit").exists()))
+        p.locator("dialog [data-choice=revise]").click()
+        expect(note).to_have_value("核实后我有自己的处理意见")
+        note.fill(text)
+        self.button("预览送选")
+        self.button("确认送选")
+        expect(p.locator("dialog")).not_to_be_visible()
+
+        def proof():
+            return (
+                Run.objects.filter(
+                    scope__round=Run.objects.get(pk=first["id"]).scope["round"], scope__step=1
+                )
+                .get()
+                .landing
+            )
+
+        landing = self.db(proof)
+        self.assertEqual(landing["action"], "draft.submit")
+        self.assertEqual(
+            self.db(lambda: Receipt.objects.get(action="draft.submit").result["receipt"]),
+            landing["receipt"],
+        )
+        expect(p.locator("[data-prepared]")).to_contain_text(landing["receipt"][:8])
+        self.shot("bound-handoff")
+
+    def test_inquiry_page_filters_stops_and_revokes_without_sharing(self):
+        uid = self.db(self.setup_desk)
+        p = self.p
+        p.set_viewport_size(dict(width=390, height=844))
+        self.login("lin")
+        p.goto(self.live_server_url + f"/inquiries/{uid}#compare")
+        field = p.get_by_label("让助理帮我准备")
+        field.fill("只看乙")
+        self.button("开始准备")
+        expect(p.locator("[data-prepared]")).to_contain_text("接管")
+        self.db(lambda: assistance.work_once(Fixed([dict(intent="filter", codes=["B-29"])])))
+        self.button("应用筛选")
+        expect(p.locator(".offer[data-act=rate]")).to_have_count(1)
+        expect(p.locator(".offer[data-act=rate]")).to_contain_text("B-29")
+        self.shot("filter-only")
+        field.fill("先核实交接的条件")
+        self.button("开始准备")
+        self.button("停止并接管")
+        expect(p.locator("[data-prepared]")).to_contain_text("停止")
+        self.button("委托设置")
+        self.button("撤回内部准备委托")
+        self.button("确认撤回")
+        expect(field).not_to_be_visible()
+        self.assertEqual(
+            self.db(lambda: Run.objects.filter(intent="prepare", state="stopped").count()), 1
+        )
+        self.assertFalse(self.db(lambda: Receipt.objects.filter(action="draft.submit").exists()))

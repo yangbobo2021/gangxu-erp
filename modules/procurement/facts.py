@@ -158,6 +158,15 @@ def explain(focus, alternative, readings):
             focus in by_route and (not alternative or alternative != focus and alternative in by_route)
         )
         return ""  # Conditions already describe each route and the exact gap.
+    originals = {
+        item["code"] for r in readings if r["source"] == "rate.original" for item in r["value"]["items"]
+    }
+    if originals and focus in originals and not comparing <= cost_ready:
+        if not alternative:
+            return ""
+        actual, other = one(focus), one(alternative)
+        require(focus != alternative and actual["eligible"] and other["eligible"])
+        return f"对照 {alternative}，该回价{other['transfer']}。费用仍需核价。"
     if not supporting:
         require(not alternative)
         return ""

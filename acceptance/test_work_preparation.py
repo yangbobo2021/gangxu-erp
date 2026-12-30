@@ -300,3 +300,18 @@ class Prepare(TestCase):
         self.assertNotIn("USD", facts.explain("X2", "X1", evidence))
         with self.assertRaises(Problem):
             facts.explain("X2", "X3", evidence)
+
+    def test_original_and_linked_offer_can_explain_unchecked_terms_without_cost(self):
+        from modules.procurement.api import facts
+
+        transit = dict(code="W", checked=False, eligible=True, transfer="需要中转")
+        other = transit | dict(code="S", transfer="缺直飞证明")
+        evidence = [
+            dict(source="rate.linked", value=dict(items=[transit, other])),
+            dict(source="rate.original", value=dict(items=[dict(code="S", matches=False)])),
+        ]
+        answer = facts.explain("S", "W", evidence)
+        self.assertIn("需要中转", answer)
+        self.assertNotIn("USD", answer)
+        with self.assertRaises(Problem):
+            facts.explain("S", "X", evidence)

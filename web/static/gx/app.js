@@ -7,6 +7,7 @@ import {evidence,evidenceForm,revealLetter} from "./evidence.js";
 import {locate,requestExtraction} from "./extract.js";
 import {reviewForm,reviewData,markAll} from "./verify.js";
 import {compare,standard,shown,buyForm,weightNote} from "./comparison.js";
+import * as prepare from "./prepare.js";
 import * as updates from "./updates.js";
 import * as desk from "./desk.js";
 import * as cooperation from "./coordination.js";
@@ -79,7 +80,7 @@ function page(){
       ${button(source?"查看可用原件":"查看可用稿件","tab","primary",s.tab)}</section>`;
   }
   const content=s.tab==="drafts"?pricing.drafts(s):s.tab==="compare"?h`${cooperation.handoff(s)}${compare(s,s.compare)}`:s.tab==="sources"?evidence(s):s.tab==="history"?h`${reviewHistory(s)}<section class="panel space"><h2>变更记录</h2>${historyItems(s.events,true,s.docs)}</section>`:overview(s);
-  return h`${header(s,sections())}${desk.writing(s)}${content}`;
+  return h`${header(s,sections())}${prepare.panel(s)}${desk.writing(s)}${content}`;
 }
 function render(){
   work.close();
@@ -96,6 +97,7 @@ function render(){
     ${work.launcher(s)}${desk.launcher(s)}<button class="icon-button" type="button" data-act="refresh" aria-label="刷新">${icon("sync")}</button></div></div>
     <main id="work" data-inquiry="${q?.id}" data-version="${q?.version}">${me.inbox?h`<a class="in-link" href="/inbox/${q&&s.intake_id?s.intake_id:""}">${icon("back",15)} ${q&&s.intake_id?"查看收件与人工核对":"返回主动收件"}</a>`:null}<div data-live-tasks aria-live="polite">${invitations()}</div><span data-live-note role="status"></span>${page()}</main></div></div>`;
   desk.tray(s);
+  prepare.mount(s,usePreparation);
   if(s.tab==="sources")revealLetter();
   clearTimeout(follow);
   if(s.tasks||(me.role==="duty"&&q&&s.intake_id))follow=setTimeout(watch,3200);
@@ -114,7 +116,7 @@ async function watch(){
   const token=epoch,root=$("[data-live-tasks]");
   const active=()=>root?.isConnected&&epoch===token;
   const idle=()=>!document.hidden&&!$("#sheet[open]")&&!work.open()&&!s.dirty&&!s.unsent&&
-    !$(".writing,main details[open]")&&!document.activeElement?.closest("input,textarea,select");
+    !s.question?.text&&!$(".writing,main details[open]")&&!document.activeElement?.closest("input,textarea,select");
   try{
     if(!active()||document.hidden)return;
     const data=await api("page",s.q?{inquiry:s.q.id}:{});
@@ -307,12 +309,31 @@ function impactDetails(name,impact){
       <pre class="wrap quotation-preview">${impact.customer_text}</pre>`:null}
     ${records.length?h`<details class="review-record"><summary>查看原件标识与版本</summary>${facts(records)}</details>`:null}`;
 }
-async function preview(name,data,back=null){
-  const p=await api("actions/"+name+"/preview",{data});
-  staged={name,body:{key:crypto.randomUUID(),data,ticket:p.ticket},impact:p.impact,back};
+async function usePreparation(run){
+  const result=run.result;
+  if(result.kind==="filter"){
+    if(s.dirty||s.unsent)return notify("请先同步本人的修改。");
+    const selected=s.rates.filter(r=>result.links.includes(r.link));
+    if(selected.length!==result.links.length)return notify("回价已变，刷新后重新核对。");
+    s.compare={...standard,temporary:true,title:"按你的要求查看",members:selected.map(r=>r.code)};
+    s.tab="compare";s.rate=selected[0].link;s.viewChanged=true;
+    history.replaceState({},"","/inquiries/"+s.q.id+"#compare");
+    render();
+    const visible=Array.from(document.querySelectorAll(".offer[data-act=rate]")).map(b=>b.dataset.id);
+    if(visible.length!==selected.length||visible.some(v=>!result.links.includes(v)))return notify("未能验证筛选结果，请还原标准比选。");
+    $(".compare")?.scrollIntoView({block:"nearest"});
+    return notify("已筛选 "+selected.map(r=>r.code).join("、")+"，未限制核价范围。");
+  }
+  if(result.action==="buy.method")return preview(result.action,result.data,null,{preparation:run.id});
+  return onClick.help(s.can_request?"request":"return",null,run);
+}
+
+async function preview(name,data,back=null,origin=prepare.binding(s,name,data,back)){
+  const p=await api("actions/"+name+"/preview",{data,...origin});
+  staged={name,body:{key:crypto.randomUUID(),data,...origin,ticket:p.ticket},impact:p.impact,back};
   modal("核对 · "+p.title,h`<p class="hint">${p.rule}</p>
     ${name==="mail.link"?cooperation.proofPreview(s,data.filename):null}
-    ${["buy.request","buy.respond"].includes(name)?cooperation.preview(p,s):impactDetails(name,p.impact)}
+    ${["buy.request","buy.respond"].includes(name)?cooperation.preview(p,s):name==="buy.method"?h`<p>${p.impact.hit}</p><p>${p.impact.miss}</p><p>${p.impact.effect}</p>`:impactDetails(name,p.impact)}
     ${data.reason?h`<p>办理原因 · ${data.reason}</p>`:null}
     <footer>${button("返回修改","amend")}${button("确认办理","commit","primary","","check")}</footer>`);
 }
@@ -396,7 +417,7 @@ const onClick={
     render();
     $('[data-panel="costs"]')?.scrollIntoView({block:"center"});
   },
-  help:async step=>{
+  help:async (step,_,run)=>{
     const owner=s.me.id, uid=s.q.id, item=s.help[0], page=epoch;
     const data=await api("page",{inquiry:uid});
     if(page!==epoch||s.me?.id!==owner||s.q?.id!==uid)return;
@@ -406,7 +427,7 @@ const onClick={
       return notify("本票已有变化，请核对最新接收人和依据后再办理。");
     }
     if(step!=="request"&&!item)return;
-    cooperation.form(s,step);
+    cooperation.form(s,step,run);
   },chain:id=>cooperation.trace(s,id),
   "see-draft":id=>{if($("#sheet").open)$("#sheet").close();return go(s.q.id,"drafts",false,id);},
   proof:id=>{$("#sheet").close();return onClick["source-go"](id);},
