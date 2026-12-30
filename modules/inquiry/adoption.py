@@ -32,6 +32,34 @@ class Confirm(Edit):
     for_pricing: list[review.Key] = Field(default_factory=list, max_length=7)
 
 
+class Unchanged(Edit):
+    document: UUID
+
+
+def chaser(doc, current):
+    """A narrow exclusion check. An operator must still attest the complete text."""
+    if (
+        not doc.get("intact")
+        or doc["sealed"]
+        or doc["status"] != "pending"
+        or doc["parts"]
+        or not doc["excerpt"]
+        or alerts(doc)
+        or "amend" not in doc.get("party", {}).get("roles", [])
+    ):
+        return False
+    body = {"body": doc["excerpt"], "subject": doc["subject"]}
+    policy = instructions.instructions(body)
+    candidates = options(doc)
+    return (
+        instructions.scope(current["reference"], body) == "active"
+        and not any(policy.values())
+        and not candidates
+        and not review.changes_transfer(body, candidates)
+        and not review.unresolved(body, candidates)
+    )
+
+
 class Reconcile(Edit):
     document: UUID
     duplicate: StrictBool

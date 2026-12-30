@@ -83,6 +83,44 @@ def available(a, *, self_buy=False):
     ]
 
 
+def inventory(a, uid):
+    """A closed training batch. Directory, office permit and live original links must agree."""
+    allowed(a.role in COST)
+    if not (a.team == settings.GX_BATCH_TEAM and mailbox.configured(a) and settings.GX_MR_RATES):
+        return None
+    files = settings.GX_RATE_FILES
+    if (
+        not files
+        or files & set(settings.GX_HIDDEN)
+        or {p.name for p in settings.GX_SOURCE_DIR.glob("MR-*.eml")} != set(files)
+    ):
+        return None
+    required = set()
+    for name in files:
+        try:
+            raw = (settings.GX_SOURCE_DIR / name).read_bytes()
+        except OSError:
+            return None
+        sha = digest(raw)
+        if settings.GX_MAIL_BATCH.get(name) != sha:
+            return None
+        _, info = _parse(raw, settings.GX_DOMAIN, settings.GX_BUY_MAILBOX)
+        parent, inconsistent = thread(raw)
+        if info["category"] != "supplier" or info["received_at"] > a.at or inconsistent:
+            return None
+        if not parent:
+            if sha in required:
+                return None
+            required.add(sha)
+    linked = [
+        (link.document.sha, str(link.pk), link.version)
+        for link in _visible(a).filter(inquiry=uid, active=True, document__sha__in=required)
+    ]
+    if Counter(k for k, *_ in linked) != Counter(required):
+        return None
+    return linked
+
+
 def approval_revision(a):
     """Opaque office policy version. Never disclose filenames or unlinked supplier data."""
     import json

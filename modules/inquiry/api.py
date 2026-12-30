@@ -490,6 +490,9 @@ def pause_for_mail(a, q, document, text, arrived):
         link=document,
         source=document,
         filename="待核补件",
+        prior_basis=q.basis,
+        owner_id=q.owner_id,
+        paused_version=q.version + 1,
         intake=True,
         at=iso(a.at),
         received_at=iso(arrived),
@@ -501,6 +504,22 @@ def pause_for_mail(a, q, document, text, arrived):
     return _update(
         q, "收到可能影响当前依据的补件", document, holds=[*q.holds, issue], basis=q.basis + 1
     )()
+
+
+def lift(a, q, document, reason):
+    """A reversible hold can restore only its own unchanged professional basis."""
+    allowed(a.id == q.owner_id)
+    hold = q.holds[0] if len(q.holds) == 1 else {}
+    require(
+        not q.pending_id
+        and hold.get("intake")
+        and hold["link"] == document
+        and hold.get("paused_version") == q.version
+        and hold.get("owner_id") == a.id
+        and hold.get("prior_basis") == q.basis - 1,
+        "还有别的变化或待核来件，请逐项核实。",
+    )
+    return _update(q, reason, document, holds=[], basis=hold["prior_basis"])
 
 
 def revise_received(a, pk, values, documents, reason):

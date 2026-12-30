@@ -3,12 +3,13 @@
 
 from typing import Any
 from uuid import UUID
+from pydantic import Field
 
 from core.contracts import Input, allowed, iso, require
 from modules.inquiry import api as inquiry
 from modules.mailroom import api as mail
 from modules.parties import api as parties
-from . import buying, readmodels, inbox, tracking, decisions
+from . import buying, readmodels, inbox, tracking, decisions, sources
 from modules.procurement import api as procurement
 from modules.pricing import api as pricing
 
@@ -16,6 +17,7 @@ TOPICS = {
     t.name: t
     for t in (
         inquiry.TOPIC,
+        sources.TOPIC,
         tracking.TOPIC,
         decisions.TOPIC,
         inbox.TOPIC,
@@ -108,6 +110,7 @@ def catalog(a, actions):
         "team": a.team,
         "actions": available,
         "topics": topics,
+        "sources": sources.catalog(a),
         "enabled": True,
         "availability": "仅表示当前有权发现，实际可办性由对象预览和最终执行复核。",
     }
@@ -119,6 +122,7 @@ class Lookup(Input):
     fields: list[str] | None = None
     where: dict[str, Any] = {}
     group: str | None = None
+    limit: int | None = Field(default=None, strict=True, ge=1, le=200)
 
 
 def quote_snapshot(a, uid, prices):
@@ -151,6 +155,10 @@ def _query(a, request, source=None):
     if request.group is not None:
         keys.add(request.group)
     allowed(keys <= set(permitted))
+    if source is None and t.name == "evidence" and "source" in request.where:
+        key = request.where["source"]
+        require(isinstance(key, str) and key)
+        source = sources.rows(a, request.object, key)
     rows = t.rows(a, request.object) if source is None else source
     result = []
     groups = {}
@@ -171,10 +179,11 @@ def _query(a, request, source=None):
         "topic": t.name,
         "team": a.team,
         "at": iso(a.at),
-        "rows": result,
+        "rows": result[: request.limit],
         "total": len(result),
         "conditions": request.model_dump(mode="json"),
-        "complete": True,
+        "complete": request.limit is None or len(result) <= request.limit,
+        "extent": "总数按本人可见范围计算。返回记录是否截取，和业务证明是否完整、是否交齐分别核对。",
         "missing": missing,
         "groups": [{"value": k, "count": v} for k, v in groups.items()],
         "meaning": t.meaning,
