@@ -138,6 +138,8 @@ function assignment(s,r,actions){
   const question=offered?(mine?"接手这次核价吗？":"等待"+r.pending+"接手核价"):
     !mine?"等待"+r.owner+"核对运价":ready?s.supplements.some(p=>p.matches)?"费用已核，还要核对直飞证明吗？":"成本都核实了吗，可以交回吗？":"哪些运价能用于这票货？";
   const pricing=!!r.scope.proposal;
+  const write=pricing&&ready&&mine&&!offered&&!s.commissioned.length&&s.me.actions.includes("draft.save");
+  const costs=write?s.rates.filter(x=>x.checked&&x.eligible&&s.coverage.permitted.includes(x.link)):[];
   const note=pricing?(mine?(offered?"接手后须核齐成本，并交一份有效的内部售价稿。":"核齐成本后在下方选定一家，起草受托售价。交回后由"+q.owner+"安排选用。"):"本次须交回核价和一份内部售价，客户仍由"+q.owner+"负责。"):!mine?"接手、核实、交回分别记录。交回后销售才能按本轮结果定价。":
     offered?"接手后逐份核对已有运价、费用和时效，再交回给"+q.owner+"。不联系供应商，也不接管客户。":
     ready?"请核对每份成本和排除原因。交回后由"+q.owner+"决定售价。":
@@ -148,6 +150,7 @@ function assignment(s,r,actions){
     <h2>${question}</h2><p>${q.reference} · ${q.cargo} · ${q.boxes} 箱 · ${Number(q.gross_kg)} kg · ${Number(q.volume_cbm)} m³ · ${q.preference}</p>
     ${prior&&Number(prior)!==Number(q.gross_kg)?h`<p class="change-reason">上次交回按毛重 ${Number(prior)} kg。现为 ${Number(q.gross_kg)} kg，${ready?"本轮费用已经重核，尚未交回。":"按当前重量核对费用和直飞依据。"}</p>`:null}
     <p>${note}</p>
+    ${costs.map(x=>button("去 "+x.code+" 成本明细起草售价","inspect-rate","",x.link,"chevron"))}
     ${mine&&!offered?s.candidates.some(c=>c.required)?button("定位待关联回价","rate-jump","text","link","chevron"):
       ready&&actions.includes("return")?button("定位交回按钮","rate-jump","text","return","chevron"):null:null}
     <p class="rate-deadlines"><b class="${late?"late":""}">${late?"核价已到期 · ":"核价交回 "}${stamp(r.due_at,true)}</b>

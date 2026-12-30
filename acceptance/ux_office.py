@@ -57,6 +57,11 @@ class Office(Browser):
         p.goto(self.live_server_url + f"/inquiries/{uid}#compare")
         expect(p.locator(".handoff")).to_contain_text("内部售价")
         expect(p.locator("[data-act=help][data-id=return]")).to_have_count(0)
+        jump = p.get_by_role("button", name="去 A-71 成本明细起草售价")
+        expect(jump).to_be_visible()
+        jump.press("Enter")
+        expect(p.locator('[data-panel=costs][data-code="A-71"] [data-act=draft-open]')).to_be_focused()
+        expect(p.locator("dialog")).not_to_be_visible()
         self.draft("起草受托售价")
         self.button("带回核价与售价")
         self.button("交回核价结果")
@@ -100,6 +105,9 @@ class Office(Browser):
         self.assertEqual(self.db(lambda: Selection.objects.count()), 1)
         self.assertFalse(self.db(lambda: RateHelp.objects.exists()))
         self.shot("self-selection")
+        self.button("待办与进度")
+        expect(p.locator("dialog .my-list")).to_contain_text("林悦")
+        expect(p.locator("dialog .my-list")).not_to_contain_text("有指定稿等你接手")
 
     @override_settings(GX_MR_RATES=True)
     def test_under_threshold_only_lists_supervisor(self):
@@ -137,7 +145,10 @@ class Office(Browser):
         lead = self.new_page(390, 844)
         self.login("chen", lead)
         if not lead.get_by_role("button", name="接手选稿").count():
+            if lead.locator("#arrival [data-later]").count():
+                lead.locator("#arrival [data-later]").click()
             lead.get_by_role("button", name="待办与进度").click()
+            expect(lead.locator("dialog")).to_contain_text("请你接手选稿，林悦仍跟进客户")
             lead.locator("dialog a").filter(has_text="LC-184").first.click()
         expect(lead.locator(".summary-draft")).to_contain_text(alert)
         self.button("接手选稿", lead)

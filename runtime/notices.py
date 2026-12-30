@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 """Rebuild one personal status per item. Polls never write or dispatch work."""
 
-from core.contracts import Input, COST, FOLLOW, OPS, iso
+from core.contracts import Input, COST, FOLLOW, OPS, LEAD, iso
 from modules.mailroom.api import mailbox
 from modules.procurement.api import cover, helpdesk
 from modules.inquiry import api as inquiry
@@ -55,6 +55,8 @@ def list_work(a, body):
             if phase in ("offered", "accepted"):
                 if phase == "accepted":
                     who = r["reviewer"]
+                if a.role == LEAD and not item["seller"] and phase == "offered":
+                    title = f"请你接手选稿，{who}仍跟进客户"
                 if item["seller"]:
                     status, title = (
                         "waiting",

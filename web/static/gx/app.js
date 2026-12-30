@@ -252,7 +252,7 @@ function readable(value){
   return String(value);
 }
 // The signed preview remains intact. Show business consequences before lookup keys.
-const lookupKeys=new Set(["id","inquiry","sha","binding","document","link","requirement",
+const lookupKeys=new Set(["jobs","waiting_help","draft_reviews","id","inquiry","sha","binding","document","link","requirement",
   "help","version","agreement","reply_revision","prior_version","message_id"]);
 const purposes={
   "party.confirm":"请对照发件邮箱、联系人授权和有效付款依据。只确认联系人权限和付款方，付款条件另核。不会收款或回复客户。",
@@ -420,7 +420,9 @@ const onClick={
     s.rate=link;
     if(!shown(s,s.compare).some(r=>r.link===link))s.compare={...standard};
     render();
-    $('[data-panel="costs"]')?.scrollIntoView({block:"center"});
+    const panel=$('[data-panel="costs"]');
+    panel?.querySelector('[data-act="draft-open"]')?.focus({preventScroll:true});
+    panel?.scrollIntoView({block:"center"});
   },
   office:name=>office.form(s,name),
   help:async (step,_,run)=>{

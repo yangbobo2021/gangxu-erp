@@ -4,6 +4,7 @@ import {returnInfo,staleHelp,customerTiming} from "./coordination.js";
 
 export const transferLabel=policy=>({clarify:"中转限制待客户澄清",prefer_direct:"直达优先，中转仅作备选",no_transfer:"全程禁止中转"})[policy]||"中转条件待核";
 export const columns = {
+  follow_up:"整票交接后谁来跟进",jobs:"收件工作版本",waiting_help:"核价委托版本",draft_reviews:"送选版本",
   clarification:"待客户澄清",excerpt:"本次原话",transfer:"中转核对",transfer_sources:"补证依据",verdict:"判断",reply_revision:"补证修订",requirement:"客户要求依据",
   customer:"客户",link:"依据关联",link_version:"原件版本",agreement:"约定版本",party_version:"核实版",payer:"付款人",scope:"适用范围",until:"有效截止",roles:"授权范围",issues:"待核项",
   checks:"核实记录",missing:"未核要求",accept:"采信",reject:"拒绝",before:"原值",patch:"更正",resolution:"核实依据",response_minutes:"耗时（分钟）",replied_at:"实质回复",promise_due:"下次反馈",reply_link:"回复原件",

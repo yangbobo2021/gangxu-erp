@@ -171,13 +171,8 @@ def execute(a, name, mode, body):
                 + reviews.for_owner(a, after["id"], after["owner_id"], payload.reason)
             )
 
-        assisting = {
-            str(h.pk): h.job.version
-            for h in helpdesk.active(a).filter(inquiry=payload.id, job__state="offered")
-        }
-        active = {str(r.job_id): r.job.version for r in reviews.active(a).filter(inquiry=payload.id)}
-        impact = hand.impact | ({"waiting_help": assisting} if assisting else {})
-        plan = Plan(hand.title, impact | ({"draft_reviews": active} if active else {}), move)
+        impact = _follow_up(a, name, payload, hand.impact)
+        plan = Plan(hand.title, impact, move)
     if name == "inquiry.register" and mail.mailbox.configured(a):
         intake.check_manual(a, payload)
     if mode == "preview":
@@ -187,6 +182,42 @@ def execute(a, name, mode, body):
         assistance.preparation.applied(a, proposal, result)
     assistance.preparation.react(a, result)
     return result
+
+
+def _follow_up(a, name, payload, impact):
+    """Bind both outstanding invitations and work already taken to this confirmation."""
+    work = list(helpdesk.active(a).filter(inquiry=payload.id))
+    selecting = list(reviews.active(a).filter(inquiry=payload.id))
+    if not work and not selecting:
+        return impact
+    owner = impact["owner"]
+    next_owner = impact.get("pending") or impact["next_owner"]
+    offering = name == "inquiry.assign"
+    declining = name == "inquiry.decline"
+    incoming = payload.to if offering else a.id
+    if declining:
+        note = f"只退回整票邀请。{owner}继续跟进客户和在途工作。"
+    else:
+        note = f"只邀请{next_owner}接手整票，接手前由{owner}负责。" if offering else ""
+        note += f"接手后由{next_owner}跟进客户和在途工作。"
+    if work:
+        impact = impact | {"waiting_help": {str(h.pk): h.job.version for h in work}}
+        for h in work:
+            job = h.job
+            if job.state == "offered":
+                if not declining and job.pending_id == incoming:
+                    note += f"接手整票后撤回给{next_owner}本人的核价邀请，需重新安排核价。"
+                    continue
+                note += f"{job.pending.name}还未接手核价，原邀请保留。"
+            else:
+                note += f"{job.owner.name}已接手核价。"
+            due = iso(job.due_at)[:16].replace("T", " ")
+            note += f"核价期限仍为 {due}（上海），"
+            note += ("整票接手后" if not declining else "") + f"交回给{next_owner}。"
+    if selecting:
+        impact = impact | {"draft_reviews": {str(r.job_id): r.job.version for r in selecting}}
+        note += "原送选不变。" if declining else f"整票接手后原送选退回给{next_owner}重新核对。"
+    return impact | {"follow_up": note}
 
 
 discovery.validate(discovery.TOPICS, ACTIONS)

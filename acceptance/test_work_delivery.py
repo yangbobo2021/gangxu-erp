@@ -85,6 +85,35 @@ class Delegation(TestCase):
         self.assertEqual(RateCheck.objects.count(), 1)
         self.request()
 
+    def test_contact_transfer_discloses_invitation_and_rechecks_work_in_progress(self):
+        self.request()
+        manager = self.people["chen"]
+        assign = edit(self.quote, "转客户", to=manager.pk)
+        with principal(self.lin.user) as a:
+            note = execute(a, "inquiry.assign", "preview", dict(data=assign))["impact"]["follow_up"]
+        for phrase in ("林悦", "周明", "陈岚", "11:56", "未接手"):
+            self.assertIn(phrase, note)
+        act(self.lin, "inquiry.assign", assign)
+        take = edit(row(manager, self.uid), "接手本票")
+        with principal(manager.user) as a:
+            prior = execute(a, "inquiry.accept", "preview", dict(data=take))
+        self.respond("accept")
+        with principal(manager.user) as a:
+            with self.assertRaises(Problem):
+                execute(
+                    a, "inquiry.accept", "commit", dict(data=take, ticket=prior["ticket"], key="old")
+                )
+            latest = execute(a, "inquiry.accept", "preview", dict(data=take))["impact"]["follow_up"]
+            self.assertIn("周明已接手", latest)
+            self.assertIn("交回给陈岚", latest)
+            self.assertIn("11:56", latest)
+            decline = execute(a, "inquiry.decline", "preview", dict(data=take))["impact"]["follow_up"]
+            self.assertIn("交回给林悦", decline)
+        self.assertEqual(row(self.lin, self.uid)["owner_id"], self.lin.pk)
+        act(manager, "inquiry.accept", take)
+        self.assertEqual(Job.objects.get(pk=self.job).owner, self.buyer)
+        self.assertEqual(row(self.lin, self.other), self.original)
+
     def test_scope_expires_and_a_different_person_can_receive_return_after_shift(self):
         self.request()
         self.respond("accept")
