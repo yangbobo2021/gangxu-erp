@@ -7,6 +7,11 @@
 .prep-head input{background:white;flex:1;min-width:min(100%,150px);padding:9px 12px;font-size:14px}
 .prep-head button,.prep-links button{font-size:13px;min-height:34px}
 .prep-head form button{background:#185e50;color:white}
+/* A late read never moves the next business control. The reader can expand the record. */
+.prep-space{block-size:7em;overflow:auto;scrollbar-gutter:stable}
+.prep-space:has(details[open]){block-size:auto}
+.prep-empty{color:#49645f;margin:12px 0}
+@media(max-width:860px){.prep-space{block-size:10.5em}}
 .prep-result p{margin:7px 0 4px;line-height:1.65}
 .prep-result small,.prep-links summary{color:#49645f;font-size:13px}
 .prep-links details{margin-left:auto;max-width:100%}

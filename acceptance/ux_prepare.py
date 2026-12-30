@@ -183,6 +183,8 @@ class WorkAgent(Browser):
         expect(why).to_have_value("先核实是否接受中转，不送选。")
         expect(p.get_by_role("button", name="预览保存")).not_to_be_visible()
         expect(p.locator("[data-estimate]")).to_be_empty()
+        expect(p.locator("[data-estimate]")).not_to_be_visible()
+        expect(p.locator("[data-synced]")).to_contain_text("同步状态未确认，请保留本页")
         self.assertFalse(self.db(lambda: Receipt.objects.filter(action="draft.submit").exists()))
         self.shot("local-change-on-hold")
 
@@ -292,3 +294,42 @@ class WorkAgent(Browser):
             self.db(lambda: Run.objects.filter(intent="prepare", state="stopped").count()), 1
         )
         self.assertFalse(self.db(lambda: Receipt.objects.filter(action="draft.submit").exists()))
+
+    def test_late_answer_keeps_the_handoff_and_price_controls_still(self):
+        uid, _ = self.preview_ready()
+        self.login("lin")
+        p = self.p
+        handoff = p.get_by_role("link", name="查看核价并定价")
+        proof = p.get_by_role("button", name="查看核价回执")
+        for width, path, locator in [
+            (1366, f"/inquiries/{uid}#compare", handoff),
+            (1366, f"/decisions/{uid}", proof),
+            (390, f"/decisions/{uid}", proof),
+            (320, f"/inquiries/{uid}#compare", handoff),
+        ]:
+            with self.subTest(path=path, width=width):
+                p.set_viewport_size(dict(width=width, height=768))
+                held = []
+                p.route("**/api/prepared", held.append)
+                try:
+                    with p.expect_request("**/api/prepared"):
+                        p.goto(self.live_server_url + path)
+                    expect(locator).to_be_visible()
+                    before = locator.bounding_box()
+                    self.assertTrue(held)
+                    for request in held:
+                        request.continue_()
+                    expect(p.locator("[data-prepared]")).to_contain_text("73.50")
+                    after = locator.bounding_box()
+                    for coord in ("x", "y"):
+                        self.assertAlmostEqual(before[coord], after[coord], delta=1)
+                    self.shot(f"ready-{width}-{'proof' if locator is proof else 'handoff'}")
+                    p.locator("[data-prepared] summary").click()
+                    expect(p.locator("[data-prepared] details")).to_contain_text("Token")
+                    if locator is handoff:
+                        p.locator(".offer-fields summary").click()
+                        expect(p.locator(".offer-fields")).to_contain_text("满足初步计价条件")
+                        expect(p.locator(".offer-fields")).to_contain_text("是否直飞请看中转核对")
+                finally:
+                    p.unroute("**/api/prepared")
+        self.assert_clean()

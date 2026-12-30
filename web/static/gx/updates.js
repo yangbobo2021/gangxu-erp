@@ -16,7 +16,7 @@ function list(s){
       const rows=s.items.filter(i=>i.state===state);
       return h`<section><h3>${label} <small>${rows.length}</small></h3>
         ${rows.map(i=>h`<a href="${i.path}">
-          <span><b>${i.title}</b><small>${state==="done"?"对客负责人 · ":"本事项由"}${i.owner}${state==="done"?"":"负责"}${i.next_check&&state!=="done"?" · "+stamp(i.next_check,true)+" 再看进度":""}</small></span>
+          <span><b>${i.title}</b><small>${state==="done"?"对客负责人 · ":"本事项由"}${i.owner}${state==="done"?"":"负责"}${i.next_check&&state!=="done"&&Date.parse(i.next_check)>Date.parse(s.at)?" · "+stamp(i.next_check,true)+" 检查进度":""}</small></span>
           <span class="${i.late?"late":""}">${state==="done"?"查结果":i.due?stamp(i.due,true)+(i.late?" 已到期":" 前"):"查看"} ${icon("chevron",14)}</span></a>`)}
       </section>`;
     })}

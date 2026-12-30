@@ -138,7 +138,7 @@ function receipt(s){
       ${!d.replied_at?h`<p>${d.seller?"若尚未回复客户，由"+d.owner+"核对后跟进。":"业务联系由"+d.owner+"负责。"}${d.state==="selected"?"本次练习保留未登记。":""}</p>`:null}
       <p>${d.due_at?(d.overdue?"原定 ":"")+day(d.due_at)+" 前"+(d.replied_at?"履行承诺":"首次回复"):"暂无待处理回复"} · 上海</p>
       ${d.overdue?h`<p class="late">已到期 · ${d.owner} 立即跟进</p>`:null}
-      ${d.next_check?h`<p>系统下次检查 ${day(d.next_check)}${d.reminder?" · "+d.reminder:""}</p>`:null}</div>
+      ${d.next_check?h`<p>首回进度检查定于 ${day(d.next_check)}${d.reminder?" · "+d.reminder:""}，不代为回复。</p>`:null}</div>
     <a class="standard-link" href="/inquiries/${d.inquiry}#compare">打开询价详情 ${icon("chevron",16)}</a>
   </aside>`;
 }
@@ -195,7 +195,7 @@ function editor(s){
        ${action("核价依据","basis","text",o.link,"file")}</div>
     <p>每票采购成本 USD ${usd(o.cost)} · 预计 ${o.days} 天 · ${o.transfer}</p>
     <p class="price-guide">请填整票总价，包含运费和安检费，不填每公斤单价。每票售价减去采购成本就是预计毛利。金额由你根据授权决定。</p>
-    <small>本人编辑在设备间同步。确认保存后才形成内部稿，不会自动交给同事。</small>
+    <small>请看下方同步状态，显示已同步后才可换设备。确认保存后才形成内部稿，不会自动交给同事。</small>
     <form id="price-form">
       <div class="price-fields">${field("内部售价（USD）","sale",w.sale,"number",h`inputmode="decimal" step=".01" min=".01" max="9999999999.99"`)}
         ${field("内部有效截止 · 上海","valid_before",w.valid_before,"datetime-local",h`max="${o.valid_before.slice(0,16)}"`)}</div>
@@ -744,7 +744,7 @@ function pauseSales(s,notice){
     for(const field of editor.querySelectorAll("input,textarea"))field.readOnly=true;
     $(".decision-row",editor)?.remove();
     $("[data-estimate]",editor)?.replaceChildren();
-    $("[data-synced]",editor).textContent="保留本机原输入，需核对补件。";
+    $("[data-synced]",editor).textContent=s.dirty?"同步状态未确认，请保留本页。原输入只供对照，先核对补件。":"旧稿已暂停。原输入只供对照，先核对补件。";
     $("[data-next]",main).innerHTML=warning;
     $(".decision-lead",main)?.replaceChildren();
   }else{

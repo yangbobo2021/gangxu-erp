@@ -100,6 +100,7 @@ function more(s,r){
     return String(v)+(unit?" "+unit:"");
   }
   return h`<details class="offer-fields"><summary>查看全部回价字段</summary>
+    <p>初步计价只用于核算费用。是否直飞请看中转核对，本方案为「${r.transfer}」。</p>
     ${facts(Object.entries(columns).map(([key,meta])=>[meta.label,value(r[key],meta.unit)]))}
   </details>`;
 }

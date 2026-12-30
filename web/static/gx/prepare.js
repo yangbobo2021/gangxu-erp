@@ -23,13 +23,15 @@ export function panel(s){
       value="${s.question?.id===inquiry(s)?s.question.text:""}"><button>开始准备</button></form>`:
       h`<span>可授权我核对资料、比较方案和草拟交接。只供你过目。</span>`}
     ${button(grant?"委托设置":"设置助理","permit")}</div>
-    <div data-prepared aria-live="polite"></div>
-    <div class="prep-error" role="alert"></div>
+    ${grant?h`<div class="prep-space" role="region" aria-label="本票准备进展与建议" tabindex="0">
+      <div class="prep-error" role="alert"></div>
+      <div data-prepared aria-live="polite">正在读取本票准备进展…</div>
+    </div>`:h`<div class="prep-error" role="alert"></div>`}
   </section>`;
 }
 
 function result(s,r){
-  if(!r.id)return "";
+  if(!r.id)return h`<p class="prep-empty">当前没有可显示的准备结果。你可以继续办理，或请我核对本票依据。交给同事前仍由你确认。</p>`;
   const proposal=r.result, waiting=running(r);
   const facts=proposal?.readings||r.checked||[];
   const material=proposal?.state==="gap"?"还缺依据":proposal?.state==="unknown"?"暂时无法核清":"我的建议";
@@ -71,6 +73,7 @@ function result(s,r){
 const present=p=>p===active&&p.panel.isConnected&&inquiry(p.s)===p.uid&&p.s.me.id===p.actor;
 function fail(p,e){
   if(!present(p))return;
+  $(".prep-space",p.panel)?.scrollTo(0,0);
   $(".prep-error",p.panel).textContent=e.message||"暂时无法查证。可继续手动办理。";
 }
 function show(p,res){
@@ -80,6 +83,7 @@ function show(p,res){
   if(JSON.stringify(res)!==JSON.stringify(p.s.run)||!box.childElementCount){
     p.s.run=res;
     box.innerHTML=result(p.s,res);
+    box.parentElement.scrollTop=0;
     // A user can open the handoff before this read returns. Keep their edits intact.
     const form=$("#handoff-form[data-step=send]"),slot=form&&$("[data-insert-draft]",form);
     if(slot){

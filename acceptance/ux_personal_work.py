@@ -136,6 +136,8 @@ class PersonalWork(Browser):
         self.db(lambda: clock("15:00", 24, advance=True))
         self.button("待办与进度")
         expect(current).to_contain_text("已到期")
+        expect(current).not_to_contain_text("再看进度")
+        expect(current).not_to_contain_text("检查进度")
         self.shot("open-after-selection")
         other = self.new_page(390, 844)
         self.login("zhou", other)
@@ -144,3 +146,68 @@ class PersonalWork(Browser):
         expect(other.locator(".my-list")).to_contain_text("已内部选用，未发给客户")
         expect(other.locator(".my-list")).to_contain_text("对客负责人 · 林悦")
         self.assert_clean()
+
+    def test_reload_keeps_the_first_letter_after_handover(self):
+        from .three_desk_probe import ThreeDesks
+
+        self.db(lambda: ThreeDesks.prepare(self))
+        self.db(
+            lambda: self.box.deliver(
+                "12:12", "Re: LC-184", "确认 LC-184 毛重 125 kg，体积 1.3 m³，2026-12-29 09:00 货好。"
+            )
+        )
+        self.login("su")
+        p = self.p
+        expect(p.locator(".in-mails")).to_contain_text("125 kg")
+        original = p.locator("#inbox").get_attribute("data-current")
+        p.get_by_label("品名", exact=True).fill("纸质笔记本")
+        p.get_by_label("客户要求", exact=True).fill("直达优先")
+        self.button("选用有值项")
+        p.get_by_label("核对依据", exact=True).fill("按客户第二封的澄清提交登记。")
+        self.button("预览登记")
+        self.button("确认办理")
+        expect(p.locator(".in-times")).to_contain_text("待接 林悦")
+        sales = self.new_page()
+        self.login("lin", sales)
+        sales.goto(self.live_server_url + "/inbox/")
+        sales.locator(".in-ticket").filter(has_text="LC-184").click()
+        expect(sales.locator(".in-next")).not_to_contain_text("还需核对 0 项")
+        self.button("接手", sales)
+        sales.locator("dialog textarea").fill("核对客户要求并跟进报价")
+        self.confirm(sales)
+        expect(sales.locator(".in-times")).to_contain_text("主责 林悦")
+        p.reload()
+        expect(p.locator("#inbox")).to_have_attribute("data-current", original)
+        expect(p.locator(".in-next")).to_contain_text("林悦")
+        expect(p.locator(".in-mails")).to_contain_text("125 kg")
+        expect(p.locator("#in-edit")).not_to_be_visible()
+        self.shot("same-letter-readonly")
+        p.locator(".in-ticket").filter(has_text="LC-185").click()
+        expect(p.locator(".in-mails")).to_contain_text("60 kg")
+        p.go_back()
+        expect(p.locator("#inbox")).to_have_attribute("data-current", original)
+
+    def test_stale_reminder_is_retired_on_refusal_before_the_page_poll(self):
+        from .three_desk_probe import ThreeDesks
+        from core.models import Receipt
+
+        self.db(lambda: ThreeDesks.prepare(self))
+        self.login("su")
+        p = self.p
+        self.button("约定复查")
+        p.locator("dialog textarea").fill("等待客户确认实际重量")
+        self.button("预览变化")
+        held = []
+        p.route("**/api/actions/intake.wait/commit", held.append)
+        with p.expect_request("**/api/actions/intake.wait/commit"):
+            self.button("确认办理")
+        self.db(lambda: self.box.deliver("12:12", "Re: LC-184", "LC-184 实际毛重 125 kg。"))
+        with p.expect_response("**/api/actions/intake.wait/commit") as sent:
+            held[0].continue_()
+        self.assertEqual(sent.value.status, 409)
+        expect(p.get_by_role("button", name="确认办理")).not_to_be_visible()
+        expect(p.locator("dialog")).to_contain_text("本次未设置提醒")
+        self.shot("stale-reminder-retired")
+        self.button("核对新资料")
+        expect(p.locator(".in-mails")).to_contain_text("125 kg")
+        self.assertFalse(self.db(lambda: Receipt.objects.filter(action="intake.wait").exists()))

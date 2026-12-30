@@ -164,7 +164,7 @@ function direction(s,stage){
     const q=d.current;
     return tell("待你决定是否接手","由你接手这票客户询价吗？",h`
       <p>${d.owner} 请你跟进${d.party.customer||"本票"}。${q?[q.cargo,text("boxes",q.boxes),text("gross_kg",q.gross_kg),q.preference].filter(Boolean).join(" · "):"接手后需要先核实来件。"}</p>
-      ${q?h`<p>销售还需核对 ${q.missing.length} 项运输资料${q.missing.length?"（"+q.missing.map(label).join("、")+"）":""}。请另核客户与付款方。打开询价仅供查看，点击接手并确认后才转交。</p>`:null}
+      ${q?h`<p>${q.missing.length?"销售还需核对 "+q.missing.length+" 项运输资料（"+q.missing.map(label).join("、")+"）":q.holds.length?"有变更待核":"运输资料已核对"}。请查看客户与付款方的核实进度。打开询价仅供查看，点击接手并确认后才转交。</p>`:null}
       ${d.pending_count?h`<p class="in-amber">还有来件待核，接手后请先核对原件。</p>`:null}`,
       [cmd("handover","接手","accept","primary"),cmd("handover","退回","decline"),action],
       (d.schedule?.late?"回复已超时，接手后请立即跟进。":"接手后由你负责在 "+stamp(d.due_at,true)+" 前回复客户。")+"退回请说明原因，仍由"+d.owner+"跟进。");

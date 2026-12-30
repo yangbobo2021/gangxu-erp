@@ -81,7 +81,7 @@ function page(){
       ${button(source?"查看可用原件":"查看可用稿件","tab","primary",s.tab)}</section>`;
   }
   const assist=prepare.panel(s);
-  const handoffFirst=s.tab==="compare"&&s.can_request;
+  const handoffFirst=s.tab==="compare";
   const content=s.tab==="drafts"?pricing.drafts(s):s.tab==="compare"?h`${cooperation.handoff(s)}${handoffFirst?assist:null}${compare(s,s.compare)}`:s.tab==="sources"?evidence(s):s.tab==="history"?h`${reviewHistory(s)}<section class="panel space"><h2>变更记录</h2>${historyItems(s.events,true,s.docs)}</section>`:overview(s);
   return h`${header(s,sections())}${handoffFirst?null:assist}${office.context(s)}${desk.writing(s)}${content}`;
 }
