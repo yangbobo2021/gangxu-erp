@@ -7,7 +7,7 @@ const key = item => JSON.stringify([item.key, item.phase, item.path, item.owner,
 const byState = [["todo","待我处理"],["waiting","进行中"],["done","已完成"]];
 export function badge(){
   return h`<button type="button" data-tasks aria-label="待办与进度" title="待办与进度">
-      ${icon("stack",16)}<span>我的事项</span><b>${current?.count??"·"}</b></button>`;
+      ${icon("stack",16)}<b>${current?.summary??"待办"}</b><span>看进度</span></button>`;
 }
 function list(s){
   return h`<div class="my-list">
@@ -16,7 +16,7 @@ function list(s){
       const rows=s.items.filter(i=>i.state===state);
       return h`<section><h3>${label} <small>${rows.length}</small></h3>
         ${rows.map(i=>h`<a href="${i.path}">
-          <span><b>${i.title}</b><small>${i.owner}${state==="waiting"?" 办理中":""}${i.next_check&&state!=="done"?" · "+stamp(i.next_check,true)+" 再看进度":""}</small></span>
+          <span><b>${i.title}</b><small>${state==="done"?"":"本事项由"}${i.owner}${state==="done"?"":"负责"}${i.next_check&&state!=="done"?" · "+stamp(i.next_check,true)+" 再看进度":""}</small></span>
           <span class="${i.late?"late":""}">${state==="done"?"查结果":i.due?stamp(i.due,true)+(i.late?" 已到期":" 前"):"查看"} ${icon("chevron",14)}</span></a>`)}
       </section>`;
     })}
@@ -26,7 +26,7 @@ function show(s, item){
   const live=$("#arrival");
   if(!item){live.replaceChildren();return;}
   live.innerHTML=h`<a href="${item.path}">${icon("stack",16)} 新待办　${item.title} · ${stamp(item.due,true)} 前 ${icon("chevron",16)}</a>
-    <button type="button" aria-label="稍后从我的事项查看" data-later>${icon("close",16)}</button>`;
+    <button type="button" aria-label="稍后从待办与进度查看" data-later>${icon("close",16)}</button>`;
   s.alert=key(item);
 }
 async function refresh(s){
@@ -46,9 +46,10 @@ async function refresh(s){
     if(next)show(s,next);
     else if(s.alert&&!todo.some(i=>key(i)===s.alert))show(s,null);
     s.previous=new Set(todo.map(key));
-    s.count=todo.length;
+    const waiting=reply.items.filter(i=>i.state==="waiting").length;
+    s.summary=todo.length||!waiting?"待办 "+todo.length:"进行中 "+waiting;
     s.at=reply.at;s.items=reply.items;
-    for(const b of document.querySelectorAll("[data-tasks] b"))b.textContent=s.count;
+    for(const b of document.querySelectorAll("[data-tasks] b"))b.textContent=s.summary;
     const editor=$("#sheet[open] form[data-help]");
     if(editor&&s.me.id===reply.actor&&editor.dataset.owner){
       const row=reply.items.find(t=>t.key===editor.dataset.uid);

@@ -52,11 +52,12 @@ def list_work(a, body):
             title = STATES[phase]
             who = item["owner"]
             if phase in ("offered", "accepted"):
-                who = r["reviewer"]
+                if phase == "accepted":
+                    who = r["reviewer"]
                 if item["seller"]:
                     status, title = (
                         "waiting",
-                        "等待" + who + ("接手指定稿" if phase == "offered" else "核实指定稿"),
+                        "等待" + r["reviewer"] + ("接手指定稿" if phase == "offered" else "核实指定稿"),
                     )
             if phase in ("selected", "returned") or (phase == "sentback" and not item["seller"]):
                 status = "done"
@@ -80,10 +81,10 @@ def list_work(a, body):
                     uid,
                     2,
                     "waiting",
-                    q["reference"] + " · 等待" + who + "核价",
+                    q["reference"] + " · 等待" + who + ("接手核价" if h.job.pending else "核价"),
                     "/inquiries/" + uid,
                     iso(h.job.due_at),
-                    who,
+                    h.job.owner.name,
                     "rates:" + str(h.job.version),
                     next_check=iso(h.job.next_check),
                 )
@@ -139,7 +140,7 @@ def list_work(a, body):
             (t["reference"] + " · " if t["reference"] else "") + title,
             path,
             t["due_at"],
-            who,
+            t["owner"],
             phase,
             next_check=t["next_check"],
         )
@@ -152,10 +153,16 @@ def list_work(a, body):
                 uid,
                 1,
                 "waiting",
-                c.scope["reference"] + " · " + c.worker.name + "代办，返岗可接回",
+                c.scope["reference"]
+                + " · "
+                + (
+                    "等待" + c.worker.name + "接手代办"
+                    if c.job.pending_id
+                    else c.worker.name + "代办，返岗可接回"
+                ),
                 "/inquiries/" + uid,
                 iso(c.job.due_at),
-                c.worker.name,
+                c.job.owner.name,
                 "cover:" + str(c.job.version),
             )
     items = sorted(

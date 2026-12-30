@@ -117,6 +117,12 @@ class WorkAgent(Browser):
         )
         expect(p.locator("[data-prepared]")).to_contain_text(landing["receipt"][:8])
         self.shot("bound-handoff")
+        expect(p.locator("[data-tasks] b").first).to_contain_text("进行中", timeout=9000)
+        self.button("待办与进度")
+        pending = p.locator(".my-list a").filter(has_text="LC-184")
+        expect(pending).to_contain_text("等待周明接手")
+        expect(pending).to_contain_text("本事项由林悦负责")
+        expect(pending).not_to_contain_text("周明 办理中")
 
     def test_named_investigation_does_not_default_to_all_quotes(self):
         uid = self.db(lambda: self.setup_desk(changed=True))

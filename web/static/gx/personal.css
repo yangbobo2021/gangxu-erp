@@ -3,7 +3,7 @@
 [data-tasks]:hover{background:#2d645f;color:white}
 [data-tasks] b{color:#103d38;background:#cbed99;border-radius:10px;padding:1px 6px;font-variant-numeric:tabular-nums}
 .rail [data-tasks]{margin:26px 4px -20px;align-self:stretch;justify-content:flex-start}
-.rail [data-tasks] b{margin-left:auto}
+.rail [data-tasks] span{margin-left:auto}
 #arrival:empty{display:none}
 #arrival{position:sticky;top:0;z-index:45;display:flex;align-items:center;justify-content:center;min-height:44px;max-width:100%;background:#e4f4dd;border:1px solid #99c796;color:#10413a;box-shadow:0 4px 22px #052c2726;border-radius:10px;font-size:14px}
 body:has(#arrival:not(:empty)) #inbox{height:calc(100dvh - 46px)}
