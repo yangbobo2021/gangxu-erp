@@ -1,6 +1,10 @@
 <!-- SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com> -->
 # 港序当前工作
 
+[QR13R](QR13R.md) 按 [IR-009](../specs/intents/009-core-integration.md) 整合 1.3-R，限隔离虚构资料内部选用，不进入 2.1 和 M2。
+
+## 三岗体验历史
+
 [QR13U-C · 界面就绪与请求清理](QR13U-C.md) 跟进 `a14eb4d` 合并复验中的测试库死锁，新增反例。原 418 项和两项必检保留，仍限 1.3。
 
 [QR13U · 新人独立办理](QR13U.md) 按 [IR-008](../specs/intents/008-work-decisions.md) 先纳入[界面评审与验收](../reference/usability.md)，再复验三岗。产品提交 `1ca162d` 已完成隔离实办与设计复核。[两组必检](../reference/usability.md#两组必检)已分别验证。完整复验用 `python3 -m acceptance.gates --base a060c8b`，风险与未测项见原工作单。范围止于 1.3。
