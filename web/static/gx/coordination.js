@@ -169,7 +169,7 @@ export function handoff(s){
       ${r===row?assignment(s,r,actions):null}
       <span>${r.state==="offered"?r.pending+" 待接手 · 接手前由"+r.owner+"跟进":r.owner+" "+states[r.state]+(r.state==="accepted"?"核价":"")}${!open(r)||stale(r)?" · 交回期限 "+stamp(r.due_at,true):""}</span>
       ${stale(r)?h`<strong>${open(r)?"核价依据已变，请退回后由对客主责重新安排。":"历史协助 · 原结果不能沿用，请按当前依据核实。"}</strong>`:null}
-      ${r===row?h`<small>${r.requester} 的要求 · ${r.note||r.scope.requirement}</small>`:null}
+      ${r===row?h`<small>${r.requester} 最初提请 · ${r.note||r.scope.requirement} · 本次交给${s.q.owner}</small>`:null}
       ${r===row&&!stale(r)?progress(s,r):null}
       ${r.state==="returned"?h`<small>${r.reason} · ${returnInfo(r.scope.progress)||(r.scope.checked_count!=null?"退回时已核 "+r.scope.checked_count+" 份，未正式交回。":"")}退回后由对客主责跟进。</small>`:null}
       ${r===row?actions.map(k=>button(steps[k],"help",["accept","return"].includes(k)&&s.coverage?.total!==0?"primary":"",k)):null}
@@ -249,7 +249,7 @@ export function form(s,step){
     step==="return"?handbackReason(s,excluded):"";
   const deadline=s.q.promise_due||s.q.due_at;
   const due=suggestedTime(s.me.at,30,deadline);
-  modal(request?"请同事核价":steps[step],h`<form data-help="${step}">
+  modal(request?"请同事核价":steps[step],h`<form data-help="${step}" data-uid="${s.q.id}" data-owner="${s.q.owner_id}" data-version="${s.q.version}">
     <p class="hint">${s.q.reference} · 毛重 ${Number(s.q.gross_kg)} kg · 体积 ${Number(s.q.volume_cbm)} m³ · ${s.q.preference}<br>对客主责仍为 ${s.q.owner}。只核对已有运价，不联系供应商。</p>
     ${step==="return"&&s.supplements.some(p=>p.matches)?h`<div class="proof-choice">
       <b>${s.supplements.filter(p=>p.matches).map(p=>p.code).join("、")} · 继续交回将不采用未关联的直飞证明</b>
@@ -269,7 +269,7 @@ export function params(s,f){
   const {reason,to,due_at}=Object.fromEntries(new FormData(f));
   if(decision==="request")return ["buy.request",{id:s.q.id,version:s.q.version,reason,to:Number(to),due_at:due_at+":00+08:00"}];
   const {id,version}=s.help.find(open);
-  return ["buy.respond",{id,version,reason,decision}];
+  return ["buy.respond",{id,version,reason,decision,recipient:Number(f.dataset.owner),contact_version:Number(f.dataset.version)}];
 }
 export function preview(p,s){
   const r=p.impact, scope=r.scope||r.before.scope;

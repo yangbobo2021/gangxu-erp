@@ -1,0 +1,22 @@
+/* SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com> */
+[data-tasks]{height:35px;gap:6px;border:1px solid #54817b;color:#f3fff7;background:#1e514c;font-size:13px;font-weight:540;padding:5px 9px;white-space:nowrap}
+[data-tasks]:hover{background:#2d645f;color:white}
+[data-tasks] b{color:#103d38;background:#cbed99;border-radius:10px;padding:1px 6px;font-variant-numeric:tabular-nums}
+.rail [data-tasks]{margin:26px 4px -20px;align-self:stretch;justify-content:flex-start}
+.rail [data-tasks] b{margin-left:auto}
+#arrival:empty{display:none}
+#arrival{position:sticky;top:0;z-index:45;display:flex;align-items:center;justify-content:center;min-height:44px;max-width:100%;background:#e4f4dd;border:1px solid #99c796;color:#10413a;box-shadow:0 4px 22px #052c2726;border-radius:10px;font-size:14px}
+body:has(#arrival:not(:empty)) #inbox{height:calc(100dvh - 46px)}
+#arrival a{color:inherit;font-weight:620;padding:11px 14px;line-height:1.5;text-decoration:underline;text-underline-offset:3px}
+#arrival button{border:0;min-width:35px;background:none;color:inherit}
+#arrival svg{vertical-align:middle}
+.my-list h3{font-size:15px;margin:22px 0 6px}
+.my-list h3 small,.my-list a small{color:var(--muted);font-size:12px}
+.my-list a{display:flex;gap:9px;align-items:center;justify-content:space-between;text-decoration:none;color:#13564b;font-size:14px;border-bottom:1px solid var(--line);padding:13px 5px;line-height:1.55}
+.my-list a:hover{background:#eff7f3}
+.my-list a small{display:block}
+.my-list a span:last-child{text-align:right;font-size:13px}
+.my-list a svg{vertical-align:middle}
+@media(max-width:920px){.rail [data-tasks]{margin:0;align-self:center}.in-bar .in-training{display:none}}
+@media(max-width:740px){[data-tasks] span{display:none}[data-tasks]{font-size:12px;gap:4px;padding-inline:5px}.decision-top>div,.in-bar{gap:6px}}
+@media(max-width:485px){[data-tasks] svg{display:none}.in-bar .brand img,.decision-top .brand img{display:none}.in-bar{padding-inline:7px;gap:4px}.in-bar nav a{padding-inline:4px}.decision-top>div{gap:5px;padding-inline:7px}.rail [data-tasks]{padding:3px}.rail .brand img{display:none}}

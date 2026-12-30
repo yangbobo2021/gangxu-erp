@@ -2,6 +2,7 @@
 // The board presents one decision at a time. Only typed actions can change a business record.
 import {h,$,api,avatar,brand,field,icon,modal,notify,roles,stamp,clearNotice as dismissNotice} from "./ui.js";
 
+import {badge} from "./updates.js";
 import {columns} from "./inquiry.js";
 import {returnInfo,customerTiming,returnFacts} from "./coordination.js";
 import {weightNote} from "./comparison.js";
@@ -24,7 +25,7 @@ function heading(s){
   const m=s.me,d=s.item;
   return h`<div class="decision-top"><div>${brand()}<a class="on" href="/decisions/">我的工作</a>
     <a href="/inquiries/">客户询价</a>
-    <span class="env-note">本机演练 · 无业务外发</span>
+    ${badge()}<span class="env-note">本机演练 · 无业务外发</span>
     <span class="profile">${avatar(m.name)}<span class="decision-person"><b>${m.name}</b><small>${roles[m.role]}</small></span>
       <button type="button" class="icon-button" data-act="logout" aria-label="退出登录" title="退出登录">${icon("exit")}</button>
     </span></div></div>
@@ -541,10 +542,29 @@ function install(s,data){
   render(s);
 }
 
+function unavailable(s){
+  stop();
+  dismissNotice();
+  $("#sheet").close();
+  $("#sheet").replaceChildren();
+  document.title="工作已变更 · 港序";
+  $("#app").innerHTML=h`<div class="decision-shell">${heading({me:s.me})}
+    <main class="decision-work"><section class="panel space" data-access-ended role="status">
+      <h1>这项工作已不在你的办理范围</h1>
+      <p>已收起原来的资料。请查看当前分给你的工作。</p>
+      <a href="/">回到我的工作</a>
+    </section></main></div>`;
+}
 async function reload(s,reveal=false){
   const mine=++epoch;
   const id=location.pathname.startsWith("/decisions/")?location.pathname.split("/")[2]:"";
-  const data=await api("board",id?{inquiry:id}:{});
+  let data;
+  try{data=await api("board",id?{inquiry:id}:{});}
+  catch(e){
+    if(app!==s||epoch!==mine)return;
+    if(e.status===404)return unavailable(s);
+    throw e;
+  }
   if(app!==s||epoch!==mine)return;
   install(s,data);
   // Only a user-requested transition may move the viewport. Background updates never do.
@@ -630,6 +650,7 @@ async function watch(s){
     if($("[data-wait-error]"))$("[data-wait-error]").textContent="";
   }catch(e){
     if(s!==app||epoch!==mine)return;
+    if(e.status===404)return unavailable(s);
     if([401,403].includes(e.status))return s.fail(e);
     const el=$("[data-wait-error]");
     if(el)el.textContent="无法核对最新进度，当前显示上次结果。请刷新。";
@@ -710,6 +731,9 @@ export async function open(me,fail){
   stop();
   const s=app={me,fail,events:new AbortController(),queue:Promise.resolve(),generation:0};
   const opts={signal:s.events.signal};
+  document.addEventListener("work-refreshed",event=>{
+    if(s===app&&s.item&&!event.detail.decisions.includes(s.item.inquiry))unavailable(s);
+  },opts);
   document.addEventListener("input",event=>{
     if(event.target.name==="pick_reason"&&s.staged?.name==="buy.select"){
       const changed=event.target.value.trim()!==s.staged.body.data.reason;

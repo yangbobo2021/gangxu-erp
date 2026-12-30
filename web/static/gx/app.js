@@ -7,6 +7,7 @@ import {evidence,evidenceForm,revealLetter} from "./evidence.js";
 import {locate,requestExtraction} from "./extract.js";
 import {reviewForm,reviewData,markAll} from "./verify.js";
 import {compare,standard,shown,buyForm,weightNote} from "./comparison.js";
+import * as updates from "./updates.js";
 import * as desk from "./desk.js";
 import * as cooperation from "./coordination.js";
 import * as pricing from "./pricing.js";
@@ -29,6 +30,7 @@ function loading(active){
   }
 }
 function signIn() {
+  updates.close();
   clearNotice();
   clearTimeout(follow);
   decisions.stop();
@@ -83,7 +85,7 @@ function render(){
   work.close();
   const {me,q}=s;
   document.title=(q?q.reference:"客户询价")+" · 港序";
-  $("#app").innerHTML=h`<div class="workspace"><aside class="rail">${brand()}
+  $("#app").innerHTML=h`<div class="workspace"><aside class="rail">${brand()}${updates.badge()}
      <div class="rail-menu"><small>业务协同</small>${me.decisions?h`<a class="in-nav" href="/decisions/">${icon("stack")} 我的工作</a>`:null}${me.inbox?h`<a class="in-nav" href="/inbox/">${icon("stack")} 主动收件</a>`:null}${button("客户询价","list","selected","","mail")}
      ${me.actions.includes("team.suspend")?button("离岗与替补","op","","team.suspend","people"):null}</div>
      <div class="profile">${avatar(me.name)}<div><b>${me.name}</b><small>${roles[me.role]}<span class="profile-team"> · ${me.team}</span></small></div>
@@ -180,6 +182,7 @@ async function refresh(target){
   decisions.stop();
   if(location.pathname==="/"||location.pathname.startsWith("/inbox")||location.pathname.startsWith("/decisions")){
     const me=await api("me");
+    updates.listen(me,fail);
     if(location.pathname.startsWith("/decisions")||(location.pathname==="/"&&me.decisions)){
       incoming.stop();work.close();s.me=me;
       return decisions.open(me, fail);
@@ -198,6 +201,7 @@ async function refresh(target){
   });
   if(!data)return;
   const {q}=data;
+  updates.listen(data.me,fail);
   const fresh=s.q?.id!==q?.id||s.me?.id!==data.me.id||s.me?.role!==data.me.role||s.desk?.revision!==data.desk?.revision;
   const basisChanged=s.desk?.basis!==data.desk?.basis;
   Object.assign(s,data);
@@ -392,7 +396,18 @@ const onClick={
     render();
     $('[data-panel="costs"]')?.scrollIntoView({block:"center"});
   },
-  help:step=>cooperation.form(s,step),chain:id=>cooperation.trace(s,id),
+  help:async step=>{
+    const owner=s.me.id, uid=s.q.id, item=s.help[0], page=epoch;
+    const data=await api("page",{inquiry:uid});
+    if(page!==epoch||s.me?.id!==owner||s.q?.id!==uid)return;
+    if(!data.q||data.me.id!==owner||data.me.role!==s.me.role)return window.location.reload();
+    if(changes(data)!==changes(s)||s.q.owner_id!==data.q.owner_id){
+      if(!s.dirty&&!s.unsent){Object.assign(s,data);render();}
+      return notify("本票已有变化，请核对最新接收人和依据后再办理。");
+    }
+    if(step!=="request"&&!item)return;
+    cooperation.form(s,step);
+  },chain:id=>cooperation.trace(s,id),
   "see-draft":id=>{if($("#sheet").open)$("#sheet").close();return go(s.q.id,"drafts",false,id);},
   proof:id=>{$("#sheet").close();return onClick["source-go"](id);},
   buy:name=>modal(titleOf[name],buyForm(s,name)),

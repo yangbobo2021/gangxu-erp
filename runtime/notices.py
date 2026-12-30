@@ -41,9 +41,11 @@ def list_work(a, body):
                 late=bool(due and due <= iso(a.at) and state != "done"),
             )
 
+    decisions_open = []
     if a.role in COST:
         for item in decisions.rows(a, schedule=scheduled):
             uid = item["inquiry"]
+            decisions_open.append(uid)
             r = item["review"] or {}
             phase = item["state"]
             status = "todo"
@@ -121,6 +123,11 @@ def list_work(a, body):
                 rank, path, title = 0, "/inbox/" + pk, "客户补件待核对"
             elif t["pending_id"] == a.id:
                 rank, title = 1, "请接手客户询价"
+        if kind == "help":
+            path += "#compare"
+        if kind == "demand" and t.get("follow_at") and not t.get("follow_due"):
+            state = "waiting"
+            title = "等客户补充资料"
         if kind == "help" and t["owner_id"] == a.id and not t["pending_id"]:
             title = "核实采购成本并交回"
         if kind == "gap":
@@ -136,6 +143,8 @@ def list_work(a, body):
             phase,
             next_check=t["next_check"],
         )
+        if kind == "help" and key in work:
+            work[key]["principal"] = inquiry.read(a, uid)["owner_id"]
     if a.role in FOLLOW:
         for c in cover.open_items(a).filter(principal_id=a.id):
             uid = str(c.inquiry)
@@ -160,4 +169,6 @@ def list_work(a, body):
             x["key"],
         ),
     )
-    return dict(actor=a.id, role=a.role, version=a.authority, at=iso(a.at), items=items)
+    return dict(
+        actor=a.id, role=a.role, version=a.authority, at=iso(a.at), items=items, decisions=decisions_open
+    )

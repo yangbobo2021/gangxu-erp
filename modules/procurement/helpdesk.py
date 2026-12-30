@@ -35,6 +35,8 @@ class Respond(Edit):
     decision: Literal["accept", "decline", "return", "release"]
     draft: UUID | None = None
     draft_version: Version | None = None
+    recipient: Version | None = None
+    contact_version: Version | None = None
 
 
 def records(a):
@@ -287,6 +289,11 @@ def respond(a, p, h, q, rates, missing, supplements, delivered=None):
     task = h.job
     require(task.version == p.version and task.state in ("accepted", "offered"))
     before = snapshot(h)
+    require(
+        (p.recipient is None and p.contact_version is None)
+        or (p.recipient, p.contact_version) == (q["owner_id"], q["version"]),
+        "交接人或本票已变化，请先退出编辑并按最新接收人重核。",
+    )
     checks = []
     if p.decision in {"accept", "decline"}:
         allowed(task.state == "offered" and task.pending_id == a.id)

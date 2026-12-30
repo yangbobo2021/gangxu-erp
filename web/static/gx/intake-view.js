@@ -60,12 +60,13 @@ export function queue(s){
   }):h`<p class="in-no">${records.length?"没有符合条件的事项":"正在等候新来件"}</p>`;
 }
 
+import {badge} from "./updates.js";
 export function layout(s){
   const {me,item:d}=s;
   return h`<div id="inbox" data-mode="${s.mode}">
     <header class="in-bar">${brand()}
       <nav><a class="here" href="/inbox/">${icon("mail")} 主动收件</a>${me.role!=="finance"?h`<a href="/inquiries/">客户询价</a>`:null}</nav>
-      <div class="in-spacer"></div><span class="in-training">隔离演练</span><div class="profile">${avatar(me.name)}<div>${me.name}<small>${roles[me.role]}<span class="profile-team"> · ${me.team}</span></small></div>
+      <div class="in-spacer"></div>${badge()}<span class="in-training">隔离演练</span><div class="profile">${avatar(me.name)}<div>${me.name}<small>${roles[me.role]}<span class="profile-team"> · ${me.team}</span></small></div>
       <button data-act="logout" class="icon-button" aria-label="退出登录">${icon("exit")}</button></div>
     </header>
     <div class="in-toolbar"><div class="in-heading"><h1>收件工作台</h1><span class="in-caption">上海时间</span></div><div id="mail-status">${coverage(s.coverage)}</div>

@@ -130,6 +130,9 @@ def execute(a, name, mode, body):
     envelope = (Request if mode == "preview" else Confirmation).model_validate(body)
     payload = action.input.model_validate(envelope.data)
     values = payload.model_dump(mode="json")
+    if name == "buy.respond" and values["recipient"] is None and values["contact_version"] is None:
+        values.pop("recipient")
+        values.pop("contact_version")
     if name == "buy.respond" and values["draft"] is None and values["draft_version"] is None:
         values.pop("draft")
         values.pop("draft_version")
@@ -249,6 +252,7 @@ def events(a, body):
 def identity(a):
     return {
         "id": a.id,
+        "authority": a.authority,
         "team": a.team,
         "role": a.role,
         "name": a.name,
