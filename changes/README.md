@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com> -->
 # 港序当前工作
 
-[QR13R](QR13R.md) 按 [IR-009](../specs/intents/009-core-integration.md) 整合 1.3-R，限隔离虚构资料内部选用，不进入 2.1 和 M2。
+[QR13R](QR13R.md) 按 [IR-009](../specs/intents/009-core-integration.md) 完成 1.3-R 受验产品复核，范围及未测项见[三岗实办](QR13R.md#受验产品与三岗实办)。限隔离虚构资料内部选用，不进入 2.1 和 M2。
 
 ## 三岗体验历史
 
