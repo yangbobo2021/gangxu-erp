@@ -1,0 +1,27 @@
+/* SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com> */
+.internal-assist{background:#f1f7f4;border:1px solid #cee2d9;border-radius:14px;padding:10px 16px;max-width:100%;color:#204e46;margin:10px 0;font-size:14px;line-height:1.55;overflow-wrap:anywhere}
+.prep-head,.prep-head form,.prep-links,.prep-head strong,.scope-check{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.prep-head{justify-content:space-between}
+.prep-head strong{font-size:14px;gap:5px}
+.prep-head form{flex:1;min-width:min(100%,280px)}
+.prep-head input{background:white;flex:1;min-width:min(100%,150px);padding:9px 12px;font-size:14px}
+.prep-head button,.prep-links button{font-size:13px;min-height:34px}
+.prep-head form button{background:#185e50;color:white}
+/* A late read never moves the next business control. The reader can expand the record. */
+.prep-space{block-size:7em;overflow:auto;scrollbar-gutter:stable}
+.prep-space:has(details[open]){block-size:auto}
+.prep-empty{color:#49645f;margin:12px 0}
+@media(max-width:860px){.prep-space{block-size:10.5em}}
+.prep-result p{margin:7px 0 4px;line-height:1.65}
+.prep-result small,.prep-links summary{color:#49645f;font-size:13px}
+.prep-links details{margin-left:auto;max-width:100%}
+.prep-links details[open]{width:100%}
+.prep-links summary{cursor:pointer}
+.prep-result[data-state=failed],.prep-error,.prep-result[data-state=unknown]{color:#80440f}
+.work-terms{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin:8px 0;font-size:14px}
+.work-terms small{display:block;color:var(--muted);margin:4px 0}
+.work-terms>.actions{display:flex;flex-wrap:wrap}
+.target-rates{min-width:0;margin-block:10px;border:1px solid var(--line);border-radius:10px;padding:8px 14px}
+.scope-check{margin-block:9px;flex-wrap:nowrap}
+.scope-check input{width:18px;min-height:18px;flex:0 0 18px;accent-color:#1a5949}
+@media(max-width:680px){.internal-assist{padding:7px 10px}.prep-head{gap:4px}.prep-head form{order:2;flex-basis:100%;gap:5px}.prep-head button{padding-inline:8px}.prep-head input{font-size:16px}.prep-links{gap:5px}.prep-head span{flex-basis:100%;order:2}}

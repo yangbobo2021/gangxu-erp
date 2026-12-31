@@ -22,6 +22,7 @@ class Member(models.Model):
     enabled = models.BooleanField(default=True)
     # One expressly limited purpose. Older members have no inferred authority.
     read_mandate = models.JSONField(default=dict)
+    prepare_mandate = models.JSONField(default=dict)
     version = models.PositiveIntegerField(default=1)
 
 
@@ -95,6 +96,7 @@ class Run(models.Model):
                 condition=(
                     models.Q(intent="work", inquiry__isnull=True, scope__has_key="targets")
                     | models.Q(intent__in=["plan", "extract"], inquiry__isnull=False)
+                    | models.Q(intent="prepare", inquiry__isnull=False, scope__has_key="round")
                 ),
                 name="typed_work_target",
             ),

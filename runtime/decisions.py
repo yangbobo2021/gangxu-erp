@@ -7,7 +7,7 @@ from core import access
 from core.contracts import COST, SELL, Column, Topic, allowed
 from modules.pricing import api as pricing
 from modules.inquiry import api as inquiry
-from modules.procurement.api import helpdesk, reviews
+from modules.procurement.api import helpdesk, reviews, office
 from . import buying, tracking
 from .presentation import offer_names
 
@@ -135,12 +135,29 @@ def rows(a, pk=None, *, prices=buying.priced, schedule=None):
     for uid, h, r, seller in assignments(a, pk):
         q, _, offers, drafts = prices(a, str(uid))
         choices = options(q, offers, h, drafts)
+        commissioned = h.scope.get("delivered")
+        if commissioned:
+            for o in choices:
+                if o["current"] and o["current"]["id"] != commissioned["draft"]:
+                    o["previous"], o["current"] = o["current"], None
         deadline = tracking.reply_deadline(q)
         for option in choices:
             if draft := option["current"]:
+                draft["policy"] = office.rule(a, draft)
+                draft["reviewers"] = (
+                    list(
+                        office.reviewers(a, draft, reviews.qualified(a))
+                        .exclude(pk=a.id)
+                        .values("id", "name")
+                    )
+                    if seller
+                    else []
+                )
                 draft["latest_due"] = reviews.last_minute(a.at, draft, deadline)
         check = access.history(a, "help", str(h.pk))["events"][-1]
         state = "price" if any(o["verified"] for o in choices) else "hold"
+        if commissioned:
+            state = "hold"
         if any(o["current"] for o in choices):
             state = "priced"
         if not seller:
@@ -171,6 +188,7 @@ def rows(a, pk=None, *, prices=buying.priced, schedule=None):
                 receipt=check["receipt"],
                 delivery=dict(
                     basis=h.basis,
+                    commissioned=bool(commissioned),
                     gross_kg=h.scope.get("gross_kg"),
                     reason=check["reason"] if seller or h.job.owner_id == a.id else "",
                 ),

@@ -35,6 +35,34 @@ function showCoverage(c){
   for(const node of document.querySelectorAll("[data-mail-warning]"))node.innerHTML=h`${mailWarning(c)}`;
 }
 
+// A change elsewhere in the queue must not invalidate this person's confirmation.
+function changedItem(before,now){
+  return before?.id!==now?.id||before?.version!==now?.version||
+    before?.current?.version!==now?.current?.version||
+    JSON.stringify(before?.materials.map(m=>m.document))!==JSON.stringify(now?.materials.map(m=>m.document));
+}
+
+function pausePreview(reason=""){
+  const box=$("#sheet[open] .in-preview");
+  if(!box||!staged||(!reason&&(staged.sent||!["intake.confirm","intake.decide","intake.wait","intake.unchanged"].includes(staged.name))))return;
+  // A reply may arrive while the pointer is already over Confirm. Keep the outcome
+  // available after reopening the letter, even when no request reached the server.
+  const reminder=staged.name==="intake.wait";
+  if(reminder)s.reminderResult=stamp(staged.data.next_check,true)+" · "+(reason||"本次未设置提醒。");
+  staged=null;
+  $(".in-final",box)?.remove();
+  if(reminder){
+    $("footer",box).remove();
+    $(".preview-purpose",box).innerHTML=h`<strong role="alert" tabindex="-1">${reason?"":"本票有新资料，原确认已暂停。"}${s.reminderResult}</strong><br>
+      ${cmd("recheck","核对新资料","","primary")}`;
+    $("[role=alert]",box).focus();
+    return;
+  }
+  $("footer",box).innerHTML=h`<strong role="alert">${reason||"本票有新资料，原确认已暂停。请对照原输入重新核对。"}</strong>
+    ${cmd("recheck","核对新资料","","primary")}`;
+  $("[data-in=recheck]",box).focus();
+}
+
 async function poll(){
   if(!s||document.hidden||!$("#inbox")||s.polling||s.refreshing)return;
   const active=s;
@@ -51,7 +79,11 @@ async function poll(){
     s.me.at=data.me.at;
     if(snapshot(data)!==s.signature){
       if(s.dirty||$("#sheet").open||document.activeElement?.closest("#in-edit,#in-search")){
+        s.recheck=changedItem(s.item,data.item);
+        const watching=data.item&&s.item?.id===data.item.id&&data.item.owner_id!==s.me.id&&data.item.pending_id!==s.me.id;
+        $("#in-new span").textContent=!s.recheck?"收件列表有更新":watching?data.item.owner+" 跟进中，可查看最新进度":"本票有新资料，请重新核对";
         $("#in-new").hidden=false;
+        if(s.recheck)pausePreview();
       }else{
         const sameMaterials=data.item?.materials.length===s.item?.materials.length;
         const position=$(".in-scroll")?.scrollTop;
@@ -151,8 +183,10 @@ async function refresh(id,receipt=null,keep=false){
 }
 
 function apply(data,reset){
+  s.recheck=false;
   s.signature=snapshot(data);
   const previous=s.item?.id, newLetter=(s.item?.materials.length||0)<(data.item?.materials.length||0);
+  if(s.receipt||previous!==data.item?.id||data.item?.owner_id!==data.me.id)s.reminderResult=null;
   Object.assign(s,data);
   s.dirty=false;
   if(reset||newLetter||previous!==data.item?.id){
@@ -163,6 +197,8 @@ function apply(data,reset){
       if(idx>=0)s.letter=idx;
     }
   }
+  // Pin the automatically opened desktop letter too. Another ticket can become first after handoff.
+  if(s.item&&s.mode!=="queue"&&!pathId())history.replaceState({},"","/inbox/"+s.item.id);
   document.title=(s.item?.reference||"主动收件")+" · 港序";
   cleanup();
   $("#app").innerHTML=layout(s);
@@ -330,7 +366,7 @@ async function preview(name,data,back){
   const focus=s.item?.reference;
   const hand=(name==="intake.transfer"?data.decision:({"inquiry.accept":"accept","inquiry.assign":"offer","inquiry.decline":"decline"})[name]);
   const handoff={
-    accept:"接手后你负责跟进和回复客户。",
+    accept:"接手后你负责跟进和回复客户。本次只更新内部分工，不向客户发信。",
     offer:"只发出接手邀请。对方接手前仍由原负责人跟进。",
     decline:"退回邀请后仍由原负责人跟进。"
   }[hand];
@@ -347,9 +383,11 @@ async function preview(name,data,back){
       ${p.remaining.includes("preference")?h`<p>客户要求须单独判断是否允许中转。</p>`:null}
       <small>请向下核对${changes.length?"全部 "+changes.length+" 项和":""}交接范围，再决定是否确认。</small>
     </section>`:null}
+    ${name==="intake.unchanged"?h`<blockquote>${p.text}</blockquote><b>确认上面是完整原话，客户没有更改任何条件。</b>`:null}
     ${name==="intake.wait"?h`<p class="preview-purpose"><b>${p.owner} · ${p.previous_follow?"跟进时间从 "+stamp(p.previous_follow,true)+" 改到 ":"请在 "}${stamp(p.next_check,true)} ${p.previous_follow?"":"跟进"}</b><br>只在工作台提醒，不发信、${s.item.inquiry?"不改询价":"不登记"}。${p.next_check>=p.due_at?"提醒不早于原期限，请先处理到期事项。":""}</p>`:
       name==="intake.confirm"?h`<p class="preview-purpose">${p.register?(next?"登记后邀请 "+next+" 跟进。对方接手前，仍由你负责。":"登记后仍由你跟进，可继续办理或邀请同事接手。"):"将选中的来件补入原询价。核实后请检查哪些运价和报价要重做，负责人不变。"}</p>`:null}
     ${handoff?h`<p class="preview-purpose">${focus} · ${handoff}原回复期限 ${stamp(s.item.due_at,true)} 不变。</p>`:null}
+    ${handoff&&p.follow_up?h`<p class="preview-purpose">${p.follow_up}</p>`:null}
     ${name==="intake.decide"&&!choices.some(x=>x.mode==="reject")?h`<p class="preview-purpose">只保存本次勾选的内容和依据。不派发、不授权核价。正式办理时需另选负责人和使用范围。</p>`:null}
     ${name==="intake.decide"&&choices.some(x=>x.mode==="reject")?h`<p class="in-amber">只排除 ${sourceName(s.item,choices.find(x=>x.mode==="reject"))} 的指定数值。其他来源不受影响，不退回邮件、不发信。</p>`:null}
     ${review||handoff?null:h`<p>${result.rule}</p>`}
@@ -377,13 +415,23 @@ async function preview(name,data,back){
     ${review?h`<p class="in-final"><b>${invitation||(changes.length?"将勾选的新值写入 ":"只保存原件，不改登记内容 · ")+p.reference}</b> · 本次不会回复客户</p>`:null}
     <footer>${cmd("return","返回编辑")}${cmd("confirm","确认办理","","primary","check")}</footer>
   </div>`);
+  if(s.recheck)pausePreview();
 }
 
 async function commit(){
   if(!staged)return;
-  const proposal=staged;
+  const proposal=staged, retry=proposal.sent;
+  proposal.sent=true;
   const {name,data,key,ticket,title}=proposal;
-  const result=await api("actions/"+name+"/commit",{data,key,ticket});
+  let result;
+  try{
+    result=await api("actions/"+name+"/commit",{data,key,ticket});
+  }catch(error){
+    if(error.status!==409||staged!==proposal||!s||name==="intake.import")throw error;
+    const outcome=retry?"请先查办理记录，核实上次结果。":name==="intake.wait"?"本次未设置提醒。":"本次未办理。";
+    pausePreview(outcome+error.message);
+    return;
+  }
   if(staged!==proposal||!s)return;
   staged=null;
   $("#sheet").close();
@@ -606,6 +654,12 @@ async function click(action,key){
         h`<p>仅提取本人负责的普通询价来件。另须企业许可和逐件授权，不自动登记和派发。</p>
           <label>截止时间（上海时间，30 天内）<input name="until" type="datetime-local" required></label>`);
       break;
+    case "unchanged":{
+      const doc=d.materials.find(m=>m.status==="pending");
+      if(!d.unchanged||!doc)throw Error("原件已有变化，请重新核对。");
+      await preview("intake.unchanged",{id:d.id,version:d.version,document:doc.document,reason:"本人核对完整原文，仅催进度，客户要求未变。"});
+      break;
+    }
     case "takeover":{
       const [id,version]=key.split("/");
       if(dirtyCheck())showInput("接管本次读信","takeover",h`<p>已发出的模型请求可能计费，迟到结果不再生效。</p>
@@ -657,6 +711,10 @@ async function click(action,key){
         <small>${c.folder} · ${c.epoch||"待清点"} · 授权版本 ${c.version}</small></div>`);
       break;
     case "history":modal("核对与交接记录",log(s));break;
+    case "recheck":
+      $("#sheet").close();
+      await refresh(d?.id,null,true);
+      break;
     case "confirm":await commit();break;
     case "return":{
       const back=staged?.back;

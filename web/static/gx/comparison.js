@@ -65,7 +65,8 @@ export function weightNote(v){
 
 function costs(s,r){
   const job=s.help.find(h=>["accepted","offered"].includes(h.state));
-  const mine=!job||(job.state==="accepted"&&job.owner_id===s.me.id&&job.basis===s.q.basis);
+  const mine=!job||(job.state==="accepted"&&job.owner_id===s.me.id&&job.basis===s.q.basis&&s.coverage?.permitted.includes(r.link));
+  const commissioned=mine&&job?.scope?.proposal&&s.coverage?.complete&&s.coverage.permitted.includes(r.link);
   const recheck=s.coverage?.recheck.includes(r.link);
   const mayCheck=r.eligible&&mine&&s.me.actions.includes("buy.check")&&(!r.checked||recheck);
   return h`<section data-panel="costs" data-code="${r.code}" class="panel space">
@@ -78,13 +79,14 @@ function costs(s,r){
      ["空运费",r.freight?amount(r.per_kg)+" × "+r.chargeable+" = "+amount(r.freight):null],["安检费",r.security?amount(r.security)+" / 票":"—"],
      ["供应商回价有效至",stamp(r.valid_before,true)+" 前（上海）"],["进度",status(r)],...(r.checked_by?[["核价经办人",r.checked_by]]:[])])}
     ${r.eligible?h`<p class="rate-risk">预计 ${r.days} 天 · ${routeDuty(s.q,r)}舱位和班期未确认。</p>`:null}
-    ${job&&r.checked&&s.me.actions.includes("draft.save")?h`<p class="hint">${job.pending?"等待"+job.pending+"接手":job.owner+"正在核价"}，本轮交回后再定价。</p>`:null}
+    ${job&&r.checked&&!commissioned&&!job.scope.proposal&&s.me.actions.includes("draft.save")?h`<p class="hint">${job.pending?"等待"+job.pending+"接手":job.owner+"正在核价"}，本轮交回后再定价。</p>`:null}
     <div class="actions">
     ${mayCheck?h`<p class="rate-boundary">只确认成本 USD ${r.cost} / 票 · ${["中转条件待核","缺直飞证明"].includes(r.transfer)?"直飞未证实":r.transfer==="全程直飞有据"?"直飞有据，舱位未确认":r.transfer}</p>`:null}
     ${mayCheck?
       button(recheck?"本人重新核价":"确认核价","buy","primary","buy.check","check"):null}
-    ${!job&&r.checked&&s.me.actions.includes("draft.save")&&(s.me.role==="lead"||s.q.owner_id===s.me.id)?button("起草报价","draft-open","primary",r.link,"file"):null}
-    ${s.requires_review?reviewLink(s):r.checked&&s.me.actions.includes("buy.select")&&!r.selected?button("选用方案","buy","primary","buy.select","check"):null}
+    ${commissioned&&r.checked&&s.me.actions.includes("draft.save")?button("起草受托售价","draft-open","primary",r.link,"file"):null}
+    ${!job&&!s.method?.full_price&&r.checked&&s.me.actions.includes("draft.save")&&(s.me.role==="lead"||s.q.owner_id===s.me.id)?button("起草报价","draft-open","primary",r.link,"file"):null}
+    ${s.requires_review?reviewLink(s):!job&&!s.method?.self_buy&&s.me.role!=="sales"&&r.checked&&s.me.actions.includes("buy.select")&&!r.selected?button("选用方案","buy","primary","buy.select","check"):null}
     </div>
   </section>`;
 }
@@ -98,6 +100,7 @@ function more(s,r){
     return String(v)+(unit?" "+unit:"");
   }
   return h`<details class="offer-fields"><summary>查看全部回价字段</summary>
+    <p>初步计价只用于核算费用。是否直飞请看中转核对，本方案为「${r.transfer}」。</p>
     ${facts(Object.entries(columns).map(([key,meta])=>[meta.label,value(r[key],meta.unit)]))}
   </details>`;
 }

@@ -7,6 +7,9 @@ import {evidence,evidenceForm,revealLetter} from "./evidence.js";
 import {locate,requestExtraction} from "./extract.js";
 import {reviewForm,reviewData,markAll} from "./verify.js";
 import {compare,standard,shown,buyForm,weightNote} from "./comparison.js";
+import * as office from "./office.js";
+import * as prepare from "./prepare.js";
+import * as updates from "./updates.js";
 import * as desk from "./desk.js";
 import * as cooperation from "./coordination.js";
 import * as pricing from "./pricing.js";
@@ -29,6 +32,7 @@ function loading(active){
   }
 }
 function signIn() {
+  updates.close();
   clearNotice();
   clearTimeout(follow);
   decisions.stop();
@@ -76,14 +80,16 @@ function page(){
       <p>请从本票当前可查的记录中重新核对。</p>
       ${button(source?"查看可用原件":"查看可用稿件","tab","primary",s.tab)}</section>`;
   }
-  const content=s.tab==="drafts"?pricing.drafts(s):s.tab==="compare"?h`${cooperation.handoff(s)}${compare(s,s.compare)}`:s.tab==="sources"?evidence(s):s.tab==="history"?h`${reviewHistory(s)}<section class="panel space"><h2>变更记录</h2>${historyItems(s.events,true,s.docs)}</section>`:overview(s);
-  return h`${header(s,sections())}${desk.writing(s)}${content}`;
+  const assist=prepare.panel(s);
+  const handoffFirst=s.tab==="compare";
+  const content=s.tab==="drafts"?pricing.drafts(s):s.tab==="compare"?h`${cooperation.handoff(s)}${handoffFirst?assist:null}${compare(s,s.compare)}`:s.tab==="sources"?evidence(s):s.tab==="history"?h`${reviewHistory(s)}<section class="panel space"><h2>变更记录</h2>${historyItems(s.events,true,s.docs)}</section>`:overview(s);
+  return h`${header(s,sections())}${handoffFirst?null:assist}${office.context(s)}${desk.writing(s)}${content}`;
 }
 function render(){
   work.close();
   const {me,q}=s;
   document.title=(q?q.reference:"客户询价")+" · 港序";
-  $("#app").innerHTML=h`<div class="workspace"><aside class="rail">${brand()}
+  $("#app").innerHTML=h`<div class="workspace"><aside class="rail">${brand()}${updates.badge()}
      <div class="rail-menu"><small>业务协同</small>${me.decisions?h`<a class="in-nav" href="/decisions/">${icon("stack")} 我的工作</a>`:null}${me.inbox?h`<a class="in-nav" href="/inbox/">${icon("stack")} 主动收件</a>`:null}${button("客户询价","list","selected","","mail")}
      ${me.actions.includes("team.suspend")?button("离岗与替补","op","","team.suspend","people"):null}</div>
      <div class="profile">${avatar(me.name)}<div><b>${me.name}</b><small>${roles[me.role]}<span class="profile-team"> · ${me.team}</span></small></div>
@@ -94,6 +100,7 @@ function render(){
     ${work.launcher(s)}${desk.launcher(s)}<button class="icon-button" type="button" data-act="refresh" aria-label="刷新">${icon("sync")}</button></div></div>
     <main id="work" data-inquiry="${q?.id}" data-version="${q?.version}">${me.inbox?h`<a class="in-link" href="/inbox/${q&&s.intake_id?s.intake_id:""}">${icon("back",15)} ${q&&s.intake_id?"查看收件与人工核对":"返回主动收件"}</a>`:null}<div data-live-tasks aria-live="polite">${invitations()}</div><span data-live-note role="status"></span>${page()}</main></div></div>`;
   desk.tray(s);
+  prepare.mount(s,usePreparation);
   if(s.tab==="sources")revealLetter();
   clearTimeout(follow);
   if(s.tasks||(me.role==="duty"&&q&&s.intake_id))follow=setTimeout(watch,3200);
@@ -103,8 +110,20 @@ window.addEventListener("resize",()=>{if(s.tab==="sources")revealLetter();});
 
 function changes(data){
   const deadlines=data.q&&[isLate(data.q,data.me),data.help?.some(r=>["offered","accepted"].includes(r.state)&&Date.parse(r.due_at)<=Date.parse(data.me.at))];
-  return JSON.stringify([deadlines,data.q?.version,data.me.decisions,data.review_state,data.help?.[0],
+  return JSON.stringify([deadlines,data.q?.version,data.cover,data.method,data.me.decisions,data.review_state,data.help?.[0],
     data.drafts?.map(d=>[d.id,d.current,d.selected]),data.coverage,data.supplements?.map(c=>[c.sha,c.matches]),data.candidates?.map(c=>[c.sha,c.required]),data.q?.holds,data.rates?.map(r=>[r.link,r.checked,r.eligible,r.binding])]);
+}
+
+// Keep the user's open record and receipt, but no longer present them as current instructions.
+function markPreviousStep(){
+  const card=$("#work .case-scope");
+  if(!card||card.dataset.previous)return;
+  card.dataset.previous="true";
+  card.closest(".case-step").setAttribute("aria-label","上次查看的进度");
+  $(".case-label",card).textContent="上次查看 · "+stamp(s.me.at,true)+" 上海";
+  $("h2",card).prepend("当时的进度 · ");
+  const receipt=$("#notice.result");
+  if(receipt)receipt.prepend("上次办理 · ");
 }
 
 // Background reads never submit, navigate or restore a workspace over the user's input.
@@ -112,7 +131,7 @@ async function watch(){
   const token=epoch,root=$("[data-live-tasks]");
   const active=()=>root?.isConnected&&epoch===token;
   const idle=()=>!document.hidden&&!$("#sheet[open]")&&!work.open()&&!s.dirty&&!s.unsent&&
-    !$(".writing,main details[open]")&&!document.activeElement?.closest("input,textarea,select");
+    !s.question?.text&&!$(".writing,main details[open]")&&!document.activeElement?.closest("input,textarea,select");
   try{
     if(!active()||document.hidden)return;
     const data=await api("page",s.q?{inquiry:s.q.id}:{});
@@ -133,7 +152,8 @@ async function watch(){
     // A new customer letter or expiry may invalidate the selected draft while it is open.
     const readingDraft=s.tab==="drafts";
     if(!idle()||(!readingDraft&&(!["summary","compare"].includes(s.tab)||s.viewChanged))){
-      note.innerHTML=h`<span class="handoff-warning">${isLate(data.q,data.me)?(data.q.replied_at?"承诺反馈":"首次回复")+"已超时，"+data.q.owner+" 请立即跟进。":""}本票进度已变化，保留当前页面。${button("核对最新进度","refresh","text")}</span>`;
+      markPreviousStep();
+      note.innerHTML=h`<span class="handoff-warning">${isLate(data.q,data.me)?(data.q.replied_at?"承诺反馈":"首次回复")+"已超时，"+data.q.owner+" 请立即跟进。":""}本票进度已变化，以下保留上次查看的内容。${button("核对最新进度","refresh","text")}</span>`;
       return;
     }
     clearNotice();
@@ -180,6 +200,7 @@ async function refresh(target){
   decisions.stop();
   if(location.pathname==="/"||location.pathname.startsWith("/inbox")||location.pathname.startsWith("/decisions")){
     const me=await api("me");
+    updates.listen(me,fail);
     if(location.pathname.startsWith("/decisions")||(location.pathname==="/"&&me.decisions)){
       incoming.stop();work.close();s.me=me;
       return decisions.open(me, fail);
@@ -198,6 +219,7 @@ async function refresh(target){
   });
   if(!data)return;
   const {q}=data;
+  updates.listen(data.me,fail);
   const fresh=s.q?.id!==q?.id||s.me?.id!==data.me.id||s.me?.role!==data.me.role||s.desk?.revision!==data.desk?.revision;
   const basisChanged=s.desk?.basis!==data.desk?.basis;
   Object.assign(s,data);
@@ -245,7 +267,7 @@ function readable(value){
   return String(value);
 }
 // The signed preview remains intact. Show business consequences before lookup keys.
-const lookupKeys=new Set(["id","inquiry","sha","binding","document","link","requirement",
+const lookupKeys=new Set(["jobs","waiting_help","draft_reviews","id","inquiry","sha","binding","document","link","requirement",
   "help","version","agreement","reply_revision","prior_version","message_id"]);
 const purposes={
   "party.confirm":"请对照发件邮箱、联系人授权和有效付款依据。只确认联系人权限和付款方，付款条件另核。不会收款或回复客户。",
@@ -303,12 +325,32 @@ function impactDetails(name,impact){
       <pre class="wrap quotation-preview">${impact.customer_text}</pre>`:null}
     ${records.length?h`<details class="review-record"><summary>查看原件标识与版本</summary>${facts(records)}</details>`:null}`;
 }
-async function preview(name,data,back=null){
-  const p=await api("actions/"+name+"/preview",{data});
-  staged={name,body:{key:crypto.randomUUID(),data,ticket:p.ticket},impact:p.impact,back};
+async function usePreparation(run){
+  const result=run.result;
+  if(result.kind==="filter"){
+    if(s.dirty||s.unsent)return notify("请先同步本人的修改。");
+    const selected=s.rates.filter(r=>result.links.includes(r.link));
+    if(selected.length!==result.links.length)return notify("回价已变，刷新后重新核对。");
+    s.compare={...standard,temporary:true,title:"按你的要求查看",members:selected.map(r=>r.code)};
+    s.tab="compare";s.rate=selected[0].link;s.viewChanged=true;
+    history.replaceState({},"","/inquiries/"+s.q.id+"#compare");
+    render();
+    const visible=Array.from(document.querySelectorAll(".offer[data-act=rate]")).map(b=>b.dataset.id);
+    if(visible.length!==selected.length||visible.some(v=>!result.links.includes(v)))return notify("未能验证筛选结果，请还原标准比选。");
+    $(".compare")?.scrollIntoView({block:"nearest"});
+    return notify("已筛选 "+selected.map(r=>r.code).join("、")+"，未限制核价范围。");
+  }
+  if(result.action==="buy.method")return preview(result.action,result.data,null,{preparation:run.id});
+  return onClick.help(s.can_request?"request":"return",null,run);
+}
+
+async function preview(name,data,back=null,origin=prepare.binding(s,name,data,back)){
+  const p=await api("actions/"+name+"/preview",{data,...origin});
+  staged={name,body:{key:crypto.randomUUID(),data,...origin,ticket:p.ticket},impact:p.impact,back};
   modal("核对 · "+p.title,h`<p class="hint">${p.rule}</p>
+    ${name==="mail.link"&&p.impact.category==="supplier"?h`<p class="preview-purpose">关联后，本机构获准查看本票成本的销售、采购和主管可查阅、下载这封原件。不会发给客户或供应商。</p>`:null}
     ${name==="mail.link"?cooperation.proofPreview(s,data.filename):null}
-    ${["buy.request","buy.respond"].includes(name)?cooperation.preview(p,s):impactDetails(name,p.impact)}
+    ${["cover.offer","cover.handle","buy.recall"].includes(name)?office.preview(name,p.impact):["buy.request","buy.respond"].includes(name)?cooperation.preview(p,s):name==="buy.method"?h`<p>${p.impact.hit}</p><p>${p.impact.miss}</p><p>${p.impact.effect}</p>`:impactDetails(name,p.impact)}
     ${data.reason?h`<p>办理原因 · ${data.reason}</p>`:null}
     <footer>${button("返回修改","amend")}${button("确认办理","commit","primary","","check")}</footer>`);
 }
@@ -317,6 +359,10 @@ function feedback(name,data,impact){
   if(data.transfer_policy==="clarify")return "已记录原话，待客户澄清";
   const task=s.help?.[0], c=s.coverage;
   const count=c?.total?"已核 "+c.done+"/"+c.total:"";
+  if(name==="cover.offer")return "已请"+impact.to+"代办，等对方接手。客户仍由"+impact.contact_owner+"负责";
+  if(name==="cover.handle")return data.decision==="ask"?"已提请"+impact.to+"核价，客户仍由"+impact.contact_owner+"负责":impact.effect+" · 客户由"+impact.contact_owner+"继续跟进";
+  if(name==="buy.recall")return "已收回核价，未正式交回。由"+impact.contact_owner+"重新安排";
+  if(name==="buy.method")return data.choice==="stop"?"已停用个人建议":"个人建议已保存，未代你交办";
   if(name==="buy.request"){
     return task?.state==="offered"&&task.pending===impact.to?"已邀请，等"+task.pending+"接手核价":"已提交核价邀请，请看最新进度";
   }
@@ -390,9 +436,23 @@ const onClick={
     s.rate=link;
     if(!shown(s,s.compare).some(r=>r.link===link))s.compare={...standard};
     render();
-    $('[data-panel="costs"]')?.scrollIntoView({block:"center"});
+    const panel=$('[data-panel="costs"]');
+    panel?.querySelector('[data-act="draft-open"]')?.focus({preventScroll:true});
+    panel?.scrollIntoView({block:"center"});
   },
-  help:step=>cooperation.form(s,step),chain:id=>cooperation.trace(s,id),
+  office:name=>office.form(s,name),
+  help:async (step,_,run)=>{
+    const owner=s.me.id, uid=s.q.id, item=s.help[0], page=epoch;
+    const data=await api("page",{inquiry:uid});
+    if(page!==epoch||s.me?.id!==owner||s.q?.id!==uid)return;
+    if(!data.q||data.me.id!==owner||data.me.role!==s.me.role)return window.location.reload();
+    if(changes(data)!==changes(s)||s.q.owner_id!==data.q.owner_id){
+      if(!s.dirty&&!s.unsent){Object.assign(s,data);render();}
+      return notify("本票已有变化，请核对最新接收人和依据后再办理。");
+    }
+    if(step!=="request"&&!item)return;
+    cooperation.form(s,step,run);
+  },chain:id=>cooperation.trace(s,id),
   "see-draft":id=>{if($("#sheet").open)$("#sheet").close();return go(s.q.id,"drafts",false,id);},
   proof:id=>{$("#sheet").close();return onClick["source-go"](id);},
   buy:name=>modal(titleOf[name],buyForm(s,name)),
@@ -407,7 +467,7 @@ const onClick={
   "source-go":id=>go(s.q.id,"sources",false,id),
   "select-doc":id=>{s.selectedDoc=id;s.viewChanged=true;render();$(".doc-nav .chosen")?.focus({preventScroll:true});},
   op:key=>modal(titleOf[key],form(s,key)),commit,
-  amend:()=>{const {name,back}=staged;staged=null;if(back){modal(titleOf[name],h`<div id="restore"></div>`);$("#restore").replaceWith(back);}else $("#sheet").close();}
+  amend:()=>{const {name,back}=staged;staged=null;if(back){modal(titleOf[name]||"返回修改",h`<div id="restore"></div>`);$("#restore").replaceWith(back);}else $("#sheet").close();}
 };
 document.addEventListener("click",async e=>{
   const button=e.target.closest("button[data-act]");
@@ -433,6 +493,7 @@ document.addEventListener("submit",async e=>{
     else if(f.id==="work-ask")await work.ask(f);
     else if(f.id==="ask")await onClick.ask(f);
     else if(f.dataset.draft)await preview(f.dataset.draft,pricing.params(s,f),f);
+    else if(f.dataset.office)await preview(...office.params(s,f),f);
     else if(f.dataset.help)await preview(...cooperation.params(s,f),f);
     else if(f.dataset.buy)await preview(f.dataset.buy,{id:s.q.id,version:s.q.version,link:f.dataset.link,reason:f.elements.reason.value},f);
     else if(f.dataset.review){

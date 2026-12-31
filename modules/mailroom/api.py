@@ -45,7 +45,7 @@ def _parse(raw, internal, rate_mailbox):
     return headers(raw, internal, rate_mailbox)
 
 
-def _permitted_slots(a):
+def _permitted_slots(a, *, self_buy=False):
     # Files in the training inbox are individually authorized by checksum, team and clock.
     if a.team != settings.GX_BATCH_TEAM:
         return
@@ -64,12 +64,14 @@ def _permitted_slots(a):
             continue
         if info["received_at"] > a.at:
             continue
-        if a.role not in (PROCURE if info["category"] == "supplier" else FOLLOW):
+        if not (self_buy and info["category"] == "supplier") and a.role not in (
+            PROCURE if info["category"] == "supplier" else FOLLOW
+        ):
             continue
         yield name, raw, msg, info
 
 
-def available(a):
+def available(a, *, self_buy=False):
     return [
         {
             "name": name,
@@ -77,14 +79,76 @@ def available(a):
             "title": info["subject"],
             "category": info["category"],
         }
-        for name, _, _, info in _permitted_slots(a)
+        for name, _, _, info in _permitted_slots(a, self_buy=self_buy)
     ]
 
 
-def unlinked_rates(a, linked):
-    """Only procurement may compare unassigned originals from its current approved batch."""
-    allowed(a.role in PROCURE)
-    for name, raw, msg, info in _permitted_slots(a):
+def inventory(a, uid):
+    """A closed training batch. Directory, office permit and live original links must agree."""
+    allowed(a.role in COST)
+    if not (a.team == settings.GX_BATCH_TEAM and mailbox.configured(a) and settings.GX_MR_RATES):
+        return None
+    files = settings.GX_RATE_FILES
+    if (
+        not files
+        or files & set(settings.GX_HIDDEN)
+        or {p.name for p in settings.GX_SOURCE_DIR.glob("MR-*.eml")} != set(files)
+    ):
+        return None
+    required = set()
+    for name in files:
+        try:
+            raw = (settings.GX_SOURCE_DIR / name).read_bytes()
+        except OSError:
+            return None
+        sha = digest(raw)
+        if settings.GX_MAIL_BATCH.get(name) != sha:
+            return None
+        _, info = _parse(raw, settings.GX_DOMAIN, settings.GX_BUY_MAILBOX)
+        parent, inconsistent = thread(raw)
+        if info["category"] != "supplier" or info["received_at"] > a.at or inconsistent:
+            return None
+        if not parent:
+            if sha in required:
+                return None
+            required.add(sha)
+    linked = [
+        (link.document.sha, str(link.pk), link.version)
+        for link in _visible(a).filter(inquiry=uid, active=True, document__sha__in=required)
+    ]
+    if Counter(k for k, *_ in linked) != Counter(required):
+        return None
+    return linked
+
+
+def approval_revision(a, *, offers_only=False):
+    """Opaque office policy version. Never disclose filenames or unlinked supplier data."""
+    import json
+
+    active = mailbox.configured(a)
+    # A signed return covers the original offers. Optional replies are re-read and
+    # signed separately in its preview. All other checks use the entire grant.
+    replies = set()
+    if offers_only and active:
+        allowed(a.role in PROCURE)
+        for name, raw, _, info in _permitted_slots(a):
+            parent, invalid = thread(raw)
+            if info["category"] == "supplier" and parent and not invalid:
+                replies.add(name)
+    grants = sorted(
+        (name, sha)
+        for name, sha in settings.GX_MAIL_BATCH.items()
+        if name not in settings.GX_HIDDEN
+        and name not in replies
+        and (name in settings.GX_RATE_FILES) == active
+    )
+    return digest(json.dumps([a.team, active, settings.GX_MR_RATES, grants]).encode())
+
+
+def unlinked_rates(a, linked, *, self_buy=False):
+    """Use the same approved batch for a qualified buyer or a personal self-service preview."""
+    allowed(a.role in PROCURE or self_buy)
+    for name, raw, msg, info in _permitted_slots(a, self_buy=self_buy):
         if info["category"] != "supplier" or digest(raw) in linked:
             continue
         yield dict(
@@ -145,12 +209,9 @@ def _record(link):
 
 def rows(a, pk):
     require(pk is not None, "请指定一笔询价。")
-    links = (
-        _visible(a)
-        .filter(inquiry=pk, active=True)
-        .prefetch_related(
-            Prefetch("document__parts", queryset=Part.objects.defer("raw").order_by("position"))
-        )
+    visible = _visible(a).filter(inquiry=pk)
+    links = visible.filter(active=True).prefetch_related(
+        Prefetch("document__parts", queryset=Part.objects.defer("raw").order_by("position"))
     )
     links = list(links.order_by("document__received_at", "id"))
     # Each version increments once per link/unlink. Count inactive links as well
@@ -169,7 +230,7 @@ def rows(a, pk):
             notices[link.pk] = "无法从本票原件核实直接回复关系，请核对发件人和本次原话。"
     revisions = Counter()
     if any(link.document.category == "supplier" for link in links):
-        withdrawn = _visible(a).filter(inquiry=pk, active=False, document__category="supplier")
+        withdrawn = visible.filter(active=False, document__category="supplier")
         for relation in [*links, *withdrawn]:
             d = relation.document
             if d.category == "supplier" and (parent := thread(bytes(d.raw))[0]):
@@ -206,8 +267,8 @@ def original(a, pk, position):
     return raw, d.filename, d.sha
 
 
-def link(a, p):
-    item = found(next((i for i in _permitted_slots(a) if i[0] == p.filename), None))
+def link(a, p, *, self_buy=False):
+    item = found(next((i for i in _permitted_slots(a, self_buy=self_buy) if i[0] == p.filename), None))
     name, raw, msg, info = item
     sha = digest(raw)
     doc = Document.objects.filter(team_id=a.team, sha=sha).first()
@@ -252,9 +313,12 @@ def link(a, p):
     return Plan("关联离线原件", impact, apply)
 
 
-def unlink(a, p):
+def unlink(a, p, *, self_buy=False):
     relation = found(_visible(a).filter(pk=p.id, active=True).first())
-    allowed(a.role in (PROCURE if relation.document.category == "supplier" else FOLLOW))
+    allowed(
+        (self_buy and relation.document.category == "supplier")
+        or a.role in (PROCURE if relation.document.category == "supplier" else FOLLOW)
+    )
     require(relation.version == p.version)
     before = _record(relation)
 

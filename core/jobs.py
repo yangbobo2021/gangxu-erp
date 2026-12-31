@@ -6,6 +6,28 @@ from datetime import timedelta
 from .access import active, colleague
 from .contracts import LEAD, allowed, iso, require
 from .models import Job
+from .work import Assignment, Refused
+from .contracts import Problem
+
+
+def transition(a, item, event, principal, *, proven=False):
+    """Adapt existing jobs and whole-object invitations without a second state store."""
+    try:
+        current = Assignment(
+            item.owner_id,
+            item.pending_id,
+            getattr(item, "state", "offered"),
+            item.due_at if isinstance(item, Job) else None,
+        )
+        return current.move(event, a.id, principal, a.at, proven=proven)
+    except Refused as exc:
+        raise Problem(str(exc)) from exc
+
+
+def set_assignment(job, next_step):
+    job.owner_id = next_step.owner
+    job.pending_id = next_step.pending
+    job.state = next_step.state
 
 
 def designated(team, role):

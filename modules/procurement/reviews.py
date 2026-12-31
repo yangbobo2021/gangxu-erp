@@ -9,6 +9,7 @@ from django.conf import settings
 from django.db.models import Q
 
 from core import access, jobs
+from core.work import Bounds
 from core.contracts import (
     Change,
     Edit,
@@ -23,7 +24,7 @@ from core.contracts import (
     iso,
     require,
 )
-from . import helpdesk
+from . import helpdesk, office
 from .models import DraftReview
 
 
@@ -51,7 +52,7 @@ def qualified(a):
     )
 
 
-def _authorized(a, r):
+def authorized(a, r):
     return (
         qualified(a)
         .filter(pk=r.reviewer_id, version=r.scope["reviewer_version"], grant_id=r.scope["grant"])
@@ -64,7 +65,7 @@ def return_revoked(a):
     changes = []
     for r in active(a):
         if (
-            not _authorized(a, r)
+            not authorized(a, r)
             and access.active(a.team).filter(pk=r.requester_id, role__in=FOLLOW).exists()
         ):
             changes.append(
@@ -123,6 +124,8 @@ def _change(r, before, reason):
 def _bound(a, q, drafts, h, draft):
     d = next((x for x in drafts if x["id"] == str(draft) and x["current"]), None)
     if not d or q["holds"] or q["pending_id"] or helpdesk.active(a).filter(inquiry=q["id"]).exists():
+        return None
+    if h and h.scope.get("proposal") and h.scope.get("delivered", {}).get("draft") != d["id"]:
         return None
     check = helpdesk.verified(h, q, d["link"], d["binding"], d["check_version"])
     if not check or check["cost"] != d["cost"]:
@@ -202,7 +205,10 @@ def submit(a, p, q, drafts, h, deadline, name):
         a.at < p.due_at < _limit(scope, deadline),
         "交回时间须在当前时刻之后，并早于稿件失效和客户回复期限。",
     )
+    allowed(office.reviewers(a, scope, qualified(a)).filter(pk=p.to).exists())
     scope.update(name)
+    if policy := office.rule(a, scope):
+        scope["policy"] = policy
     scope.update(
         requester_version=requester.version, reviewer_version=target.version, grant=target.grant_id
     )
@@ -230,7 +236,7 @@ def submit(a, p, q, drafts, h, deadline, name):
 def invalidity(a, r, q, drafts, h):
     if r.job.due_at <= a.at:
         return "已过交回期限，请退回后重新商定时间。"
-    if not _authorized(a, r):
+    if not authorized(a, r):
         return "指定人的选用资格已变化，请由对客主责收回并重新安排。"
     if (
         r.requester_id != q["owner_id"]
@@ -239,6 +245,11 @@ def invalidity(a, r, q, drafts, h):
         .exists()
     ):
         return "原销售职责已变，请由现主责重新安排。"
+    if (
+        r.scope.get("policy", {}) != office.rule(a, r.scope)
+        or not office.reviewers(a, r.scope, qualified(a)).filter(pk=r.reviewer_id).exists()
+    ):
+        return "本次预计毛利或主管把关要求已变，请收回后重核。"
     facts = _bound(a, q, drafts, h, r.scope["draft"])
     if not facts or any(r.scope[k] != v for k, v in facts.items()):
         return "询价、稿版或核价依据已变，不能选用旧稿。请交还销售核实。"
@@ -270,12 +281,13 @@ def respond(a, p, r, q, drafts, h):
         p.decision
     ]
     before = snapshot(r)
+    step = jobs.transition(a, task, "release" if p.decision == "return" else p.decision, q["owner_id"])
     owner = access.colleague(a, q["owner_id"], FOLLOW)
 
     def apply():
         if p.decision != "accept":
             return [_return(r, owner, title, p.reason)]
-        task.owner, task.pending, task.state = r.reviewer, None, "accepted"
+        jobs.set_assignment(task, step)
         return [_change(r, before, p.reason)]
 
     return Plan(
@@ -294,17 +306,19 @@ def finish(a, p, q, drafts, h):
         r.job.state == "accepted" and r.job.version == p.review_version and r.inquiry == p.id,
         "请先核对当前送选与接手记录。",
     )
+    scope = Bounds.all("select", [f"{r.scope['draft']}/{r.scope['draft_version']}/{r.scope['link']}"])
     require(
-        (r.scope["draft"], r.scope["draft_version"], r.scope["link"])
-        == (str(p.draft), p.draft_version, str(p.link)),
+        scope.permits("select", f"{p.draft}/{p.draft_version}/{p.link}"),
         "只能选用本次交办的指定稿。",
     )
     issue = invalidity(a, r, q, drafts, h)
     require(not issue, issue)
     before = snapshot(r)
+    step = jobs.transition(a, r.job, "finish", q["owner_id"], proven=True)
 
     def apply():
-        r.job.state, r.job.outcome = "done", "已内部选用"
+        jobs.set_assignment(r.job, step)
+        r.job.outcome = "已内部选用"
         return [_change(r, before, p.reason)]
 
     return Plan("确认内部选用指定稿", {"review": before}, apply)

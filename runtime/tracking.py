@@ -9,7 +9,7 @@ from core import access, jobs
 from core.contracts import Column, Change, FOLLOW, FINANCE, BUY, LEAD, Topic, iso
 from modules.inquiry import api as inquiry
 from modules.mailroom.api import mailbox
-from modules.procurement.api import helpdesk, reviews
+from modules.procurement.api import helpdesk, reviews, cover
 
 INTERVAL = timedelta(minutes=30)
 PURPOSES = {
@@ -82,6 +82,10 @@ def _current(a):
         if q["id"] in sources and not q["replied_at"]:
             task["origin"] = "demand:" + sources[q["id"]]
         yield task
+    for c in cover.open_items(a):
+        yield _task(
+            "cover", c.pk, c.scope["reference"], "限时代办提请核价", jobs.details(c.job), str(c.inquiry)
+        )
     for h in helpdesk.active(a):
         yield _task(
             "help", h.job_id, h.scope["reference"], "核对已有运价", jobs.details(h.job), str(h.inquiry)
@@ -135,6 +139,8 @@ def _schedule(a, last):
         role = roster.get(item["owner_id"], {}).get("role")
         if item["purpose"] in {PURPOSES["finance"], PURPOSES["escalation"]}:
             qualified = role == FINANCE
+        elif item["kind"] == "cover" and item["state"] == "accepted":
+            qualified = role == "ops"
         elif item["kind"] in ("help", "draft_review") and item["state"] == "accepted":
             qualified = role in {LEAD, BUY}
         else:
@@ -169,6 +175,17 @@ def tick(team):
     with access.receiver(team, install=True) as a:
         last = access.last_reviews(a)
         changes = reviews.return_revoked(a)
+        for c in cover.open_items(a):
+            q = inquiry.read(a, c.inquiry)
+            if a.at >= c.job.due_at or not cover.authorized(a, c, q):
+                changes.append(
+                    cover.back(
+                        a,
+                        c,
+                        access.colleague(a, q["owner_id"]),
+                        "代办期满或资格及依据变化，交还对客主责",
+                    )
+                )
         for key, item, anchor, check, supervisor in _schedule(a, last):
             prev = last.pop(key, None)
             if check > a.at:

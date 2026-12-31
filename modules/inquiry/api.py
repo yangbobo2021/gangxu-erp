@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 from django.db.models import Q
 from pydantic import Field, StrictInt
 
+from core import jobs
 from core.access import colleague
 from core.contracts import (
     Action,
@@ -201,7 +202,8 @@ def assign(a, p):
 def handover(a, p, take):
     q = _edited(a, p)
     allowed(q.pending_id == a.id)
-    owner = q.pending if take else q.owner
+    step = jobs.transition(a, q, "accept" if take else "decline", q.owner_id)
+    owner = colleague(a, step.owner)
     return Plan(
         "接手确认" if take else "退回待接",
         _basis(q) | {"next_owner": owner.name},
@@ -488,6 +490,9 @@ def pause_for_mail(a, q, document, text, arrived):
         link=document,
         source=document,
         filename="待核补件",
+        prior_basis=q.basis,
+        owner_id=q.owner_id,
+        paused_version=q.version + 1,
         intake=True,
         at=iso(a.at),
         received_at=iso(arrived),
@@ -499,6 +504,22 @@ def pause_for_mail(a, q, document, text, arrived):
     return _update(
         q, "收到可能影响当前依据的补件", document, holds=[*q.holds, issue], basis=q.basis + 1
     )()
+
+
+def lift(a, q, document, reason):
+    """A reversible hold can restore only its own unchanged professional basis."""
+    allowed(a.id == q.owner_id)
+    hold = q.holds[0] if len(q.holds) == 1 else {}
+    require(
+        not q.pending_id
+        and hold.get("intake")
+        and hold["link"] == document
+        and hold.get("paused_version") == q.version
+        and hold.get("owner_id") == a.id
+        and hold.get("prior_basis") == q.basis - 1,
+        "还有别的变化或待核来件，请逐项核实。",
+    )
+    return _update(q, reason, document, holds=[], basis=hold["prior_basis"])
 
 
 def revise_received(a, pk, values, documents, reason):

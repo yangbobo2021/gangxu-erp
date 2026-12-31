@@ -13,9 +13,12 @@
   <link rel="stylesheet" href="{% static 'gx/intake.css' %}">
   <link rel="stylesheet" href="{% static 'gx/work.css' %}">
   <link rel="stylesheet" href="{% static 'gx/decisions.css' %}">
+  <link rel="stylesheet" href="{% static 'gx/personal.css' %}">
+  <link rel="stylesheet" href="{% static 'gx/prepare.css' %}">
   <script type="module" src="{% static 'gx/app.js' %}"></script>
 </head>
 <body>
+  <aside id="arrival" role="status" aria-live="polite"></aside>
   <div id="notice" role="status" aria-live="polite" aria-atomic="true"></div>
   <div id="app"><main aria-busy="true">正在打开港序…</main></div>
   <aside aria-label="询价协作" id="copilot" hidden></aside>

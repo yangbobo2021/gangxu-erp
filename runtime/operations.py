@@ -17,7 +17,7 @@ from modules.inquiry import api as inquiry
 from modules.mailroom import api as mail
 from core.contracts import FOLLOW, PROCURE, COST
 from modules.pricing import api as pricing
-from modules.procurement.api import helpdesk, reviews
+from modules.procurement.api import helpdesk, reviews, office, cover
 
 
 class Suspend(Input):
@@ -99,6 +99,7 @@ ACTIONS = {
     act.name: act
     for act in (
         *inquiry.ACTIONS,
+        mandates.WORK,
         *intake.ACTIONS,
         *inbox.ACTIONS,
         *MAIL,
@@ -113,6 +114,7 @@ ACTIONS = {
 
 class Request(Input):
     data: dict
+    preparation: UUID | None = None
 
 
 class Confirmation(Request):
@@ -128,6 +130,14 @@ def execute(a, name, mode, body):
     envelope = (Request if mode == "preview" else Confirmation).model_validate(body)
     payload = action.input.model_validate(envelope.data)
     values = payload.model_dump(mode="json")
+    if name == "buy.respond" and values["recipient"] is None and values["contact_version"] is None:
+        values.pop("recipient")
+        values.pop("contact_version")
+    if name == "buy.respond" and values["draft"] is None and values["draft_version"] is None:
+        values.pop("draft")
+        values.pop("draft_version")
+    if name == "buy.request" and values.get("targets") is None:
+        values.pop("targets", None)
     if name == "draft.save" and values["opened"] is None:
         # Older receipts already included edit_revision, but not the independent form's basis.
         values.pop("opened")
@@ -135,12 +145,19 @@ def execute(a, name, mode, body):
         # Preserve the digest of already committed, unscoped selections.
         values.pop("review")
         values.pop("review_version")
+    if envelope.preparation:
+        values = dict(data=values, preparation=str(envelope.preparation))
     normalized = json.dumps(values, sort_keys=True, separators=(",", ":"))
     digest = hashlib.sha256(normalized.encode()).hexdigest()
     if mode == "commit":
         result = access.previous(a, envelope.key, name, digest)
         if result:
             return result
+    proposal = (
+        assistance.preparation.for_action(a, envelope.preparation, name, payload)
+        if envelope.preparation
+        else None
+    )
     plan = action.prepare(a, payload)
     if name in {"inquiry.accept", "inquiry.decline", "inquiry.assign"}:
         hand = intake.handover(a, plan, payload)
@@ -154,24 +171,60 @@ def execute(a, name, mode, body):
                 + reviews.for_owner(a, after["id"], after["owner_id"], payload.reason)
             )
 
-        assisting = {
-            str(h.pk): h.job.version
-            for h in helpdesk.active(a).filter(inquiry=payload.id, job__state="offered")
-        }
-        active = {str(r.job_id): r.job.version for r in reviews.active(a).filter(inquiry=payload.id)}
-        impact = hand.impact | ({"waiting_help": assisting} if assisting else {})
-        plan = Plan(hand.title, impact | ({"draft_reviews": active} if active else {}), move)
+        impact = _follow_up(a, name, payload, hand.impact)
+        plan = Plan(hand.title, impact, move)
     if name == "inquiry.register" and mail.mailbox.configured(a):
         intake.check_manual(a, payload)
     if mode == "preview":
         return access.preview(a, action, digest, plan)
-    return access.record(a, name, envelope.key, digest, envelope.ticket, plan)
+    result = access.record(a, name, envelope.key, digest, envelope.ticket, plan)
+    if proposal:
+        assistance.preparation.applied(a, proposal, result)
+    assistance.preparation.react(a, result)
+    return result
+
+
+def _follow_up(a, name, payload, impact):
+    """Bind both outstanding invitations and work already taken to this confirmation."""
+    work = list(helpdesk.active(a).filter(inquiry=payload.id))
+    selecting = list(reviews.active(a).filter(inquiry=payload.id))
+    if not work and not selecting:
+        return impact
+    owner = impact["owner"]
+    next_owner = impact.get("pending") or impact["next_owner"]
+    offering = name == "inquiry.assign"
+    declining = name == "inquiry.decline"
+    incoming = payload.to if offering else a.id
+    if declining:
+        note = f"只退回整票邀请。{owner}继续跟进客户和在途工作。"
+    else:
+        note = f"只邀请{next_owner}接手整票，接手前由{owner}负责。" if offering else ""
+        note += f"接手后由{next_owner}跟进客户和在途工作。"
+    if work:
+        impact = impact | {"waiting_help": {str(h.pk): h.job.version for h in work}}
+        for h in work:
+            job = h.job
+            if job.state == "offered":
+                if not declining and job.pending_id == incoming:
+                    note += f"接手整票后撤回给{next_owner}本人的核价邀请，需重新安排核价。"
+                    continue
+                note += f"{job.pending.name}还未接手核价，原邀请保留。"
+            else:
+                note += f"{job.owner.name}已接手核价。"
+            due = iso(job.due_at)[:16].replace("T", " ")
+            note += f"核价期限仍为 {due}（上海），"
+            note += ("整票接手后" if not declining else "") + f"交回给{next_owner}。"
+    if selecting:
+        impact = impact | {"draft_reviews": {str(r.job_id): r.job.version for r in selecting}}
+        note += "原送选不变。" if declining else f"整票接手后原送选退回给{next_owner}重新核对。"
+    return impact | {"follow_up": note}
 
 
 discovery.validate(discovery.TOPICS, ACTIONS)
 query = discovery.query
 
 
+@mail.mailbox.one_read
 def catalog(a, body):
     Input.model_validate(body)
     return discovery.catalog(a, ACTIONS) | {"skills": assistance.discover(a)}
@@ -184,6 +237,12 @@ class Trail(Input):
 
 def events(a, body):
     req = Trail.model_validate(body)
+    if req.kind == "cover":
+        cover.visible(a, req.object)
+        return access.history(a, req.kind, str(req.object))
+    if req.kind == "method":
+        found(office.own(a).filter(pk=req.object).first())
+        return access.history(a, req.kind, str(req.object))
     if req.kind == "draft_review":
         allowed(a.role in COST)
         r = reviews.one(a, req.object)
@@ -222,19 +281,23 @@ def events(a, body):
     return access.history(a, req.kind, str(req.object))
 
 
+@mail.mailbox.one_read
 def identity(a):
     return {
         "id": a.id,
+        "authority": a.authority,
         "team": a.team,
         "role": a.role,
         "name": a.name,
         "at": iso(a.at),
         "members": access.colleagues(a),
-        "sources": mail.available(a),
+        "sources": mail.available(a, self_buy=bool(office.self_grant(a))),
         "decisions": decisions.involved(a),
         "inbox": a.role in inbox.ROLES and mail.mailbox.configured(a),
         "mandate": mandates.personal(a) if a.role in FOLLOW and mail.mailbox.configured(a) else None,
         "skills": list(assistance.discover(a)),
+        "prepare": assistance.preparation.authorized(a),
+        "can_prepare": a.role in COST and mail.mailbox.configured(a) and mail.mailbox.box(a).model,
         "actions": [op.name for op in ACTIONS.values() if discovery.available_to(a, op)],
     }
 

@@ -80,6 +80,14 @@ def _row(a, d):
             if issue not in {i for x in open_items for i in x["issues"]}
         ],
         pending_count=len(open_items),
+        unchanged=bool(
+            q
+            and a.id == q["owner_id"]
+            and not q["pending_id"]
+            and len(open_items) == len(q["holds"]) == 1
+            and q["holds"][0].get("paused_version") == q["version"]
+            and adoption.chaser(open_items[0], q)
+        ),
         available=[x["document"] for x in actionable],
         latest=docs[-1]["received_at"],
         next_step=(
@@ -271,6 +279,41 @@ def dispatch(a, p):
     )
 
 
+def unchanged(a, p):
+    d, docs, guard = _review(a, p)
+    require(d.inquiry_id and d.job.purpose == "inquiry" and not d.job.pending_id)
+    doc = found(next((r for r in docs if r["document"] == str(p.document)), None))
+    q = inquiry.read(a, d.inquiry_id)
+    require(
+        adoption.chaser(doc, q)
+        and doc["party"]["customer_code"] == q["customer_code"]
+        and [x["document"] for x in docs if x["status"] in ("pending", "possible_copy")]
+        == [str(p.document)],
+        "请核实最新原文、客户和业务要求，不能按纯催件处理。",
+    )
+    resume = inquiry.lift(a, d.inquiry, str(p.document), p.reason)
+
+    def apply():
+        linked = mail.bind(a, q["id"], str(p.document), p.reason)
+        return [
+            linked,
+            *resume(),
+            demands.handled(a, d, q["id"], {str(p.document): linked.object}, d.decisions, p.reason),
+        ]
+
+    return Plan(
+        "仅催进度，要求未变",
+        guard
+        | dict(
+            document=str(p.document),
+            sha=doc["sha"],
+            text=doc["excerpt"],
+            effect="关联原件并解除本次暂停。仍有效的核价继续使用，旧预览作废，不发信。",
+        ),
+        apply,
+    )
+
+
 def confirm(a, p):
     d, docs, guard = _review(a, p)
     selected = set(map(str, p.documents))
@@ -359,6 +402,14 @@ def confirm(a, p):
 ROLES = FOLLOW | {FINANCE}
 ACTIONS = (
     mandates.DELEGATE,
+    Action(
+        "intake.unchanged",
+        "核实仅催进度",
+        FOLLOW,
+        adoption.Unchanged,
+        unchanged,
+        "由当前对客主责核对整份原文，只解除这一封造成的暂停。",
+    ),
     Action("intake.takeover", "接管读信", FOLLOW, Edit, stop_reading, "停止当次提取，原件继续保留。"),
     Action(
         "intake.resolve",
@@ -408,9 +459,9 @@ TOPIC = Topic(
     columns(
         "id job purpose owner_id owner pending_id pending version received_at due_at next_check state outcome "
         "customer_code reference inquiry materials decisions party current draft recommend subject issues "
-        "pending_count available latest next_step",
+        "pending_count available latest next_step unchanged",
         "标识 公司任务 类别 主责标识 主责 待接人标识 待接人 版本 原始到件 回复期限 下次检查 状态 结果 "
-        "客户编号 客户参考 询价标识 来件 人工决定 联系人 在办询价 草稿 建议 主题 待核 未决数 可处理原件 最近来件 下一步",
+        "客户编号 客户参考 询价标识 来件 人工决定 联系人 在办询价 草稿 建议 主题 待核 未决数 可处理原件 最近来件 下一步 可核为催问",
     ),
     ROLES,
     rows,

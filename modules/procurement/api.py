@@ -8,6 +8,8 @@ from uuid import UUID
 from core.contracts import COST, Change, Column, Edit, Plan, Topic, Version, allowed, require
 from . import helpdesk as helpdesk
 from . import reviews as reviews
+from . import office as office
+from . import cover as cover, facts as facts
 from .domain import assess, calculate, weight_basis
 from .transfer import assess_transfer, group, pending_supplements
 from .models import RateCheck, Selection, Supplier
@@ -78,7 +80,7 @@ def uncovered(a, q, party, documents):
 
 def rate_fields():
     names = "code supplier link link_version sha received_at subject scope currency per_kg security days lower upper factor valid_before issues applicable terms transfer transfer_sources reply_revision transfer_pending"
-    labels = "方案 供应商 依据 依据版本 指纹 回价时间 主题 服务范围 币种 空运单价 安检费 预计天数 最低计费重 最高计费重 体积系数 截止前有效 待核项 条件匹配 原始条款 中转核对 补证依据 补证修订 中转待核原因"
+    labels = "方案 供应商 依据 依据版本 指纹 回价时间 主题 服务范围 币种 空运单价 安检费 预计天数 最低计费重 最高计费重 体积系数 截止前有效 核价障碍 满足初步计价条件 原始条款 中转核对 补证依据 补证修订 中转待核原因"
     units = {
         "per_kg": "USD/kg",
         "security": "USD",
@@ -119,7 +121,7 @@ def chosen(a, uid):
 
 
 def binding(q, party, rate):
-    facts = [
+    parts = [
         q["id"],
         q["basis"],
         q["boxes"],
@@ -140,7 +142,7 @@ def binding(q, party, rate):
         rate["sha"],
     ]
     return hashlib.sha256(
-        json.dumps(facts, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+        json.dumps(parts, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
 
 
@@ -290,6 +292,7 @@ def check(a, p, q, offer):
             h.job.state == "accepted" and h.job.owner_id == a.id and h.basis == q["basis"],
             "请当前协助人接手后核价。依据已变时须明确退回。",
         )
+        helpdesk.assert_grant(a, h, offer)
     replace = bool(h and offer["checked"] and not helpdesk.confirmed(a, h, offer))
     plan = _plan(
         a,

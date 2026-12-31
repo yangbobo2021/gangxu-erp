@@ -60,12 +60,13 @@ export function queue(s){
   }):h`<p class="in-no">${records.length?"没有符合条件的事项":"正在等候新来件"}</p>`;
 }
 
+import {badge} from "./updates.js";
 export function layout(s){
   const {me,item:d}=s;
-  return h`<div id="inbox" data-mode="${s.mode}">
+  return h`<div id="inbox" data-current="${s.item?.id||""}" data-mode="${s.mode}">
     <header class="in-bar">${brand()}
       <nav><a class="here" href="/inbox/">${icon("mail")} 主动收件</a>${me.role!=="finance"?h`<a href="/inquiries/">客户询价</a>`:null}</nav>
-      <div class="in-spacer"></div><span class="in-training">隔离演练</span><div class="profile">${avatar(me.name)}<div>${me.name}<small>${roles[me.role]}<span class="profile-team"> · ${me.team}</span></small></div>
+      <div class="in-spacer"></div>${badge()}<span class="in-training">隔离演练</span><div class="profile">${avatar(me.name)}<div>${me.name}<small>${roles[me.role]}<span class="profile-team"> · ${me.team}</span></small></div>
       <button data-act="logout" class="icon-button" aria-label="退出登录">${icon("exit")}</button></div>
     </header>
     <div class="in-toolbar"><div class="in-heading"><h1>收件工作台</h1><span class="in-caption">上海时间</span></div><div id="mail-status">${coverage(s.coverage)}</div>
@@ -163,7 +164,7 @@ function direction(s,stage){
     const q=d.current;
     return tell("待你决定是否接手","由你接手这票客户询价吗？",h`
       <p>${d.owner} 请你跟进${d.party.customer||"本票"}。${q?[q.cargo,text("boxes",q.boxes),text("gross_kg",q.gross_kg),q.preference].filter(Boolean).join(" · "):"接手后需要先核实来件。"}</p>
-      ${q?h`<p>销售还需核对 ${q.missing.length} 项运输资料${q.missing.length?"（"+q.missing.map(label).join("、")+"）":""}。请另核客户与付款方。打开询价仅供查看，点击接手并确认后才转交。</p>`:null}
+      ${q?h`<p>${q.missing.length?"销售还需核对 "+q.missing.length+" 项运输资料（"+q.missing.map(label).join("、")+"）":q.holds.length?"有变更待核":"运输资料已核对"}。请查看客户与付款方的核实进度。打开询价仅供查看，点击接手并确认后才转交。</p>`:null}
       ${d.pending_count?h`<p class="in-amber">还有来件待核，接手后请先核对原件。</p>`:null}`,
       [cmd("handover","接手","accept","primary"),cmd("handover","退回","decline"),action],
       (d.schedule?.late?"回复已超时，接手后请立即跟进。":"接手后由你负责在 "+stamp(d.due_at,true)+" 前回复客户。")+"退回请说明原因，仍由"+d.owner+"跟进。");
@@ -191,6 +192,11 @@ function direction(s,stage){
         questionFor(d)?cmd("question","查看询问内容","","","mail"):null,
         cmd("wait",due?"安排下次跟进":"调整跟进时间","","","time"),d.available.length?edit("先核对已有资料",false):null,action],
       "仅设置跟进提醒，没有发信。有新来信请核对原件，演练中不要联系真实客户。");
+  }
+  if(stage==="review"&&d.unchanged){
+    const doc=d.materials.find(m=>m.status==="pending");
+    return tell("由你核对","客户只是在问进度吗？",h`<blockquote>${doc?.excerpt}</blockquote><p>请核对整封原信。只问进度才能保留仍有效的核价。若要求发生变化，请按补件处理。</p>`,
+      [cmd("unchanged","核实仅催进度","","primary"),edit("按补件核对",false)],"不会登记已回复，也不延长客户期限。");
   }
   if(stage==="conflict"){
     const impact=disputed.some(k=>["gross_kg","volume_cbm"].includes(k))?
@@ -251,6 +257,7 @@ function detail(s){
       </div>
     </header>
     <div class="in-scroll" tabindex="-1">
+    ${s.reminderResult?h`<div class="in-warning" role="status"><b>刚才的提醒预览 · ${s.reminderResult}</b> 请先核对最新来件。</div>`:null}
     <div class="${stage?"in-stage":""}">
     ${direction(s,stage)}
     <div id="in-receipt" role="status">${s.receipt?h`<div class="in-done">${icon("check")} ${s.receipt.title} · 回执 ${s.receipt.id.slice(0,8)} ${cmd("history","查看记录","","in-small")}</div>`:null}</div>

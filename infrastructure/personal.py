@@ -29,6 +29,8 @@ class PersonalTransport:
         cfg = self._load()
         ensure(cfg == self.config and job.team_id == self.team and job.role in cfg["roles"])
         expected = {"plan": "organize_inquiry", "work": "review_work", "extract": "extract_source"}
+        if job.intent == "prepare":
+            expected["prepare"] = "prepare_result" if job.scope["step"] else "prepare_task"
         ensure(skill.tool == expected.get(job.intent))
         if job.intent == "extract":
             ensure(job.scope["source"] in cfg["approved"])
@@ -49,6 +51,12 @@ class PersonalTransport:
             run=str(job.pk),
             work=fingerprint([self.team, str(job.inquiry), job.scope.get("targets")]),
         )
+        if job.intent == "prepare":
+            self.ledger.ref["work"] = job.scope["round"]
+            self.ledger.limits = {
+                **self.ledger.limits,
+                "work": min(2, self.ledger.limits.get("work", 2)),
+            }
         ensure(self.ledger.scope())
 
     def allowed(self, tool, data):

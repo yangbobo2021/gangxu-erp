@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import Field
 
+from core.access import history
 from core.contracts import (
     COST,
     LEAD,
@@ -13,6 +14,7 @@ from core.contracts import (
     Edit,
     Input,
     Plan,
+    Problem,
     Topic,
     When,
     Version,
@@ -56,7 +58,7 @@ def _value(d):
         "transfer": None,
         "requirement": None,
         "transfer_sources": [],
-        **d.snapshot,
+        **{k: v for k, v in d.snapshot.items() if k not in ("owner_id", "commission")},
     }
 
 
@@ -64,15 +66,45 @@ def existing(a, uid):
     return found(Draft.objects.filter(team_id=a.team, pk=uid).first()).inquiry
 
 
-def current(d, q, offer, at):
+def _owner_at_save(a, d, version):
+    if "owner_id" in d.snapshot:
+        return d.snapshot["owner_id"]
+    # 1.3 kept the responsible person's name on the draft. Resolve the person from
+    # the two original receipts in commit order, never from today's roster.
+    try:
+        saved = history(a, "draft", str(d.id))["events"][0]
+        changes = history(a, "inquiry", str(d.inquiry))["events"]
+    except Problem:
+        return None
+    after = saved["after"]
+    if (
+        saved["version"] != 1
+        or saved["action"] != "draft.save"
+        or after.get("inquiry") != str(d.inquiry)
+        or after.get("link") != str(d.link)
+        or after.get("sequence") != d.sequence
+        or any(after.get(k) != v for k, v in d.snapshot.items())
+    ):
+        return None
+    previous = [e for e in changes if e["id"] < saved["id"]]
+    if not previous or len(changes) != version or changes[-1]["version"] != version:
+        return None
+    q = previous[-1]["after"]
+    if q.get("owner") == d.snapshot["owner"] and q.get("basis") == d.snapshot["version_basis"]:
+        return q.get("owner_id")
+    return None
+
+
+def current(d, q, offer, a):
     return bool(
         offer
         and offer["eligible"]
         and offer["checked"]
         and d.snapshot["binding"] == offer["binding"]
         and d.snapshot["check_version"] == offer["check_version"]
+        and q["owner_id"] == _owner_at_save(a, d, q["version"])
         and q["owner"] == d.snapshot["owner"]
-        and at < datetime.fromisoformat(d.snapshot["valid_before"])
+        and a.at < datetime.fromisoformat(d.snapshot["valid_before"])
     )
 
 
@@ -82,7 +114,7 @@ def rows(a, q, rates, chosen):
     latest = set()
     for d in _set(a, q["id"]).order_by("-created_at", "-sequence", "id"):
         offer = lookup.get(str(d.link))
-        valid = d.link not in latest and current(d, q, offer, a.at)
+        valid = d.link not in latest and current(d, q, offer, a)
         latest.add(d.link)
         result.append(
             _value(d)
@@ -91,8 +123,34 @@ def rows(a, q, rates, chosen):
     return result
 
 
-def save(a, p, q, party, offer):
-    allowed(a.role == LEAD or a.id == q["owner_id"])
+def commissioned(a, uid, commission):
+    """Identify only the drafts made under this precise accepted assignment."""
+    return {str(d.id) for d in _set(a, uid).filter(snapshot__commission=commission)}
+
+
+def delivery(a, p, q, rates, commission):
+    d = found(_set(a, q["id"]).filter(pk=p.draft, version=p.draft_version).first())
+    offer = next((r for r in rates if r["link"] == str(d.link)), None)
+    require(
+        current(d, q, offer, a)
+        and d.snapshot.get("commission") == commission
+        and not _set(a, q["id"]).filter(link=d.link, sequence__gt=d.sequence).exists(),
+        "本次受托的稿件、依据或版本已变。",
+    )
+    return dict(
+        draft=str(d.pk),
+        version=d.version,
+        link=str(d.link),
+        sale=d.snapshot["sale"],
+        valid_before=d.snapshot["valid_before"],
+        owner_id=q["owner_id"],
+        cost=d.snapshot["cost"],
+        sequence=d.sequence,
+    )
+
+
+def save(a, p, q, party, offer, *, commission=None):
+    allowed(commission or a.role == LEAD or a.id == q["owner_id"])
     require(offer["checked"] and offer["eligible"], "请先按当前回价核价。")
     require(
         a.at < p.valid_before <= datetime.fromisoformat(offer["valid_before"]),
@@ -101,6 +159,10 @@ def save(a, p, q, party, offer):
     prior = _set(a, p.id).filter(link=p.link).order_by("-sequence").first()
     version = prior.sequence + 1 if prior else 1
     data = snapshot(a, q, party, offer, p, prior.snapshot if prior else None)
+
+    data["owner_id"] = q["owner_id"]
+    if commission:
+        data["commission"] = commission
 
     def apply():
         draft = Draft.objects.create(
@@ -139,7 +201,7 @@ def choose(a, p, q, offer):
     draft = found(_set(a, p.id).filter(pk=p.draft).first())
     require(draft.link == p.link and draft.version == p.draft_version, "目标草稿与当前版本或方案不符。")
     require(
-        current(draft, q, offer, a.at)
+        current(draft, q, offer, a)
         and not _set(a, p.id).filter(link=p.link, sequence__gt=draft.sequence).exists(),
         "草稿依据已过期。",
     )

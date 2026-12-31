@@ -9,6 +9,7 @@
 .case-step:not(.case-due)>div:first-child,.case-step>.case-scope{flex:1 1 310px;min-width:0;overflow-wrap:anywhere}
 .case-step h2{font-size:19px;color:var(--deep);margin-bottom:3px}
 .case-step p{font-size:14px;color:#3c5c55;line-height:1.7}
+.case-step:has(.case-scope[data-previous]){background:var(--soft);border-color:var(--line)}
 .case-step .actions{flex-wrap:wrap;max-width:100%}
 .case-step.case-due{background:#fffaf1;border-color:#ead5ae}
 .case-due .reply-alert{flex:1 0 100%;display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:10px;border-bottom:1px solid #ead5ae;padding-bottom:12px}
@@ -244,4 +245,12 @@ dialog footer{flex-wrap:wrap}
 .return-facts>div{padding-top:8px;border-top:1px solid var(--edge)}
 .return-facts p{margin:4px 0}
 .return-facts small{display:block;color:var(--muted);line-height:1.55}
+/* A long handback can reveal its full text without moving the preview under the pointer. */
+@media(min-width:760px) and (min-height:540px){
+  dialog[open]:has(form[data-help="return"]){display:flex;flex-direction:column;height:min(90dvh,860px)}
+  dialog:has(form[data-help="return"]) header{flex:none}
+  dialog:has(form[data-help="return"]) .inner,dialog form[data-help="return"]{flex:1;display:flex;flex-direction:column;padding-bottom:0}
+  dialog form[data-help="return"] footer{position:sticky;bottom:0;background:white;padding-block:12px 18px;margin-top:auto}
+  dialog form[data-help="return"] .reason-input{scroll-margin-block:75px 90px;margin-bottom:16px}
+}
 .reason-preview{padding:10px;background:#f2f8f6;border-radius:8px;overflow-wrap:anywhere;white-space:pre-wrap}

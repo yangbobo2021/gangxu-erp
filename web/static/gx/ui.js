@@ -98,6 +98,7 @@ export async function api(path,body={}) {
     headers:{"X-CSRFToken":token,"Content-Type":"application/json"},body:JSON.stringify(body)});
   const payload=await r.json().catch(()=>({detail:"连接中断或会话失效，请刷新后核对。"}));
   if(!r.ok) throw Object.assign(new Error(payload.detail||"未能完成请求，请重试。"),{status:r.status});
+  if(path.startsWith("actions/")&&path.endsWith("/commit"))document.dispatchEvent(new Event("work-changed"));
   return payload;
 }
 let timeout;
@@ -186,3 +187,13 @@ export function fieldIssue(field,message){
   field.scrollIntoView({block:"center"});
 }
 document.addEventListener("input",e=>clearFieldIssue(e.target));
+
+export function original(s,id,caption=""){
+  const doc=s.docs.find(x=>x.id===id);
+  if(!doc)return h`<p>当前无权查看或没有匹配原件，请重新核实。</p>`;
+  return h`<div class="decision-original"><b>${doc.subject}</b><small>${stamp(doc.received_at,true)} · ${doc.sender}</small>
+    <pre>${doc.body}</pre>
+    ${doc.parts.map(part=>h`<details><summary>${part.name} · 核对附件</summary>
+      <pre>${part.text}</pre><a download href="/api/original/${doc.id}/${part.number}">下载此附件</a></details>`)}
+    <a download href="/api/original/${doc.id}/0" aria-description="${caption}">下载邮件原件${caption?" · "+caption:""}</a></div>`;
+}

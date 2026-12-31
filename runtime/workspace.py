@@ -7,7 +7,8 @@ from uuid import UUID
 from core import access
 from core.contracts import COST, Input, PROCURE, READ, SELL, iso
 from modules.mailroom.api import mailbox
-from modules.procurement.api import billing, helpdesk, reviews
+from modules.pricing import api as pricing
+from modules.procurement.api import billing, helpdesk, reviews, cover, office
 from . import assistance, buying, cowork, operations, inbox, decisions, tracking
 
 
@@ -26,6 +27,7 @@ def direct_work(a, schedule):
     ]
 
 
+@mailbox.one_read
 def page(a, body):
     req = Load.model_validate(body)
     me = operations.identity(a)
@@ -57,10 +59,29 @@ def page(a, body):
         "review_state": None,
         "review_log": None,
         "requires_review": False,
+        "commissioned": [],
+        "method": None,
+        "standins": [],
+        "cover": None,
     }
     if current:
         uid = current["id"]
+        response["cover"] = next(
+            (
+                cover.info(c)
+                for c in cover.open_items(a).filter(inquiry=uid)
+                if a.id in (c.worker_id, c.principal_id)
+            ),
+            None,
+        )
+        if response["cover"]:
+            response["cover"]["note"] = operations.events(
+                a, dict(kind="cover", object=response["cover"]["job"])
+            )["events"][0]["reason"]
+        if current["owner_id"] == a.id and a.role in SELL:
+            response["standins"] = list(cover.staff(a).values("id", "name"))
         if a.role in COST:
+            response["method"] = office.suggestions(a, current)
             response["requires_review"] = reviews.protected(a, uid)
             assignment = next(decisions.assignments(a, uid), None)
             if assignment:
@@ -94,10 +115,23 @@ def page(a, body):
             h = helpdesk.active(a).filter(inquiry=uid).first()
             response["can_request"] = bool(
                 not h
+                and not response["cover"]
+                and "buy.request" in me["actions"]
                 and a.id == current["owner_id"]
                 and a.role in SELL
                 and helpdesk.needs_help(a, current, response["rates"])
             )
+            if (
+                not h
+                and response["method"]
+                and response["method"]["self_buy"]
+                and not response["requires_review"]
+                and not current["pending_id"]
+                and not response["cover"]
+            ):
+                q, party, offers = buying.evaluate(a, uid)
+                candidates, _, supplements = buying.batch(a, q, party, offers, response["docs"])
+                response.update(candidates=candidates, supplements=supplements)
             if h and h.job.state == "accepted":
                 rates = response["rates"]
                 pending = []
@@ -105,9 +139,27 @@ def page(a, body):
                     q, party, _ = buying.evaluate(a, uid)
                     candidates, pending, supplements = buying.batch(a, q, party, rates, response["docs"])
                     if h.basis == q["basis"] and not q["holds"]:
+                        if h.scope.get("fixed"):
+                            candidates = []
+                            supplements = [
+                                r for r in supplements if r["parent_link"] in h.scope["fixed"]
+                            ]
                         response["candidates"] = candidates
                         response["supplements"] = supplements
                 response["coverage"] = helpdesk.coverage(a, h, rates, pending)
+                if (
+                    h.scope.get("proposal")
+                    and h.job.owner_id == a.id
+                    and response["coverage"]["complete"]
+                    and "draft.save" in me["actions"]
+                ):
+                    commission = dict(
+                        job=str(h.pk), worker=a.id, grant=h.scope["proposal"], version=h.job.version
+                    )
+                    approved = pricing.commissioned(a, uid, commission)
+                    response["commissioned"] = [
+                        d["id"] for d in response["drafts"] if d["current"] and d["id"] in approved
+                    ]
         if "extract" in me["skills"]:
             response["extractions"] = assistance.extractions(a, {"inquiry": uid})["records"]
     return response
@@ -117,6 +169,7 @@ class Incoming(Input):
     item: UUID | None = None
 
 
+@mailbox.one_read
 def intake(a, body):
     """Read the authorized queue, clocks and selected history under the same office lock."""
     req = Incoming.model_validate(body)
@@ -206,6 +259,7 @@ def intake(a, body):
     return dict(me=me, records=cards, coverage=coverage, item=current, events=events, checks=checks)
 
 
+@mailbox.one_read
 def board(a, body):
     """Return the decision and the current person's editor under one office lock."""
     from core.contracts import allowed, found

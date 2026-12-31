@@ -1,7 +1,9 @@
 # SPDX-FileCopyrightText: 2026 yangbobo2021 <95600496+yangbobo2021@users.noreply.github.com>
 """The channel book. A receipt of bytes never constitutes acceptance of a customer instruction."""
 
+from contextvars import ContextVar
 from datetime import timedelta
+from functools import wraps
 from uuid import uuid4
 
 from django.utils import timezone
@@ -14,12 +16,37 @@ from . import custody
 from .models import Arrival, Document, Link, Mailbox, Part, Reading
 
 
+_reading = ContextVar("mailbox_read", default=(None, None))
+
+
+def one_read(view):
+    """One locked, read-only projection for one actor. Never decorate a command or model run."""
+
+    @wraps(view)
+    def read(a, *args, **kwargs):
+        if _reading.get()[0] is a:
+            return view(a, *args, **kwargs)
+        token = _reading.set((a, _load(a)))
+        try:
+            return view(a, *args, **kwargs)
+        finally:
+            _reading.reset(token)
+
+    return read
+
+
+def _load(a):
+    return Mailbox.objects.filter(team_id=a.team).select_related("duty").first()
+
+
 def configured(a):
-    return Mailbox.objects.filter(team_id=a.team).exists()
+    actor, row = _reading.get()
+    return row is not None if actor is a else Mailbox.objects.filter(team_id=a.team).exists()
 
 
 def box(a):
-    return found(Mailbox.objects.filter(team_id=a.team).select_related("duty").first())
+    actor, row = _reading.get()
+    return found(row if actor is a else _load(a))
 
 
 def _grant(b):

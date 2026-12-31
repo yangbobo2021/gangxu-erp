@@ -8,7 +8,7 @@ import {windowID,close as closeWork,open as workOpen} from "./work.js";
 
 const names={summary:"询价",compare:"比选",history:"责任履历",sources:"原件",drafts:"草稿"};
 export function launcher(s){
-  return s.q?button("询价助手","assistant","launch","","spark"):null;
+  return s.q?button(s.me.prepare?.person?"查原件与视图":"询价助手","assistant","launch","","spark"):null;
 }
 function groupedCards(cards){
   const groups=new Map();
